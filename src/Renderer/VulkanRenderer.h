@@ -129,14 +129,6 @@ class VulkanRenderer
         Point,
         Spot
     };
-    enum class GeometryPass
-    {
-        Opaque,
-        Transmission,
-        Blend,
-        Selection,
-        Shadow
-    };
     struct Buffer
     {
         VkBuffer handle{};
@@ -180,6 +172,23 @@ class VulkanRenderer
         std::span<const glm::mat4> joints;
         std::span<const float> weights;
         std::span<const MaterialValues> materials;
+    };
+    struct DrawItem
+    {
+        const RenderInstance* instance;
+        const ModelResources* model;
+        const Draw* part;
+        float viewDepth{};
+    };
+    struct FrameDraws
+    {
+        std::vector<DrawItem> opaque;
+        std::vector<DrawItem> transmissive;
+        std::vector<DrawItem> blended;
+        std::vector<DrawItem> selection;
+        std::vector<DrawItem> shadowCasters;
+        VkDescriptorSet sky{};
+        bool needsTransmissionBackground = false;
     };
     struct ShadowCaster
     {
@@ -245,17 +254,17 @@ class VulkanRenderer
                         uint32_t binding, bool hasData);
     void uploadPose(std::span<const RenderInstance> instances, size_t jointCount, size_t morphCount,
                     size_t materialCount);
-    void recordGeometry(std::span<const RenderInstance> scene, GeometryPass pass,
-                        const glm::mat4& clip, int shadowView = -1,
-                        const glm::mat4& view = glm::mat4(1.0f));
-    void recordShadow(std::span<const RenderInstance> scene, ShadowType type,
+    FrameDraws collectDraws(std::span<const RenderInstance> instances, const glm::mat4& view,
+                            const glm::mat4& clip, bool collectShadowCasters) const;
+    void recordGeometry(std::span<const DrawItem> draws, const TopologyPipelines& pipelines,
+                        bool transparent = false, int shadowView = -1);
+    void recordShadow(std::span<const DrawItem> casters, ShadowType type,
                       std::span<const glm::mat4> projections);
-    void recordSelection(const RenderInstance& selected, const glm::mat4& clip);
+    void recordSelection(std::span<const DrawItem> draws);
     void recordTransmissionBackground();
     void recordBloom();
-    void record(uint32_t imageIndex, std::span<const RenderInstance> scene, const glm::mat4& view,
-                const glm::mat4& clip, VkRect2D viewport, const RenderInstance* selected,
-                bool bloom, const ShadowUpdates& shadows,
+    void record(uint32_t imageIndex, const FrameDraws& draws, VkRect2D viewport, bool bloom,
+                const ShadowUpdates& shadows,
                 const std::function<void(VkCommandBuffer)>& overlay);
 
     GLFWwindow* window_;

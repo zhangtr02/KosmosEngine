@@ -1941,57 +1941,103 @@ void VulkanRenderer::uploadPose(std::span<const RenderInstance> instances, size_
     vkUnmapMemory(device_, materialBuffer_.memory);
 }
 
-void VulkanRenderer::recordGeometry(std::span<const RenderInstance> scene, GeometryPass pass,
-                                    const glm::mat4& clip, int shadowView, const glm::mat4& view)
+namespace
 {
-    if (scene.empty())
+struct DrawCuller
+{
+    const glm::mat4& clip;
+    const ModelInstance* testedInstance{};
+    uint32_t testedNode{};
+    bool nodeOutside{};
+
+    bool visible(const ModelInstance& instance, const Draw& part)
+    {
+        // Rigid bounds do not cover skinning or morph animation.
+        if (part.skin != noSkin || part.morphCount)
+            return true;
+        if (&instance != testedInstance || part.node != testedNode)
+        {
+            testedInstance = &instance;
+            testedNode = part.node;
+            const auto& bounds = instance.model.scene->nodes[part.node].meshBounds;
+            nodeOutside =
+                bounds && outsideFrustum(*bounds, clip * instance.nodeTransform(part.node));
+        }
+        return !nodeOutside;
+    }
+};
+} // namespace
+
+VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderInstance> instances,
+                                                       const glm::mat4& view, const glm::mat4& clip,
+                                                       bool collectShadowCasters) const
+{
+    FrameDraws lists;
+    DrawCuller cameraCull{clip};
+    const auto selected = std::ranges::find_if(instances, [](const auto& instance)
+                                                { return instance.source->selected; });
+    for (auto instance = instances.begin(); instance != instances.end(); ++instance)
+    {
+        const auto& source = *instance->source;
+        const auto& model = models_[source.model.index];
+        if (settings.environmentBackground && !lists.sky && model.environment.view)
+            lists.sky = model.sets.front();
+        for (const auto& part : model.draws)
+        {
+            if (!source.nodeVisible(part.node) || !part.usesVariant(source.materialVariant))
+                continue;
+            const auto& material = model.materials[part.materialIndex];
+            const bool blend = material.alphaMode == AlphaMode::Blend;
+            const bool transmission =
+                instance->materials[part.materialIndex].advanced.transmission.x > 0.0f;
+            DrawItem item{&*instance, &model, &part};
+            // A caster outside the camera can still shadow something inside it.
+            if (collectShadowCasters && !blend && !transmission)
+                lists.shadowCasters.push_back(item);
+            if (!cameraCull.visible(source, part))
+                continue;
+            lists.needsTransmissionBackground |= transmission;
+            if (instance == selected && !blend)
+                lists.selection.push_back(item);
+            if (blend)
+            {
+                const auto center = source.nodeTransform(part.node) * glm::vec4(part.center, 1);
+                const float depth = (view * center).z;
+                item.viewDepth = std::isfinite(depth) ? depth : 0.0f;
+                lists.blended.push_back(item);
+            }
+            else if (transmission)
+                lists.transmissive.push_back(item);
+            else
+                lists.opaque.push_back(item);
+        }
+    }
+    // Visible view-space Z is negative, so ascending order draws farthest first.
+    std::ranges::stable_sort(lists.blended, {}, &DrawItem::viewDepth);
+    if (settings.environmentBackground && !lists.sky)
+        lists.sky = skySet_;
+    return lists;
+}
+
+void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
+                                    const TopologyPipelines& pipelines, bool transparent,
+                                    int shadowView)
+{
+    if (draws.empty())
         return;
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 1, 1,
                             &jointSet_, 0, nullptr);
-    const bool transparent = pass == GeometryPass::Blend;
-    const auto& pipelines = transparent                     ? transparentPipelines_
-                            : pass == GeometryPass::Shadow  ? shadowPipelines_
-                            : pass == GeometryPass::Selection ? selectionPipelines_
-                                                             : meshPipelines_;
     VkPipeline boundPipeline = VK_NULL_HANDLE;
     const ModelResources* boundModel = nullptr;
     VkDescriptorSet boundDescriptor{};
     VkCullModeFlags boundCull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
     VkFrontFace boundWinding = VK_FRONT_FACE_MAX_ENUM;
-    const ModelInstance* testedInstance = nullptr;
-    uint32_t testedNode{};
-    bool nodeOutside{};
-    const auto matches = [&](const RenderInstance& instance, const Draw& part)
+    for (const auto& item : draws)
     {
+        const auto& instance = *item.instance;
+        const auto& part = *item.part;
         const auto& source = *instance.source;
-        const auto& material = models_[source.model.index].materials[part.materialIndex];
-        if (!source.nodeVisible(part.node) || !part.usesVariant(source.materialVariant) ||
-            (material.alphaMode == AlphaMode::Blend) != transparent)
-            return false;
-        const bool transmission =
-            instance.materials[part.materialIndex].advanced.transmission.x > 0.0f;
-        if ((pass == GeometryPass::Transmission && !transmission) ||
-            ((pass == GeometryPass::Opaque || pass == GeometryPass::Shadow) && transmission))
-            return false;
-        // Bounds describe the original mesh. Skinning and morph targets can move it outside them.
-        if (part.skin == noSkin && !part.morphCount)
-        {
-            if (&source != testedInstance || part.node != testedNode)
-            {
-                testedInstance = &source;
-                testedNode = part.node;
-                const auto& bounds = source.model.scene->nodes[part.node].meshBounds;
-                nodeOutside =
-                    bounds && outsideFrustum(*bounds, clip * source.nodeTransform(part.node));
-            }
-            return !nodeOutside;
-        }
-        return true;
-    };
-    const auto draw = [&](const RenderInstance& instance, const Draw& part)
-    {
-        const auto& source = *instance.source;
-        const auto& model = models_[source.model.index];
+        const auto& model = *item.model;
         const auto& material = model.materials[part.materialIndex];
         const auto& values = instance.materials[part.materialIndex];
         const auto materialIndex = values.gpuIndex ? instance.materialOffset + values.gpuIndex : 0;
@@ -1999,7 +2045,7 @@ void VulkanRenderer::recordGeometry(std::span<const RenderInstance> scene, Geome
         const auto transform = skinned ? source.transform : source.nodeTransform(part.node);
         const float determinant = glm::determinant(glm::mat3(transform));
         if (!std::isfinite(determinant))
-            return;
+            continue;
         const auto pipeline = pipelines[static_cast<size_t>(part.topology)];
         if (pipeline != boundPipeline)
         {
@@ -2063,46 +2109,10 @@ void VulkanRenderer::recordGeometry(std::span<const RenderInstance> scene, Geome
         }
         vkCmdDrawIndexed(commandBuffer_, part.indexCount, part.instanceCount, part.firstIndex,
                          part.vertexOffset, part.firstInstance);
-    };
-    if (transparent)
-    {
-        struct TransparentDraw
-        {
-            float depth;
-            const RenderInstance* instance;
-            const Draw* part;
-        };
-        std::vector<TransparentDraw> sorted;
-        for (const auto& instance : scene)
-        {
-            const auto& source = *instance.source;
-            const auto& model = models_[source.model.index];
-            for (const auto& part : model.draws)
-                if (matches(instance, part))
-                {
-                    const auto center = source.nodeTransform(part.node) * glm::vec4(part.center, 1);
-                    sorted.push_back({(view * center).z, &instance, &part});
-                }
-        }
-        // Visible view-space Z is negative: more negative is farther from the camera.
-        std::stable_sort(sorted.begin(), sorted.end(),
-                         [](const auto& a, const auto& b)
-                         {
-                             return a.depth < b.depth;
-                         });
-        for (const auto& part : sorted)
-            draw(*part.instance, *part.part);
-    }
-    else
-    {
-        for (const auto& instance : scene)
-            for (const auto& part : models_[instance.source->model.index].draws)
-                if (matches(instance, part))
-                    draw(instance, part);
     }
 }
 
-void VulkanRenderer::recordShadow(std::span<const RenderInstance> scene, ShadowType type,
+void VulkanRenderer::recordShadow(std::span<const DrawItem> casters, ShadowType type,
                                   std::span<const glm::mat4> projections)
 {
     const bool point = type == ShadowType::Point, spot = type == ShadowType::Spot;
@@ -2140,16 +2150,20 @@ void VulkanRenderer::recordShadow(std::span<const RenderInstance> scene, ShadowT
     const VkRect2D scissor{{0, 0}, extent};
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
+    std::vector<DrawItem> visibleCasters;
+    visibleCasters.reserve(casters.size());
     for (size_t face = 0; face < projections.size(); ++face)
     {
+        visibleCasters.clear();
+        DrawCuller lightCull{projections[face]};
+        for (const auto& caster : casters)
+            if (lightCull.visible(*caster.instance->source, *caster.part))
+                visibleCasters.push_back(caster);
         depth.imageView = spot    ? spotShadowMap_.view
                           : point ? pointShadowFaces_[face]
                                   : shadowMap_.view;
         vkCmdBeginRendering(commandBuffer_, &rendering);
-        recordGeometry(scene, GeometryPass::Shadow, projections[face],
-                       spot    ? -2
-                       : point ? int(face)
-                               : -1);
+        recordGeometry(visibleCasters, shadowPipelines_, false, spot ? -2 : point ? int(face) : -1);
         vkCmdEndRendering(commandBuffer_);
     }
 
@@ -2163,7 +2177,7 @@ void VulkanRenderer::recordShadow(std::span<const RenderInstance> scene, ShadowT
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 }
 
-void VulkanRenderer::recordSelection(const RenderInstance& selected, const glm::mat4& clip)
+void VulkanRenderer::recordSelection(std::span<const DrawItem> draws)
 {
     const bool multisampled = msaaSelectionMask_.view;
     VkRenderingAttachmentInfo mask{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -2189,7 +2203,7 @@ void VulkanRenderer::recordSelection(const RenderInstance& selected, const glm::
     rendering.pColorAttachments = &mask;
     rendering.pDepthAttachment = &depth;
     vkCmdBeginRendering(commandBuffer_, &rendering);
-    recordGeometry(std::span{&selected, 1}, GeometryPass::Selection, clip);
+    recordGeometry(draws, selectionPipelines_);
     vkCmdEndRendering(commandBuffer_);
 }
 
@@ -2307,35 +2321,21 @@ void VulkanRenderer::recordTransmissionBackground()
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 }
 
-void VulkanRenderer::record(uint32_t imageIndex, std::span<const RenderInstance> scene,
-                            const glm::mat4& view, const glm::mat4& clip, VkRect2D region,
-                            const RenderInstance* selected, bool bloom,
+void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect2D region, bool bloom,
                             const ShadowUpdates& shadows,
                             const std::function<void(VkCommandBuffer)>& overlay)
 {
-    const bool hasTransmission = std::ranges::any_of(
-        scene,
-        [&](const auto& instance)
-        {
-            const auto& source = *instance.source;
-            return std::ranges::any_of(
-                models_[source.model.index].draws,
-                [&](const Draw& part)
-                {
-                    return source.nodeVisible(part.node) &&
-                           part.usesVariant(source.materialVariant) &&
-                           instance.materials[part.materialIndex].advanced.transmission.x > 0.0f;
-                });
-        });
+    const bool hasTransmission = draws.needsTransmissionBackground;
+    const bool selected = !draws.selection.empty();
     check(vkResetCommandBuffer(commandBuffer_, 0), "Reset command buffer");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(commandBuffer_, &begin), "Begin command buffer");
 
     if (shadows.sun)
-        recordShadow(scene, ShadowType::Directional, {shadows.sun, 1});
+        recordShadow(draws.shadowCasters, ShadowType::Directional, {shadows.sun, 1});
     if (!shadows.local.empty())
-        recordShadow(scene, shadows.localType, shadows.local);
+        recordShadow(draws.shadowCasters, shadows.localType, shadows.local);
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     // Discard old HDR contents after the preceding postprocess sampling has finished.
     barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -2417,26 +2417,16 @@ void VulkanRenderer::record(uint32_t imageIndex, std::span<const RenderInstance>
     const VkRect2D scissor{{0, 0}, sceneExtent_};
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
-    if (settings.environmentBackground)
+    if (draws.sky)
     {
         vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, skyPipeline_);
-        auto sky = skySet_;
-        for (const auto& instance : scene)
-        {
-            const auto& model = models_[instance.source->model.index];
-            if (model.environment.view)
-            {
-                sky = model.sets.front();
-                break;
-            }
-        }
         vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0,
-                                1, &sky, 0, nullptr);
+                                1, &draws.sky, 0, nullptr);
         vkCmdDraw(commandBuffer_, 3, 1, 0, 0);
     }
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 1,
                             &transmissionSets_[0], 0, nullptr);
-    recordGeometry(scene, GeometryPass::Opaque, clip);
+    recordGeometry(draws.opaque, meshPipelines_);
     if (hasTransmission)
     {
         vkCmdEndRendering(commandBuffer_);
@@ -2464,9 +2454,9 @@ void VulkanRenderer::record(uint32_t imageIndex, std::span<const RenderInstance>
         vkCmdBeginRendering(commandBuffer_, &rendering);
         vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2,
                                 1, &transmissionSets_[1], 0, nullptr);
-        recordGeometry(scene, GeometryPass::Transmission, clip);
+        recordGeometry(draws.transmissive, meshPipelines_);
     }
-    recordGeometry(scene, GeometryPass::Blend, clip, -1, view);
+    recordGeometry(draws.blended, transparentPipelines_, true);
     vkCmdEndRendering(commandBuffer_);
 
     if (selected)
@@ -2476,7 +2466,7 @@ void VulkanRenderer::record(uint32_t imageIndex, std::span<const RenderInstance>
         dependency.imageMemoryBarrierCount = 1;
         dependency.pImageMemoryBarriers = &depthBarrier;
         vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-        recordSelection(*selected, clip);
+        recordSelection(draws.selection);
     }
 
     // Make the completed HDR scene readable, and acquire the swapchain color attachment.
@@ -2772,23 +2762,20 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             }
         }
     }
-    if ((shadowUpdates.sun || !shadowUpdates.local.empty()) && !shadowPipelines_.front())
+    const bool updateShadows = shadowUpdates.sun || !shadowUpdates.local.empty();
+    if (updateShadows && !shadowPipelines_.front())
         createPipeline(PipelineType::Shadow);
-    const auto selection = std::ranges::find_if(drawInstances,
-                                                [](const auto& item)
-                                                {
-                                                    return item.source->selected;
-                                                });
-    const auto* selected = selection != drawInstances.end() ? &*selection : nullptr;
-    scene.renderOptions.y = selected != nullptr;
     const bool bloom = scene.lighting.w > 0.0f;
-    preparePostprocess(bloom, selected != nullptr);
-    // The frame fence has completed; no GPU submission is reading this coherent memory.
-    std::memcpy(sceneMapped_, &scene, sizeof(scene));
     {
+        // The draw lists borrow models that the importer can append to on another thread.
         std::lock_guard lock(modelsMutex_);
-        record(imageIndex, drawInstances, view, scene.viewProjection, viewport, selected, bloom,
-               shadowUpdates, overlay);
+        const auto draws = collectDraws(drawInstances, view, scene.viewProjection, updateShadows);
+        const bool selected = !draws.selection.empty();
+        scene.renderOptions.y = selected;
+        preparePostprocess(bloom, selected);
+        // The frame fence has completed; no GPU submission is reading this coherent memory.
+        std::memcpy(sceneMapped_, &scene, sizeof(scene));
+        record(imageIndex, draws, viewport, bloom, shadowUpdates, overlay);
     }
     // Reset only after successful acquire, otherwise OUT_OF_DATE would leave an unsignaled fence.
     check(vkResetFences(device_, 1, &frameFence_), "Reset frame fence");
