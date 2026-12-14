@@ -51,9 +51,11 @@ class Editor
     void pollImport();
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
-    void addObject(size_t asset);
-    void drawScene();
-    void drawAssets();
+    bool addObject(size_t asset);
+    void frameObject(size_t object, float aspect);
+    void frameAsset(size_t asset, float aspect);
+    void drawScene(float aspect);
+    void drawAssets(float aspect);
     void drawDetails();
     void drawAnimation(Object& object, const ModelScene& scene);
     void drawRenderingSettings();

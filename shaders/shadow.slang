@@ -49,5 +49,5 @@ float fragmentMain(VertexOutput input) : SV_Depth
     if (constants.shadowView == -1)
         return input.position.z;
     const LightData light = scene.lights[uint(scene.localShadowParams.x)];
-    return length(input.worldPosition - light.positionRange.xyz) / light.positionRange.w;
+    return length(input.worldPosition - light.positionRange.xyz) / scene.localShadowProjection.z;
 }

@@ -7,7 +7,7 @@ struct LightData
     float4 positionRange;
     float4 colorIntensity;
     float4 directionType;
-    float4 cone; // Inner/outer cosine, minimum squared distance, unused W.
+    float4 cone; // Inner/outer cosine, unused ZW.
 };
 
 struct SceneData
@@ -17,13 +17,13 @@ struct SceneData
     float4 lighting; // Diffuse IBL strength, exposure, specular IBL strength, Bloom strength.
     float4x4 inverseSkyViewProjection;
     float4x4 lightViewProjection;
-    float4 shadowParams; // Directional light index (-1 disables), depth bias, PCF, unused.
+    float4 shadowParams; // Directional light index, depth bias, shared PCF radius, unused W.
     LightData lights[MaxPunctualLights];
-    float4 localShadowParams; // Light index (-1 disables), world-space bias, PCF, radius.
-    float4 localShadowProjection; // 2D enabled, tangent of outer half-angle, unused ZW.
+    float4 localShadowParams; // Light index (-1 disables), world-space bias, unused ZW.
+    float4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     float4x4 pointViewProjections[6];
     float4x4 spotViewProjection;
-    uint4 renderOptions; // Active light count, selection enabled, unused ZW.
+    uint4 renderOptions; // Light count, selection enabled, unused ZW.
 };
 
 [[vk::binding(1, 0)]] ConstantBuffer<SceneData> scene;

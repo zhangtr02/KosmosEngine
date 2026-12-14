@@ -54,20 +54,6 @@ struct OverlayTarget
     uint32_t imageCount;
 };
 
-struct LocalLight
-{
-    bool enabled = false;
-    bool spot = false;
-    glm::vec3 position{1.5f, 1.5f, 1.5f};
-    glm::vec3 color{1.0f, 0.7f, 0.4f}; // Linear RGB.
-    float intensity = 8.0f;
-    float range = 5.0f;
-    float yaw = -135.0f; // Degrees; yaw 0 points along +X, pitch 0 is horizontal.
-    float pitch = -35.0f;
-    float innerAngle = 20.0f; // Cone half-angles in degrees.
-    float outerAngle = 30.0f;
-};
-
 struct RenderSettings
 {
     float exposure = 1.0f;
@@ -75,14 +61,10 @@ struct RenderSettings
     float bloomThreshold = 1.0f;
     float diffuseIblStrength = 1.0f;
     float specularIblStrength = 1.0f;
-    float shadowBias = 0.001f;
+    float shadowBias = 0.01f;          // World-space distance.
     float emissiveStrength = 1.0f; // Global multiplier on the authored material emission.
-    float directionalIntensity = 3.0f;
-    LocalLight previewLight;
-    float localShadowBias = 0.01f;  // World-space distance.
-    float localFilterRadius = 1.0f; // Approximate shadow-map texels.
-    bool localShadows = true;
-    bool localPcf = true;
+    float sunIntensity = 3.0f;
+    float shadowFilterRadius = 1.0f; // Approximate shadow-map texels.
     bool bloom = true;
     bool diffuseIbl = true;
     bool specularIbl = true;
@@ -200,7 +182,7 @@ class VulkanRenderer
     struct LocalShadowKey
     {
         ShadowType type;
-        glm::vec4 positionRange;
+        glm::vec4 positionFar;
         glm::mat4 spotProjection;
         bool operator==(const LocalShadowKey&) const = default;
     };

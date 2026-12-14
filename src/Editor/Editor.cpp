@@ -53,6 +53,49 @@ bool beginPanel(const char* title, ImVec2 position, ImVec2 size)
                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                             ImGuiWindowFlags_NoBringToFrontOnFocus);
 }
+void drawPropertyLabel(const char* label, float fieldWidth)
+{
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    const bool fitsOnOneLine =
+        ImGui::CalcTextSize(label).x + gap + fieldWidth <= ImGui::GetContentRegionAvail().x;
+    if (fitsOnOneLine)
+        ImGui::AlignTextToFramePadding();
+    ImGui::TextWrapped("%s", label);
+    if (fitsOnOneLine)
+        ImGui::SameLine(0.0f, gap);
+    ImGui::SetNextItemWidth(-1.0f);
+}
+
+bool drawPropertySlider(const char* label, float& value, float minimum, float maximum,
+                        const char* format)
+{
+    drawPropertyLabel(label, ImGui::GetFontSize() * 5.5f);
+    ImGui::PushID(label);
+    const bool changed = ImGui::SliderFloat("##Value", &value, minimum, maximum, format,
+                                            ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopID();
+    return changed;
+}
+
+void drawPropertyCheckbox(const char* label, bool& value)
+{
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    if (ImGui::GetFrameHeight() + gap + ImGui::CalcTextSize(label).x <=
+        ImGui::GetContentRegionAvail().x)
+    {
+        ImGui::Checkbox(label, &value);
+        return;
+    }
+
+    ImGui::PushID(label);
+    ImGui::Checkbox("##Enabled", &value);
+    ImGui::SameLine(0.0f, gap);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextWrapped("%s", label);
+    if (ImGui::IsItemClicked())
+        value = !value;
+    ImGui::PopID();
+}
 } // namespace
 
 Editor::Editor(GLFWwindow* window, VulkanRenderer& renderer) : window_(window), renderer_(renderer)
@@ -168,21 +211,48 @@ glm::mat4 Editor::Object::transform() const
     return glm::scale(translation * glm::mat4_cast(glm::quat(glm::radians(rotation))), scale);
 }
 
-void Editor::addObject(size_t asset)
+bool Editor::addObject(size_t asset)
 {
     try
     {
         objects_.push_back({asset});
         selectedObject_ = objects_.size() - 1;
         error_.clear();
+        return true;
     }
     catch (const std::exception& error)
     {
         error_ = error.what();
+        return false;
     }
 }
 
-void Editor::drawScene()
+void Editor::frameObject(size_t index, float aspect)
+{
+    const auto& object = objects_[index];
+    const auto& bounds =
+        object.pose.world.empty() ? assets_[object.asset].model.bounds : object.pose.bounds;
+    const auto center = (bounds.minimum + bounds.maximum) * 0.5f;
+    const auto halfSize = (bounds.maximum - bounds.minimum) * 0.5f;
+    const float radius = std::max(glm::length(halfSize * object.scale), 0.00001f);
+    camera_.frameModel(glm::vec3(object.transform() * glm::vec4(center, 1.0f)), radius, aspect);
+    selectedObject_ = index;
+}
+
+void Editor::frameAsset(size_t asset, float aspect)
+{
+    if (selectedObject_ && objects_[*selectedObject_].asset == asset)
+    {
+        frameObject(*selectedObject_, aspect);
+        return;
+    }
+    if (const auto object = std::ranges::find(objects_, asset, &Object::asset); object != objects_.end())
+        frameObject(static_cast<size_t>(object - objects_.begin()), aspect);
+    else if (addObject(asset))
+        frameObject(objects_.size() - 1, aspect);
+}
+
+void Editor::drawScene(float aspect)
 {
     std::optional<size_t> objectToDelete;
     if (objects_.empty())
@@ -190,11 +260,18 @@ void Editor::drawScene()
     for (size_t i = 0; i < objects_.size(); ++i)
     {
         ImGui::PushID(static_cast<int>(i));
-        if (ImGui::Selectable(assets_[objects_[i].asset].name.c_str(), selectedObject_ == i))
+        if (ImGui::Selectable(assets_[objects_[i].asset].name.c_str(), selectedObject_ == i,
+                              ImGuiSelectableFlags_AllowDoubleClick))
+        {
             selectedObject_ = i;
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                frameObject(i, aspect);
+        }
         if (ImGui::BeginPopupContextItem())
         {
             selectedObject_ = i;
+            if (ImGui::MenuItem("Frame"))
+                frameObject(i, aspect);
             if (ImGui::MenuItem("Delete", "Del"))
                 objectToDelete = i;
             ImGui::EndPopup();
@@ -211,7 +288,7 @@ void Editor::drawScene()
     }
 }
 
-void Editor::drawAssets()
+void Editor::drawAssets(float aspect)
 {
     const auto& style = ImGui::GetStyle();
     const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
@@ -224,7 +301,11 @@ void Editor::drawAssets()
         ImGui::SameLine();
     ImGui::BeginDisabled(!selectedAsset_);
     if (ImGui::Button("Add to Scene"))
-        addObject(*selectedAsset_);
+    {
+        const bool firstObject = objects_.empty();
+        if (addObject(*selectedAsset_) && firstObject)
+            frameObject(objects_.size() - 1, aspect);
+    }
     ImGui::EndDisabled();
     const float filterWidth = ImGui::CalcTextSize("Search assets").x + style.FramePadding.x * 4.0f;
     if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + filterWidth)
@@ -249,8 +330,8 @@ void Editor::drawAssets()
                               ImGuiSelectableFlags_AllowDoubleClick))
         {
             selectedAsset_ = i;
-            if (ImGui::IsMouseDoubleClicked(0))
-                addObject(i);
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                frameAsset(i, aspect);
         }
         if (asset.xmp && ImGui::BeginPopupContextItem())
         {
@@ -299,13 +380,11 @@ void Editor::drawAssets()
 
 void Editor::drawDetails()
 {
-    if (!selectedObject_)
-        ImGui::TextDisabled("Select a scene object");
-    else
+    if (selectedObject_)
     {
         auto& object = objects_[*selectedObject_];
         const auto& asset = assets_[object.asset];
-        ImGui::TextUnformatted(asset.name.c_str());
+        ImGui::TextWrapped("%s", asset.name.c_str());
         ImGui::SeparatorText("Transform");
         const float moveStep = std::clamp(asset.model.radius * 0.03f, 0.0001f, 0.2f);
         ImGui::PushItemWidth(-1.0f);
@@ -322,7 +401,8 @@ void Editor::drawDetails()
         {
             const auto variant = object.materialVariant;
             const char* name = variant < variants.size() ? variants[variant].c_str() : "Default";
-            if (ImGui::BeginCombo("Material variant", name))
+            drawPropertyLabel("Material variant", ImGui::GetFontSize() * 6.0f);
+            if (ImGui::BeginCombo("##MaterialVariant", name))
             {
                 if (ImGui::Selectable("Default", variant == defaultMaterialVariant))
                     object.materialVariant = defaultMaterialVariant;
@@ -338,6 +418,12 @@ void Editor::drawDetails()
         }
         if (!asset.model.scene->clips.empty())
             drawAnimation(object, *asset.model.scene);
+    }
+    else
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("Select a scene object");
+        ImGui::PopStyleColor();
     }
     if (ImGui::CollapsingHeader("Rendering"))
         drawRenderingSettings();
@@ -472,14 +558,15 @@ void Editor::frame(float deltaTime)
             pickPress_.reset();
     }
 
-    const bool sceneWasEmpty = objects_.empty();
     if (beginPanel("Scene", {gap, gap}, {left, topHeight}))
-        drawScene();
+        drawScene(aspect);
     ImGui::End();
     if (beginPanel("Assets", {gap, topHeight + gap * 2.0f},
                    {std::max(width - gap * 2.0f, 1.0f), bottom}))
-        drawAssets();
+        drawAssets(aspect);
     ImGui::End();
+    view.view = camera_.view();
+    view.nearPlane = camera_.nearPlane();
 
     if (objects_.empty())
     {
@@ -491,19 +578,13 @@ void Editor::frame(float deltaTime)
                                                     ImGui::GetColorU32(ImGuiCol_TextDisabled),
                                                     hint);
     }
-    if (sceneWasEmpty && !objects_.empty())
-    {
-        const auto& model = assets_[objects_.front().asset].model;
-        camera_.frameModel(model.center, model.radius, aspect);
-        view.view = camera_.view();
-        view.nearPlane = camera_.nearPlane();
-    }
-    if (selectedObject_ != previousSelection)
+    const auto modelSelection = selectedObject_;
+    if (modelSelection != previousSelection)
         gizmo_.endDrag();
     gizmo_.updateTool(gizmoInput);
-    if (selectedObject_)
+    if (modelSelection)
     {
-        auto& object = objects_[*selectedObject_];
+        auto& object = objects_[*modelSelection];
         gizmo_.edit(view, gizmoInput, object.position, object.rotation, object.scale);
     }
     if (gizmoInput && !gizmo_.dragging() && ImGui::IsMouseClicked(leftButton))
@@ -518,7 +599,7 @@ void Editor::frame(float deltaTime)
     for (size_t i = 0; i < objects_.size(); ++i)
     {
         const auto& object = objects_[i];
-        scene.push_back({assets_[object.asset].model, object.transform(), selectedObject_ == i,
+        scene.push_back({assets_[object.asset].model, object.transform(), modelSelection == i,
                          object.pose.world.empty() ? nullptr : &object.pose,
                          object.materialVariant});
     }
@@ -539,83 +620,43 @@ void Editor::drawRenderingSettings()
 {
     auto& settings = renderer_.settings;
     const float fps = ImGui::GetIO().Framerate;
-    ImGui::Text("%.1f FPS / %.2f ms", fps, 1000.0f / std::max(fps, 1.0f));
+    ImGui::TextWrapped("%.1f FPS / %.2f ms", fps, 1000.0f / std::max(fps, 1.0f));
     float exposureStops = std::log2(settings.exposure);
-    if (ImGui::SliderFloat("Exposure (stops)", &exposureStops, -14.0f, 3.0f, "%+.1f",
-                           ImGuiSliderFlags_AlwaysClamp))
+    if (drawPropertySlider("Exposure (stops)", exposureStops, -14.0f, 3.0f, "%+.1f"))
         settings.exposure = std::exp2(exposureStops);
-    ImGui::Checkbox("MSAA", &settings.msaa);
-    ImGui::Checkbox("Environment background", &settings.environmentBackground);
-    if (ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        ImGui::SliderFloat("Sun intensity", &settings.directionalIntensity, 0.0f, 10.0f, "%.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        auto& light = settings.previewLight;
-        ImGui::Checkbox("Local preview light", &light.enabled);
-        ImGui::BeginDisabled(!light.enabled);
-        int type = light.spot ? 1 : 0;
-        if (ImGui::Combo("Type", &type, "Point\0Spot\0"))
-            light.spot = type == 1;
-        ImGui::SliderFloat3("Position", &light.position.x, -5.0f, 5.0f, "%.2f",
-                            ImGuiSliderFlags_AlwaysClamp);
-        ImGui::ColorEdit3("Color", &light.color.x);
-        ImGui::SliderFloat("Intensity", &light.intensity, 0.0f, 100.0f, "%.2f",
-                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Range", &light.range, 0.1f, 10.0f, "%.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        if (light.spot)
-        {
-            ImGui::SliderFloat("Yaw", &light.yaw, -180.0f, 180.0f, "%.1f deg",
-                               ImGuiSliderFlags_AlwaysClamp);
-            ImGui::SliderFloat("Pitch", &light.pitch, -90.0f, 90.0f, "%.1f deg",
-                               ImGuiSliderFlags_AlwaysClamp);
-            ImGui::SliderFloat("Inner cone", &light.innerAngle, 0.0f, light.outerAngle - 0.1f,
-                               "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::SliderFloat("Outer cone", &light.outerAngle, light.innerAngle + 0.1f, 90.0f,
-                               "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
-        }
-        ImGui::Checkbox("Local shadows", &settings.localShadows);
-        ImGui::BeginDisabled(!settings.localShadows);
-        ImGui::SliderFloat("Shadow bias", &settings.localShadowBias, 0.0f, 0.05f, "%.4f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        ImGui::Checkbox("Local PCF", &settings.localPcf);
-        ImGui::BeginDisabled(!settings.localPcf);
-        ImGui::SliderFloat("Filter radius", &settings.localFilterRadius, 0.0f, 4.0f, "%.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        ImGui::EndDisabled();
-        ImGui::EndDisabled();
-        ImGui::EndDisabled();
-    }
+    drawPropertyCheckbox("MSAA", settings.msaa);
+    drawPropertyCheckbox("Sky background", settings.environmentBackground);
+    drawPropertySlider("Sun intensity", settings.sunIntensity, 0.0f, 10.0f, "%.2f");
     ImGui::Separator();
-    ImGui::Checkbox("Bloom", &settings.bloom);
+    drawPropertyCheckbox("Bloom", settings.bloom);
     ImGui::BeginDisabled(!settings.bloom);
-    ImGui::SliderFloat("Strength", &settings.bloomStrength, 0.0f, 1.0f, "%.3f",
-                       ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat("Threshold", &settings.bloomThreshold, 0.0f, 10.0f, "%.3f",
-                       ImGuiSliderFlags_AlwaysClamp);
+    drawPropertySlider("Strength", settings.bloomStrength, 0.0f, 1.0f, "%.3f");
+    drawPropertySlider("Threshold", settings.bloomThreshold, 0.0f, 10.0f, "%.3f");
     ImGui::EndDisabled();
-    ImGui::Checkbox("Emissive", &settings.emissive);
+    drawPropertyCheckbox("Emissive", settings.emissive);
     ImGui::BeginDisabled(!settings.emissive);
-    ImGui::SliderFloat("Emissive multiplier", &settings.emissiveStrength, 0.0f, 20.0f, "%.2f",
-                       ImGuiSliderFlags_AlwaysClamp);
+    drawPropertySlider("Emissive multiplier", settings.emissiveStrength, 0.0f, 20.0f, "%.2f");
     ImGui::EndDisabled();
-    ImGui::Checkbox("Diffuse IBL", &settings.diffuseIbl);
+    drawPropertyCheckbox("Diffuse IBL", settings.diffuseIbl);
     ImGui::BeginDisabled(!settings.diffuseIbl);
-    ImGui::SliderFloat("Diffuse strength", &settings.diffuseIblStrength, 0.0f, 3.0f, "%.3f",
-                       ImGuiSliderFlags_AlwaysClamp);
+    drawPropertySlider("Diffuse strength", settings.diffuseIblStrength, 0.0f, 3.0f, "%.3f");
     ImGui::EndDisabled();
-    ImGui::Checkbox("Specular IBL", &settings.specularIbl);
+    drawPropertyCheckbox("Specular IBL", settings.specularIbl);
     ImGui::BeginDisabled(!settings.specularIbl);
-    ImGui::SliderFloat("Specular strength", &settings.specularIblStrength, 0.0f, 3.0f, "%.3f",
-                       ImGuiSliderFlags_AlwaysClamp);
+    drawPropertySlider("Specular strength", settings.specularIblStrength, 0.0f, 3.0f, "%.3f");
     ImGui::EndDisabled();
-    ImGui::Checkbox("Ambient occlusion", &settings.ambientOcclusion);
-    ImGui::Checkbox("Shadows", &settings.shadows);
+    drawPropertyCheckbox("Material AO", settings.ambientOcclusion);
+    drawPropertyCheckbox("Shadows", settings.shadows);
     ImGui::BeginDisabled(!settings.shadows);
-    ImGui::SliderFloat("Depth bias", &settings.shadowBias, 0.0f, 0.005f, "%.5f",
-                       ImGuiSliderFlags_AlwaysClamp);
-    ImGui::Checkbox("Shadow PCF", &settings.shadowPcf);
+    drawPropertyCheckbox("Shadow PCF", settings.shadowPcf);
+    ImGui::SetItemTooltip("Filter directional, point, and spot shadows.");
+    drawPropertySlider("Shadow bias", settings.shadowBias, 0.0f, 0.05f, "%.4f");
+    ImGui::SetItemTooltip("Shadow offset for all light types, in scene units.");
+    ImGui::BeginDisabled(!settings.shadowPcf);
+    drawPropertySlider("Shadow filter radius", settings.shadowFilterRadius, 0.0f, 4.0f, "%.2f");
+    ImGui::SetItemTooltip("PCF sampling radius for all light types, in approximate shadow-map texels.");
     ImGui::EndDisabled();
-    if (ImGui::Button("Reset rendering"))
+    ImGui::EndDisabled();
+    if (ImGui::Button("Reset##Rendering"))
         settings = {};
 }

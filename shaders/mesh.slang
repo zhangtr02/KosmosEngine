@@ -60,6 +60,9 @@ struct VertexOutput
 
 float localShadowCompare(float3 direction, float depth)
 {
+    const float far = scene.localShadowProjection.z;
+    if (depth >= far)
+        return 1.0;
     float closest;
     if (scene.localShadowProjection.x != 0.0)
     {
@@ -74,15 +77,15 @@ float localShadowCompare(float3 direction, float depth)
     }
     else
         closest = pointShadowMap.SampleLevel(direction, 0.0).r;
-    closest *= scene.lights[uint(scene.localShadowParams.x)].positionRange.w;
-    return depth <= closest ? 1.0 : 0.0;
+    return depth <= closest * far ? 1.0 : 0.0;
 }
 
 float localShadowVisibility(float3 fromLight, float distance, float nDotL, float3 geometricNormal)
 {
     const float bias = scene.localShadowParams.y * (2.0 - nDotL);
     const float depth = distance - bias;
-    if (scene.localShadowParams.z == 0.0 || scene.localShadowParams.w <= 0.0)
+    const float filterRadius = scene.shadowParams.z;
+    if (filterRadius <= 0.0)
         return localShadowCompare(fromLight, depth);
     const float3 direction = fromLight / distance;
     const float3 up = abs(direction.z) < 0.999 ? float3(0, 0, 1) : float3(0, 1, 0);
@@ -93,7 +96,7 @@ float localShadowVisibility(float3 fromLight, float distance, float nDotL, float
         spotShadowMap.GetDimensions(0, width, height, levels);
     else
         pointShadowMap.GetDimensions(0, width, height, levels);
-    const float radius = 2.0 * scene.localShadowParams.w / float(width) *
+    const float radius = 2.0 * filterRadius / float(width) *
                          (scene.localShadowProjection.x != 0.0 ? scene.localShadowProjection.y : 1.0);
     // Center + eight disk directions; sample vectors can cross cube face boundaries.
     const float2 offsets[9] = {float2(0, 0), float2(1, 0), float2(-1, 0),
@@ -126,17 +129,18 @@ float shadowVisibility(float3 worldPosition, float nDotL)
         return 1.0;
     uint width, height, levels;
     shadowMap.GetDimensions(0, width, height, levels);
-    const float2 texel = 1.0 / float2(width, height);
+    const float filterRadius = scene.shadowParams.z;
+    const float2 step = filterRadius / float2(width, height);
     const float depth = position.z - scene.shadowParams.y * (2.0 - nDotL);
-    const int radius = scene.shadowParams.z != 0.0 ? 1 : 0;
+    const int halfWidth = filterRadius > 0.0 ? 1 : 0;
     float visibility = 0.0;
-    for (int y = -radius; y <= radius; ++y)
-        for (int x = -radius; x <= radius; ++x)
+    for (int y = -halfWidth; y <= halfWidth; ++y)
+        for (int x = -halfWidth; x <= halfWidth; ++x)
         {
-            const float closest = shadowMap.SampleLevel(uv + float2(x, y) * texel, 0.0).r;
+            const float closest = shadowMap.SampleLevel(uv + float2(x, y) * step, 0.0).r;
             visibility += depth <= closest ? 1.0 : 0.0;
         }
-    return visibility / float((2 * radius + 1) * (2 * radius + 1));
+    return visibility / float((2 * halfWidth + 1) * (2 * halfWidth + 1));
 }
 
 [shader("vertex")]
@@ -439,8 +443,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         if (distanceSquared <= 1e-8 || (range > 0.0 && distanceSquared >= range * range))
             continue;
         const float ratioSquared = range > 0.0 ? distanceSquared / (range * range) : 0.0;
-        const float attenuation = saturate(1.0 - ratioSquared * ratioSquared) /
-                                  max(distanceSquared, light.cone.z);
+        const float attenuation = saturate(1.0 - ratioSquared * ratioSquared) / distanceSquared;
         const float3 pointDirection = toLight * rsqrt(distanceSquared);
         float angular = 1.0;
         if (light.directionType.w == SpotLight)

@@ -78,7 +78,7 @@ struct LightData
     glm::vec4 positionRange;
     glm::vec4 colorIntensity{0.0f};
     glm::vec4 directionType;
-    glm::vec4 cone; // Inner/outer cosine, minimum squared distance, unused W.
+    glm::vec4 cone; // Inner/outer cosine, unused ZW.
 };
 static_assert(sizeof(LightData) == 64 && offsetof(LightData, colorIntensity) == 16 &&
               offsetof(LightData, directionType) == 32 && offsetof(LightData, cone) == 48);
@@ -90,13 +90,13 @@ struct SceneData
     glm::vec4 lighting{}; // Diffuse IBL, exposure, specular IBL, Bloom; set from RenderSettings.
     glm::mat4 inverseSkyViewProjection;
     glm::mat4 lightViewProjection;
-    glm::vec4 shadowParams; // Directional light index (-1 disables), depth bias, PCF, unused.
+    glm::vec4 shadowParams; // Directional light index, depth bias, shared PCF radius, unused W.
     std::array<LightData, maxPunctualLights> lights{};
-    glm::vec4 localShadowParams;     // Light index (-1 disables), world-space bias, PCF, radius.
-    glm::vec4 localShadowProjection; // 2D enabled, tangent of outer half-angle, unused ZW.
+    glm::vec4 localShadowParams;     // Light index (-1 disables), world-space bias, unused ZW.
+    glm::vec4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     std::array<glm::mat4, 6> pointViewProjections;
     glm::mat4 spotViewProjection;
-    glm::uvec4 renderOptions{};
+    glm::uvec4 renderOptions{}; // Light count, selection enabled, unused ZW.
 };
 static_assert(sizeof(SceneData) == 1248 && offsetof(SceneData, cameraPosition) == 64 &&
               offsetof(SceneData, lighting) == 80 &&
@@ -2625,63 +2625,45 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
                          glm::distance(cameraPosition, boundsCenter) + 2.0f * boundsRadius + 10.0f);
     projection[1][1] *= -1.0f;
     SceneData scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
-    const bool authoredLights = std::ranges::any_of(instances, [](const auto& instance)
-    { return !instance.model.scene->lights.empty(); });
     auto& count = scene.renderOptions.x;
     int directionalIndex = -1, localIndex = -1;
-    if (authoredLights)
+    if (settings.sunIntensity > 0.0f)
     {
-        for (const auto& instance : instances)
-        {
-            for (const auto& light : instance.model.scene->lights)
-            {
-                if (count == scene.lights.size())
-                    break;
-                if (!instance.nodeVisible(light.node) || light.intensity == 0.0f)
-                    continue;
-                const auto world = instance.nodeTransform(light.node);
-                glm::vec3 direction(0.0f);
-                if (light.type != PunctualLightType::Point)
-                {
-                    direction = -glm::vec3(world[2]);
-                    const float length = glm::length(direction);
-                    if (!std::isfinite(length) || length == 0.0f)
-                        continue;
-                    direction /= length;
-                }
-                if (light.type == PunctualLightType::Directional && directionalIndex < 0)
-                    directionalIndex = static_cast<int>(count);
-                scene.lights[count++] = {glm::vec4(glm::vec3(world[3]), light.range),
-                                         glm::vec4(light.color, light.intensity),
-                                         glm::vec4(direction, static_cast<float>(light.type)),
-                                         glm::vec4(light.coneCosines, 0.0f, 0.0f)};
-            }
-        }
+        directionalIndex = static_cast<int>(count);
+        scene.lights[count++] = {glm::vec4(0.0f),
+                                 glm::vec4(glm::vec3(1.0f), settings.sunIntensity),
+                                 glm::vec4(glm::normalize(glm::vec3(-1, -2, -3)),
+                                           static_cast<float>(PunctualLightType::Directional)),
+                                 glm::vec4(0.0f)};
     }
-    else
+    for (const auto& instance : instances)
     {
-        if (settings.directionalIntensity > 0.0f)
+        if (count == scene.lights.size())
+            break;
+        for (const auto& light : instance.model.scene->lights)
         {
-            directionalIndex = static_cast<int>(count);
-            scene.lights[count++] = {glm::vec4(0.0f),
-                                     glm::vec4(glm::vec3(1.0f), settings.directionalIntensity),
-                                     glm::vec4(glm::normalize(glm::vec3(-1, -2, -3)),
-                                               static_cast<float>(PunctualLightType::Directional)),
-                                     glm::vec4(0.0f)};
-        }
-        const auto& light = settings.previewLight;
-        if (light.enabled && light.intensity > 0.0f && light.range > 0.0f)
-        {
-            localIndex = static_cast<int>(count);
-            const float yaw = glm::radians(light.yaw), pitch = glm::radians(light.pitch);
-            const float outer = std::clamp(light.outerAngle, 0.1f, 90.0f);
-            const float inner = std::clamp(light.innerAngle, 0.0f, outer - 0.1f);
-            scene.lights[count++] = {
-                glm::vec4(light.position, light.range), glm::vec4(light.color, light.intensity),
-                glm::vec4(glm::cos(pitch) * glm::cos(yaw), glm::sin(pitch),
-                          glm::cos(pitch) * glm::sin(yaw), light.spot ? 1.0f : 0.0f),
-                glm::vec4(glm::cos(glm::radians(inner)), glm::cos(glm::radians(outer)), 0.01f,
-                          0.0f)};
+            if (count == scene.lights.size())
+                break;
+            if (!instance.nodeVisible(light.node) || light.intensity == 0.0f)
+                continue;
+            const auto world = instance.nodeTransform(light.node);
+            glm::vec3 direction(0.0f);
+            if (light.type != PunctualLightType::Point)
+            {
+                direction = -glm::vec3(world[2]);
+                const float length = glm::length(direction);
+                if (!std::isfinite(length) || length == 0.0f)
+                    continue;
+                direction /= length;
+            }
+            if (light.type == PunctualLightType::Directional && directionalIndex < 0)
+                directionalIndex = static_cast<int>(count);
+            if (light.type != PunctualLightType::Directional && localIndex < 0)
+                localIndex = static_cast<int>(count);
+            scene.lights[count++] = {glm::vec4(glm::vec3(world[3]), light.range),
+                                     glm::vec4(light.color, light.intensity),
+                                     glm::vec4(direction, static_cast<float>(light.type)),
+                                     glm::vec4(light.coneCosines, 0.0f, 0.0f)};
         }
     }
     scene.lighting = {settings.diffuseIbl ? settings.diffuseIblStrength : 0.0f, settings.exposure,
@@ -2695,14 +2677,17 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     }
     ShadowUpdates shadowUpdates;
     const bool directionalShadow = settings.shadows && directionalIndex >= 0 && !instances.empty();
-    const int shadowIndex = settings.localShadows && !instances.empty() ? localIndex : -1;
+    const int shadowIndex = settings.shadows ? localIndex : -1;
     if (directionalShadow || shadowIndex >= 0)
         updateShadowCasters(instances);
+    float directionalDepthBias = 0.0f;
     if (directionalShadow)
     {
         auto lightProjection = glm::ortho(-boundsRadius, boundsRadius, -boundsRadius, boundsRadius,
                                           0.1f * boundsRadius, 4.0f * boundsRadius);
         lightProjection[1][1] *= -1.0f;
+        // Orthographic depth is linear in the distance along the light direction.
+        directionalDepthBias = settings.shadowBias * std::abs(lightProjection[2][2]);
         const glm::vec3 direction(scene.lights[directionalIndex].directionType);
         const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
         scene.lightViewProjection =
@@ -2714,31 +2699,34 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             shadowUpdates.sun = &scene.lightViewProjection;
         }
     }
-    scene.shadowParams = {directionalShadow ? float(directionalIndex) : -1.0f, settings.shadowBias,
-                          settings.shadowPcf ? 1.0f : 0.0f, 0.0f};
-    scene.localShadowParams = {float(shadowIndex), settings.localShadowBias,
-                               settings.localPcf ? 1.0f : 0.0f, settings.localFilterRadius};
+    scene.shadowParams = {directionalShadow ? float(directionalIndex) : -1.0f, directionalDepthBias,
+                          settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
+    scene.localShadowParams = {float(shadowIndex), settings.shadowBias, 0.0f, 0.0f};
     if (shadowIndex >= 0)
     {
-        const auto& light = settings.previewLight;
-        const bool spot = light.spot && light.outerAngle <= maxSpotShadowAngle;
-        const float far = std::max(light.range, 0.01f), near = std::min(0.05f, far * 0.01f);
-        const float angle = std::clamp(light.outerAngle, 0.1f, maxSpotShadowAngle);
-        scene.localShadowProjection = {spot ? 1.0f : 0.0f, glm::tan(glm::radians(angle)), 0.0f, 0.0f};
+        const auto& light = scene.lights[shadowIndex];
+        const glm::vec3 position(light.positionRange);
+        const float range = light.positionRange.w;
+        // Unlimited lights still need a finite shadow volume that covers the scene.
+        const float shadowRange =
+            range > 0.0f ? range : glm::distance(position, boundsCenter) + boundsRadius;
+        const float far = std::max(shadowRange, 0.01f);
+        const float near = std::min(0.05f, far * 0.01f);
+        // Wide spot cones use the cube map to avoid a nearly singular perspective projection.
+        const bool spot = light.directionType.w == static_cast<float>(PunctualLightType::Spot) &&
+                          light.cone.y >= glm::cos(glm::radians(maxSpotShadowAngle));
+        const float angle = spot ? std::max(glm::acos(light.cone.y), glm::radians(0.1f)) : 0.0f;
+        scene.localShadowProjection = {spot ? 1.0f : 0.0f, glm::tan(angle), far, 0.0f};
         if (spot)
         {
-            auto clip = glm::perspective(glm::radians(2.0f * angle), 1.0f, near, far);
+            auto clip = glm::perspective(2.0f * angle, 1.0f, near, far);
             clip[1][1] *= -1.0f;
-            const float yaw = glm::radians(light.yaw), pitch = glm::radians(light.pitch);
-            // Yaw defines a valid up vector even when pitch is vertical.
-            const glm::vec3 up(-glm::sin(pitch) * glm::cos(yaw), glm::cos(pitch),
-                               -glm::sin(pitch) * glm::sin(yaw));
-            const glm::vec3 direction(scene.lights[shadowIndex].directionType);
-            scene.spotViewProjection =
-                clip * glm::lookAt(light.position, light.position + direction, up);
+            const glm::vec3 direction(light.directionType);
+            const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+            scene.spotViewProjection = clip * glm::lookAt(position, position + direction, up);
         }
         const auto type = spot ? ShadowType::Spot : ShadowType::Point;
-        const LocalShadowKey key{type, scene.lights[shadowIndex].positionRange,
+        const LocalShadowKey key{type, glm::vec4(position, far),
                                  spot ? scene.spotViewProjection : glm::mat4(1.0f)};
         if (cachedLocalShadow_ != key)
         {
@@ -2757,7 +2745,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
                 for (size_t face = 0; face < directions.size(); ++face)
                     scene.pointViewProjections[face] =
                         clip *
-                        glm::lookAt(light.position, light.position + directions[face], up[face]);
+                        glm::lookAt(position, position + directions[face], up[face]);
                 shadowUpdates.local = scene.pointViewProjections;
             }
         }
