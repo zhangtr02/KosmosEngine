@@ -62,6 +62,7 @@ struct RenderSettings
     float verticalFovDegrees = 45.0f;
     glm::vec3 sunDirection{0.65f, -1.0f, 0.15f}; // Direction of the light rays.
     float exposure = 1.0f; // Manual exposure or multiplier on the metered exposure.
+    WhiteBalance whiteBalance;
     float bloomStrength = 0.05f;
     float bloomThreshold = 1.0f;
     float diffuseIblStrength = 1.0f;
@@ -264,6 +265,7 @@ class VulkanRenderer
                      std::span<const glm::mat4> projections = {});
     void recordSelection(std::span<const DrawItem> draws);
     void recordTransmissionBackground();
+    void updateColorLut();
     void createExposureMeter();
     void updateExposure(bool enabled);
     void recordExposureMeter();
@@ -308,6 +310,7 @@ class VulkanRenderer
     void* exposureMapped_{};
     ColorGrading colorGrading_;
     Image colorLut_;
+    WhiteBalance lutWhiteBalance_;
     bool exposurePending_ = false;
     Image transmissionBackground_;
     Image msaaColor_;

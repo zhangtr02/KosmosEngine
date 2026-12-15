@@ -697,6 +697,19 @@ void Editor::drawRenderingSettings()
                                                       : "In stops. +1 doubles exposure."},
                     -16.0f, settings.autoExposure ? 3.0f : 16.0f, 0.1f, "%+.1f"}, exposureStops))
         settings.exposure = std::exp2(exposureStops);
+
+    // Commit once when editing ends so dragging does not rebuild the CPU LUT every frame.
+    int temperature = pendingTemperature_.value_or(
+        static_cast<int>(std::round(settings.whiteBalance.temperature * 100.0f)));
+    if (drawNumber({{"Temperature", "Cooler to warmer. Applies on release."},
+                    -100, 100, 1.0f, "%+d"}, temperature))
+        pendingTemperature_ = temperature;
+    if (pendingTemperature_ && !ImGui::IsItemActive())
+    {
+        settings.whiteBalance.temperature = float(*pendingTemperature_) / 100.0f;
+        pendingTemperature_.reset();
+    }
+
     ImGui::Separator();
     float sunKlux = settings.sunIntensity / 1000.0f;
     if (drawNumber({{"Sun", "Editor sun in kilolux. The strongest directional light wins."},

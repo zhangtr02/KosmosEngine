@@ -5,11 +5,41 @@
 #include <cmath>
 #include <glm/gtc/packing.hpp>
 #include <glm/mat3x3.hpp>
+#include <glm/matrix.hpp>
 
 namespace
 {
 constexpr float middleGray = 0.18f;
 constexpr glm::vec3 ap1Luminance(0.27222872f, 0.67408177f, 0.05368952f);
+
+// Filament's temperature and tint controls move the assumed illuminant along
+// and across the daylight locus. Adapt that white back to D65 in CAT16 LMS.
+glm::mat3 whiteBalanceMatrix(WhiteBalance balance)
+{
+    if (balance == WhiteBalance{})
+        return glm::mat3(1.0f);
+
+    const float temperature = std::clamp(balance.temperature, -1.0f, 1.0f);
+    const float tint = std::clamp(balance.tint, -1.0f, 1.0f);
+    const float x = 0.31271f - temperature * (temperature < 0.0f ? 0.0214f : 0.066f);
+    const float y = 2.87f * x - 3.0f * x * x - 0.275f + 0.066f * tint;
+    const glm::vec3 whiteXYZ = glm::vec3(x, y, 1.0f - x - y) / y;
+
+    // Column-major matrices. Kosmos feeds linear sRGB into ACES.
+    constexpr glm::mat3 srgbToXYZ(
+        0.412456f, 0.212673f, 0.0193339f,
+        0.357576f, 0.715152f, 0.1191920f,
+        0.180438f, 0.072175f, 0.9503040f);
+    constexpr glm::mat3 xyzToLms(
+         0.401288f, -0.250268f, -0.002079f,
+         0.650173f,  1.204414f,  0.048952f,
+        -0.051461f,  0.045854f,  0.953127f);
+    constexpr glm::vec3 d65Lms(0.975533f, 1.016483f, 1.084837f);
+    const glm::vec3 gain = d65Lms / (xyzToLms * whiteXYZ);
+    const glm::mat3 srgbToLms = xyzToLms * srgbToXYZ;
+    const glm::mat3 scale(gain.x, 0, 0, 0, gain.y, 0, 0, 0, gain.z);
+    return glm::inverse(srgbToLms) * scale * srgbToLms;
+}
 
 // ACES 1.3, RRT + sRGB (100 nits, dim surround) ODT.
 // https://github.com/ampas/aces-dev/tree/v1.3/transforms/ctl
@@ -117,8 +147,9 @@ glm::vec3 aces(glm::vec3 linearSrgb)
 }
 } // namespace
 
-std::vector<uint64_t> ColorGrading::makeLut()
+std::vector<uint64_t> ColorGrading::makeLut(WhiteBalance balance)
 {
+    const glm::mat3 adapt = whiteBalanceMatrix(balance);
     // Inverse of applyColorGrading in postprocess.slang. Concentrate samples near black.
     std::array<float, lutSize> axis;
     for (uint32_t i = 0; i < lutSize; ++i)
@@ -129,7 +160,10 @@ std::vector<uint64_t> ColorGrading::makeLut()
     for (float b : axis)
         for (float g : axis)
             for (float r : axis)
-                pixels.push_back(glm::packHalf4x16(glm::vec4(aces({r, g, b}), 1.0f)));
+            {
+                const auto balanced = glm::max(adapt * glm::vec3(r, g, b), 0.0f);
+                pixels.push_back(glm::packHalf4x16(glm::vec4(aces(balanced), 1.0f)));
+            }
     return pixels;
 }
 

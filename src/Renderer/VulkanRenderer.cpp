@@ -260,15 +260,9 @@ VulkanRenderer::VulkanRenderer(GLFWwindow* window) : window_(window)
         prefilteredSheen_ = precomputeEnvironment("prefilter.compute.spv", {128, 64}, 5, true);
         brdfLut_ = precomputeEnvironment("brdf_lut.compute.spv", {256, 256});
         destroyImage(environment_); // Only the filtered lighting maps are needed for drawing.
-        {
-            constexpr auto size = ColorGrading::lutSize;
-            const auto lut = ColorGrading::makeLut();
-            colorLut_ = uploadImage(lut.data(), {size, size}, hdrFormat,
-                                    lut.size() * sizeof(uint64_t), 1, commandBuffer_,
-                                    VK_NULL_HANDLE, {}, size);
-        }
         createShadowResources();
         createDescriptors();
+        updateColorLut();
 
         VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         check(vkCreateSemaphore(device_, &semaphore, nullptr, &acquired_),
@@ -1439,7 +1433,6 @@ void VulkanRenderer::createDescriptors()
     allocate.pSetLayouts = &postprocessDescriptorLayout_;
     check(vkAllocateDescriptorSets(device_, &allocate, &postprocessSet_),
           "Allocate postprocess set");
-    writeSampledImage(postprocessSet_, 4, colorLut_.view, clampSampler_);
     const VkDescriptorBufferInfo buffer{sceneBuffer_.handle, 0, sizeof(SceneData)};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = postprocessSet_;
@@ -2351,6 +2344,21 @@ void VulkanRenderer::recordSelection(std::span<const DrawItem> draws)
     vkCmdEndRendering(commandBuffer_);
 }
 
+void VulkanRenderer::updateColorLut()
+{
+    if (colorLut_.handle && lutWhiteBalance_ == settings.whiteBalance)
+        return;
+
+    constexpr auto size = ColorGrading::lutSize;
+    const auto lut = ColorGrading::makeLut(settings.whiteBalance);
+    auto image = uploadImage(lut.data(), {size, size}, hdrFormat, lut.size() * sizeof(uint64_t),
+                             1, commandBuffer_, frameFence_, {}, size);
+    writeSampledImage(postprocessSet_, 4, image.view, clampSampler_);
+    destroyImage(colorLut_);
+    colorLut_ = image;
+    lutWhiteBalance_ = settings.whiteBalance;
+}
+
 void VulkanRenderer::createExposureMeter()
 {
     exposureMeter_ = createImage(exposureMeterExtent, hdrFormat,
@@ -2798,6 +2806,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     if (glfwWindowShouldClose(window_))
         return;
     check(vkWaitForFences(device_, 1, &frameFence_, VK_TRUE, UINT64_MAX), "Wait for frame");
+    updateColorLut();
     const bool meterExposure = settings.autoExposure && !instances.empty();
     updateExposure(meterExposure);
     if (meterExposure && !exposureMapped_)

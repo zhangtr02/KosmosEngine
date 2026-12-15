@@ -80,6 +80,7 @@ class Editor
     std::optional<size_t> selectedObject_;
     size_t metadataAsset_ = 0;
     std::optional<glm::vec2> pickPress_;
+    std::optional<int> pendingTemperature_;
     float appliedScale_ = 0.0f;
     char filter_[64]{};
     std::string error_;
