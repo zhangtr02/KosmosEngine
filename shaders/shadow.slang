@@ -31,7 +31,8 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
     const float4x4 model = instancedTransform(constants.model, instance);
     const float4x4 transform = skinnedTransform(model, constants.jointOffset, input.joints, input.weights);
     const float4 world = mul(transform, float4(input.position + delta, 1.0));
-    output.position = constants.shadowView >= 0 ?
+    output.position = constants.shadowView == CameraDepthView ? mul(scene.viewProjection, world) :
+        constants.shadowView >= 0 ?
         mul(scene.pointViewProjections[uint(constants.shadowView)], world) :
         constants.shadowView == SpotShadowView ? mul(scene.spotViewProjection, world) :
         mul(scene.directionalViewProjections[-1 - constants.shadowView], world);

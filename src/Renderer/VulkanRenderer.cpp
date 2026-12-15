@@ -27,6 +27,7 @@
 namespace
 {
 constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+constexpr VkFormat aoFormat = VK_FORMAT_R16G16_SFLOAT; // Visibility and linear view depth.
 constexpr glm::vec3 luminanceWeights(0.2126f, 0.7152f, 0.0722f);
 // Fixed reference camera (f/16, 1/125 s, ISO 100) keeps lighting in range before metering.
 constexpr float referenceExposure = 1.0f / (1.2f * 16.0f * 16.0f * 125.0f);
@@ -38,6 +39,7 @@ constexpr VkImageUsageFlags msaaColorUsage =
 constexpr VkExtent2D shadowExtent{2048, 2048};
 constexpr VkExtent2D pointShadowExtent{512, 512};
 constexpr int spotShadowView = -1 - RenderSettings::maxShadowCascades;
+constexpr int cameraDepthView = spotShadowView - 1;
 constexpr float maxSpotShadowAngle = 80.0f;
 constexpr size_t maxPunctualLights = 8;
 constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4, deriveTangentFlag = 8,
@@ -56,7 +58,7 @@ struct PushConstants
     glm::vec3 emissiveFactor; // Linear RGB, including material strength and the UI multiplier.
     uint32_t jointOffset;
     float alphaCutoff;
-    int32_t shadowView; // 0..5 cube faces, -1 through -4 cascades, spotShadowView for spot.
+    int32_t shadowView; // Cube faces, negative cascade indices, spotShadowView or cameraDepthView.
     uint32_t flags;     // Surface flags in the low bits, material buffer index above them.
     uint32_t morphWeightOffset;
 };
@@ -107,7 +109,7 @@ struct SceneData
     glm::vec4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     std::array<glm::mat4, 6> pointViewProjections;
     glm::mat4 spotViewProjection;
-    glm::uvec4 renderOptions{}; // Light count, selection enabled, cascade count, unused W.
+    glm::uvec4 renderOptions{}; // Light count, selection enabled, cascade count, SSAO enabled.
 };
 static_assert(sizeof(SceneData) == 1440 && offsetof(SceneData, cameraPosition) == 64 &&
               offsetof(SceneData, lighting) == 80 &&
@@ -509,8 +511,8 @@ void VulkanRenderer::createDevice()
         features.pNext = &features13;
         vkGetPhysicalDeviceFeatures2(candidate, &features);
         if (properties.apiVersion < VK_API_VERSION_1_3 ||
-            properties.limits.maxPerStageDescriptorSamplers < materialSamplerCount + 1 ||
-            properties.limits.maxPerStageDescriptorSampledImages < materialSamplerCount + 1 ||
+            properties.limits.maxPerStageDescriptorSamplers < materialSamplerCount + 2 ||
+            properties.limits.maxPerStageDescriptorSampledImages < materialSamplerCount + 2 ||
             properties.limits.maxVertexOutputComponents < 76 ||
             properties.limits.maxFragmentInputComponents < 76 || !features13.dynamicRendering ||
             !features13.synchronization2 || !features13.shaderDemoteToHelperInvocation)
@@ -1396,8 +1398,8 @@ void VulkanRenderer::createDescriptors()
           "Create postprocess descriptor layout");
     layout.bindingCount = 1;
     layout.pBindings = bindings.data();
-    check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &bloomDescriptorLayout_),
-          "Create Bloom descriptor layout");
+    check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &filterDescriptorLayout_),
+          "Create filter descriptor layout");
     const std::array<VkDescriptorSetLayoutBinding, 3> poseBindings{{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
@@ -1409,12 +1411,12 @@ void VulkanRenderer::createDescriptors()
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &jointLayout_),
           "Create pose layout");
     const std::array<VkDescriptorPoolSize, 3> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 7; // Pose, postprocess, three bloom and two transmission sets.
+    pool.maxSets = 10; // Pose, postprocess, six filter and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     check(vkCreateDescriptorPool(device_, &pool, nullptr, &descriptorPool_),
@@ -1435,14 +1437,13 @@ void VulkanRenderer::createDescriptors()
     write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     write.pBufferInfo = &buffer;
     vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
-    const std::array bloomLayouts{bloomDescriptorLayout_, bloomDescriptorLayout_,
-                                  bloomDescriptorLayout_};
-    allocate.descriptorSetCount = static_cast<uint32_t>(bloomSets_.size());
-    allocate.pSetLayouts = bloomLayouts.data();
-    check(vkAllocateDescriptorSets(device_, &allocate, bloomSets_.data()), "Allocate Bloom sets");
-    const std::array transmissionLayouts{bloomDescriptorLayout_, bloomDescriptorLayout_};
+    const std::array imageLayouts{filterDescriptorLayout_, filterDescriptorLayout_,
+                                  filterDescriptorLayout_};
+    allocate.descriptorSetCount = static_cast<uint32_t>(imageLayouts.size());
+    allocate.pSetLayouts = imageLayouts.data();
+    check(vkAllocateDescriptorSets(device_, &allocate, bloom_.sets.data()), "Allocate Bloom sets");
+    check(vkAllocateDescriptorSets(device_, &allocate, ssao_.sets.data()), "Allocate SSAO sets");
     allocate.descriptorSetCount = static_cast<uint32_t>(transmissionSets_.size());
-    allocate.pSetLayouts = transmissionLayouts.data();
     check(vkAllocateDescriptorSets(device_, &allocate, transmissionSets_.data()),
           "Allocate transmission sets");
     // Opaque draws share the transmission shader and need a valid fallback descriptor.
@@ -1593,24 +1594,26 @@ void VulkanRenderer::createPipeline(PipelineType type)
     const bool transparent = type == PipelineType::Transparent;
     const bool mesh = type == PipelineType::Mesh || transparent;
     const bool selection = type == PipelineType::Selection;
-    const bool shadow = type == PipelineType::Shadow;
-    const bool geometry = mesh || selection || shadow;
+    const bool depthOnly = type == PipelineType::Depth;
+    const bool geometry = mesh || selection || depthOnly;
+    const bool ssao = type == PipelineType::Ssao;
     const bool bloom = type == PipelineType::Bloom;
+    const bool filter = bloom || ssao;
     const bool postprocess = type == PipelineType::Postprocess;
-    auto& pipelineLayout = bloom         ? bloomPipelineLayout_
+    auto& pipelineLayout = filter        ? filterPipelineLayout_
                            : postprocess ? postprocessPipelineLayout_
                                          : pipelineLayout_;
     if (!pipelineLayout)
     {
         const VkPushConstantRange push{
-            VkShaderStageFlags(bloom ? VK_SHADER_STAGE_FRAGMENT_BIT
-                                     : VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT),
-            0, bloom ? uint32_t(sizeof(glm::vec4)) : uint32_t(sizeof(PushConstants))};
+            VkShaderStageFlags(filter ? VK_SHADER_STAGE_FRAGMENT_BIT
+                                      : VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT),
+            0, filter ? uint32_t(sizeof(glm::vec4)) : uint32_t(sizeof(PushConstants))};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        const std::array sceneLayouts{descriptorLayout_, jointLayout_, bloomDescriptorLayout_};
-        layout.setLayoutCount =
-            bloom || postprocess ? 1 : static_cast<uint32_t>(sceneLayouts.size());
-        layout.pSetLayouts = bloom         ? &bloomDescriptorLayout_
+        const std::array sceneLayouts{descriptorLayout_, jointLayout_, filterDescriptorLayout_,
+                                      filterDescriptorLayout_};
+        layout.setLayoutCount = geometry ? static_cast<uint32_t>(sceneLayouts.size()) : 1;
+        layout.pSetLayouts = filter        ? &filterDescriptorLayout_
                              : postprocess ? &postprocessDescriptorLayout_
                                            : sceneLayouts.data();
         layout.pushConstantRangeCount = postprocess ? 0 : 1;
@@ -1622,8 +1625,9 @@ void VulkanRenderer::createPipeline(PipelineType type)
     std::array<VkShaderModule, 2> modules{};
     try
     {
-        const std::string shader = shadow              ? "shadow"
+        const std::string shader = depthOnly           ? "shadow"
                                    : mesh || selection ? "mesh"
+                                   : ssao              ? "ssao"
                                    : bloom             ? "bloom"
                                                        : "postprocess";
         modules[0] = loadShader(device_, (shader + ".vertex.spv").c_str());
@@ -1664,10 +1668,10 @@ void VulkanRenderer::createPipeline(PipelineType type)
         vertex.vertexBindingDescriptionCount = geometry ? 1 : 0;
         vertex.pVertexBindingDescriptions = &binding;
         vertex.vertexAttributeDescriptionCount =
-            shadow     ? static_cast<uint32_t>(shadowAttributes.size())
+            depthOnly  ? static_cast<uint32_t>(shadowAttributes.size())
             : geometry ? static_cast<uint32_t>(attributes.size())
                        : 0;
-        vertex.pVertexAttributeDescriptions = shadow ? shadowAttributes.data() : attributes.data();
+        vertex.pVertexAttributeDescriptions = depthOnly ? shadowAttributes.data() : attributes.data();
         VkPipelineInputAssemblyStateCreateInfo assembly{
             VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -1702,7 +1706,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
             attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
         VkPipelineColorBlendStateCreateInfo blend{
             VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-        blend.attachmentCount = shadow ? 0 : 1;
+        blend.attachmentCount = depthOnly ? 0 : 1;
         blend.pAttachments = &attachment;
         const std::array states{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
                                 VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE};
@@ -1711,12 +1715,12 @@ void VulkanRenderer::createPipeline(PipelineType type)
         dynamic.dynamicStateCount = geometry ? 4 : 2;
         dynamic.pDynamicStates = states.data();
         VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-        rendering.colorAttachmentCount = shadow ? 0 : 1;
+        rendering.colorAttachmentCount = depthOnly ? 0 : 1;
         rendering.pColorAttachmentFormats = postprocess ? &format_
                                             : selection ? &selectionFormat_
+                                            : ssao      ? &aoFormat
                                                         : &hdrFormat;
-        rendering.depthAttachmentFormat =
-            (postprocess || bloom) ? VK_FORMAT_UNDEFINED : depthFormat_;
+        rendering.depthAttachmentFormat = geometry ? depthFormat_ : VK_FORMAT_UNDEFINED;
         VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
         info.pNext = &rendering;
         info.stageCount = static_cast<uint32_t>(stages.size());
@@ -1732,13 +1736,13 @@ void VulkanRenderer::createPipeline(PipelineType type)
         info.layout = pipelineLayout;
         if (geometry)
         {
-            auto& pipelines = shadow        ? shadowPipelines_
+            auto& pipelines = depthOnly     ? depthPipelines_
                               : transparent ? transparentPipelines_
                               : selection   ? selectionPipelines_
                                             : meshPipelines_;
             constexpr std::array topologies{VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-                                             VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
-                                             VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
+                                            VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+                                            VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
             static_assert(topologies.size() == TopologyPipelines{}.size());
             for (size_t i = 0; i < pipelines.size(); ++i)
             {
@@ -1749,9 +1753,11 @@ void VulkanRenderer::createPipeline(PipelineType type)
             }
         }
         else
-            check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr,
-                                            bloom ? &bloomPipeline_ : &postprocessPipeline_),
+        {
+            auto& pipeline = ssao ? ssao_.pipeline : bloom ? bloom_.pipeline : postprocessPipeline_;
+            check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline),
                   "Create graphics pipeline");
+        }
     }
     catch (...)
     {
@@ -1777,6 +1783,7 @@ void VulkanRenderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits 
 {
     destroyRenderTargets();
     sceneExtent_ = size;
+    halfExtent_ = {(size.width + 1) / 2, (size.height + 1) / 2};
     if (samples != sceneSamples_)
     {
         destroyPipelines(meshPipelines_);
@@ -1809,6 +1816,32 @@ void VulkanRenderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits 
         createPipeline(PipelineType::Transparent);
 }
 
+void VulkanRenderer::prepareFilter(ScreenFilter& filter, PipelineType type, VkImageView source,
+                                   VkSampler sampler)
+{
+    if (filter.images[0].view)
+        return;
+    constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    const auto format = type == PipelineType::Ssao ? aoFormat : hdrFormat;
+    for (auto& image : filter.images)
+        image = createImage(halfExtent_, format, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+    writeSampledImage(filter.sets[0], 0, source, sampler);
+    for (size_t i = 0; i < filter.images.size(); ++i)
+        writeSampledImage(filter.sets[i + 1], 0, filter.images[i].view, clampSampler_);
+    if (!filter.pipeline)
+        createPipeline(type);
+}
+
+void VulkanRenderer::prepareSsao()
+{
+    if (!aoDepth_.view)
+        aoDepth_ =
+            createImage(halfExtent_, depthFormat_,
+                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_DEPTH_BIT);
+    prepareFilter(ssao_, PipelineType::Ssao, aoDepth_.view, shadowSampler_);
+}
+
 void VulkanRenderer::preparePostprocess(bool bloom, bool selection)
 {
     constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -1822,17 +1855,8 @@ void VulkanRenderer::preparePostprocess(bool bloom, bool selection)
         if (!selectionPipelines_.front())
             createPipeline(PipelineType::Selection);
     }
-    if (bloom && !bloomImages_[0].view)
-    {
-        bloomExtent_ = {(sceneExtent_.width + 1) / 2, (sceneExtent_.height + 1) / 2};
-        for (auto& image : bloomImages_)
-            image = createImage(bloomExtent_, hdrFormat, usage, VK_IMAGE_ASPECT_COLOR_BIT);
-        for (uint32_t i = 0; i < bloomSets_.size(); ++i)
-            writeSampledImage(bloomSets_[i], 0, i == 0 ? hdrColor_.view : bloomImages_[i - 1].view,
-                              clampSampler_);
-        if (!bloomPipeline_)
-            createPipeline(PipelineType::Bloom);
-    }
+    if (bloom)
+        prepareFilter(bloom_, PipelineType::Bloom, hdrColor_.view, clampSampler_);
     const auto bind = [&](uint32_t binding, VkImageView view, VkImageView& bound)
     {
         if (view != bound)
@@ -1841,7 +1865,7 @@ void VulkanRenderer::preparePostprocess(bool bloom, bool selection)
             bound = view;
         }
     };
-    bind(2, bloom ? bloomImages_[0].view : hdrColor_.view, boundBloomView_);
+    bind(2, bloom ? bloom_.images[0].view : hdrColor_.view, boundBloomView_);
     bind(3, selection ? selectionMask_.view : hdrColor_.view, boundSelectionView_);
 }
 
@@ -2210,12 +2234,13 @@ void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
     }
 }
 
-void VulkanRenderer::recordShadow(std::span<const DrawItem> casters, ShadowType type,
-                                  std::span<const glm::mat4> projections)
+void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type,
+                                 std::span<const glm::mat4> projections)
 {
-    const bool point = type == ShadowType::Point, spot = type == ShadowType::Spot;
-    const bool local = point || spot;
-    const auto extent = local ? pointShadowExtent : shadowExtent;
+    const bool camera = type == DepthPass::Camera;
+    const bool point = type == DepthPass::Point, spot = type == DepthPass::Spot;
+    const auto extent = camera ? halfExtent_ : (point || spot) ? pointShadowExtent : shadowExtent;
+    const uint32_t layers = camera ? 1u : static_cast<uint32_t>(projections.size());
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     barrier.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     barrier.srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
@@ -2226,10 +2251,11 @@ void VulkanRenderer::recordShadow(std::span<const DrawItem> casters, ShadowType 
     barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     barrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = spot    ? spotShadowMap_.handle
+    barrier.image = camera  ? aoDepth_.handle
+                    : spot  ? spotShadowMap_.handle
                     : point ? pointShadowMap_.handle
                             : shadowMap_.handle;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, uint32_t(projections.size())};
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, layers};
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &barrier;
@@ -2249,25 +2275,33 @@ void VulkanRenderer::recordShadow(std::span<const DrawItem> casters, ShadowType 
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
     std::vector<DrawItem> visibleCasters;
-    visibleCasters.reserve(casters.size());
-    for (size_t layer = 0; layer < projections.size(); ++layer)
+    for (uint32_t layer = 0; layer < layers; ++layer)
     {
-        visibleCasters.clear();
-        DrawCuller lightCull{projections[layer]};
-        for (const auto& caster : casters)
-            if (lightCull.visible(*caster.instance->source, *caster.part))
-                visibleCasters.push_back(caster);
-        depth.imageView = spot    ? spotShadowMap_.view
-                          : point ? pointShadowFaces_[layer]
-                                  : shadowLayers_[layer];
-        const int shadowView = spot ? spotShadowView : point ? int(layer) : -1 - int(layer);
+        // The opaque list is already camera-culled. Shadows need per-light culling.
+        auto visible = draws;
+        int depthView = cameraDepthView;
+        depth.imageView = aoDepth_.view;
+        if (!camera)
+        {
+            visibleCasters.clear();
+            DrawCuller lightCull{projections[layer]};
+            for (const auto& caster : draws)
+                if (lightCull.visible(*caster.instance->source, *caster.part))
+                    visibleCasters.push_back(caster);
+            visible = visibleCasters;
+            depth.imageView = spot    ? spotShadowMap_.view
+                              : point ? pointShadowFaces_[layer]
+                                      : shadowLayers_[layer];
+            depthView = spot ? spotShadowView : point ? int(layer) : -1 - int(layer);
+        }
         vkCmdBeginRendering(commandBuffer_, &rendering);
-        recordGeometry(visibleCasters, shadowPipelines_, false, shadowView);
+        recordGeometry(visible, depthPipelines_, false, depthView);
         vkCmdEndRendering(commandBuffer_);
     }
 
     barrier.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    barrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    barrier.newLayout = camera ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                               : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     barrier.srcStageMask =
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     barrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -2423,21 +2457,20 @@ void VulkanRenderer::recordExposureMeter()
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 }
 
-void VulkanRenderer::recordBloom()
+void VulkanRenderer::recordFilter(const ScreenFilter& filter, glm::vec4 parameters)
 {
-    const VkViewport viewport{0.0f, 0.0f, float(bloomExtent_.width), float(bloomExtent_.height),
+    const VkViewport viewport{0.0f, 0.0f, float(halfExtent_.width), float(halfExtent_.height),
                               0.0f, 1.0f};
-    const VkRect2D scissor{{0, 0}, bloomExtent_};
+    const VkRect2D scissor{{0, 0}, halfExtent_};
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
-    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, bloomPipeline_);
-    const glm::vec2 texel{1.0f / float(bloomExtent_.width), 1.0f / float(bloomExtent_.height)};
-    // XY = blur direction, Z = brightness threshold, W = extract instead of blur.
-    const std::array filters{glm::vec4(0, 0, settings.bloomThreshold, 1),
-                             glm::vec4(texel.x, 0, 0, 0), glm::vec4(0, texel.y, 0, 0)};
+    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, filter.pipeline);
+    const glm::vec2 texel{1.0f / float(halfExtent_.width), 1.0f / float(halfExtent_.height)};
+    // The first pass produces image 0. Blur horizontally into 1, then vertically back into 0.
+    const std::array filters{parameters, glm::vec4(texel.x, 0, 0, 0), glm::vec4(0, texel.y, 0, 0)};
     for (uint32_t pass = 0; pass < filters.size(); ++pass)
     {
-        const auto& target = bloomImages_[pass % 2];
+        const auto& target = filter.images[pass % 2];
         VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         barrier.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
         barrier.srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
@@ -2460,14 +2493,14 @@ void VulkanRenderer::recordBloom()
         color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
-        rendering.renderArea.extent = bloomExtent_;
+        rendering.renderArea.extent = halfExtent_;
         rendering.layerCount = 1;
         rendering.colorAttachmentCount = 1;
         rendering.pColorAttachments = &color;
         vkCmdBeginRendering(commandBuffer_, &rendering);
         vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                bloomPipelineLayout_, 0, 1, &bloomSets_[pass], 0, nullptr);
-        vkCmdPushConstants(commandBuffer_, bloomPipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                                filterPipelineLayout_, 0, 1, &filter.sets[pass], 0, nullptr);
+        vkCmdPushConstants(commandBuffer_, filterPipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(glm::vec4), &filters[pass]);
         vkCmdDraw(commandBuffer_, 3, 1, 0, 0);
         vkCmdEndRendering(commandBuffer_);
@@ -2537,8 +2570,8 @@ void VulkanRenderer::recordTransmissionBackground()
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 }
 
-void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect2D region, bool bloom,
-                            bool meterExposure,
+void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect2D region,
+                            bool bloom, bool meterExposure, glm::vec4 aoProjection,
                             const ShadowUpdates& shadows,
                             const std::function<void(VkCommandBuffer)>& overlay)
 {
@@ -2550,9 +2583,17 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     check(vkBeginCommandBuffer(commandBuffer_, &begin), "Begin command buffer");
 
     if (!shadows.sun.empty())
-        recordShadow(draws.shadowCasters, ShadowType::Directional, shadows.sun);
+        recordDepth(draws.shadowCasters, DepthPass::Directional, shadows.sun);
     if (!shadows.local.empty())
-        recordShadow(draws.shadowCasters, shadows.localType, shadows.local);
+        recordDepth(draws.shadowCasters, shadows.localType, shadows.local);
+    // A zero projection disables both the depth and filter passes.
+    const bool ssao = aoProjection.w > 0.0f;
+    if (ssao)
+    {
+        recordDepth(draws.opaque, DepthPass::Camera);
+        recordFilter(ssao_, aoProjection);
+    }
+
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     // Discard old HDR contents after the preceding postprocess sampling has finished.
     barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -2634,8 +2675,10 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     const VkRect2D scissor{{0, 0}, sceneExtent_};
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
-    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 1,
-                            &transmissionSets_[0], 0, nullptr);
+    // Bind valid fallback textures even when a shader branch skips sampling.
+    const std::array screenSets{transmissionSets_[0], ssao ? ssao_.sets[1] : transmissionSets_[0]};
+    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 2,
+                            screenSets.data(), 0, nullptr);
     recordGeometry(draws.opaque, meshPipelines_);
     if (hasTransmission)
     {
@@ -2708,7 +2751,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 
     if (bloom)
-        recordBloom();
+        recordFilter(bloom_, {0, 0, settings.bloomThreshold, 1});
     const VkViewport output{float(region.offset.x),
                             float(region.offset.y),
                             float(region.extent.width),
@@ -2946,7 +2989,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
             scene.spotViewProjection = clip * glm::lookAt(position, position + direction, up);
         }
-        const auto type = spot ? ShadowType::Spot : ShadowType::Point;
+        const auto type = spot ? DepthPass::Spot : DepthPass::Point;
         const LocalShadowKey key{type, glm::vec4(position, far),
                                  spot ? scene.spotViewProjection : glm::mat4(1.0f)};
         if (cachedLocalShadow_ != key)
@@ -2972,19 +3015,30 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
         }
     }
     const bool updateShadows = !shadowUpdates.sun.empty() || !shadowUpdates.local.empty();
-    if (updateShadows && !shadowPipelines_.front())
-        createPipeline(PipelineType::Shadow);
     const bool bloom = scene.lighting.w > 0.0f;
     {
         // The draw lists borrow models that the importer can append to on another thread.
         std::lock_guard lock(modelsMutex_);
         const auto draws = collectDraws(drawInstances, view, scene.viewProjection, updateShadows);
+        const bool ssao = settings.ssao && !draws.opaque.empty();
+        if ((updateShadows || ssao) && !depthPipelines_.front())
+            createPipeline(PipelineType::Depth);
+        glm::vec4 aoProjection(0.0f);
+        if (ssao)
+        {
+            prepareSsao();
+            // Inverse focal lengths and the two coefficients for linearizing Vulkan depth.
+            aoProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], -projection[2][2],
+                            -projection[3][2]};
+        }
+        scene.renderOptions.w = ssao;
         const bool selected = !draws.selection.empty();
         scene.renderOptions.y = selected;
         preparePostprocess(bloom, selected);
         // The frame fence has completed; no GPU submission is reading this coherent memory.
         std::memcpy(sceneMapped_, &scene, sizeof(scene));
-        record(imageIndex, draws, viewport, bloom, meterExposure, shadowUpdates, overlay);
+        record(imageIndex, draws, viewport, bloom, meterExposure, aoProjection, shadowUpdates,
+               overlay);
     }
     // Reset only after successful acquire, otherwise OUT_OF_DATE would leave an unsignaled fence.
     check(vkResetFences(device_, 1, &frameFence_), "Reset frame fence");
@@ -3029,12 +3083,15 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
 void VulkanRenderer::destroyRenderTargets()
 {
     destroyImage(depth_);
+    destroyImage(aoDepth_);
+    for (auto& image : ssao_.images)
+        destroyImage(image);
     destroyImage(hdrColor_);
     destroyImage(transmissionBackground_);
     destroyImage(msaaColor_);
     destroyImage(selectionMask_);
     destroyImage(msaaSelectionMask_);
-    for (auto& image : bloomImages_)
+    for (auto& image : bloom_.images)
         destroyImage(image);
     boundBloomView_ = boundSelectionView_ = VK_NULL_HANDLE;
 }
@@ -3062,17 +3119,18 @@ void VulkanRenderer::destroy()
             destroyModel(model);
         destroyPipelines(meshPipelines_);
         destroyPipelines(transparentPipelines_);
-        destroyPipelines(shadowPipelines_);
+        destroyPipelines(depthPipelines_);
         destroyPipelines(selectionPipelines_);
-        vkDestroyPipeline(device_, bloomPipeline_, nullptr);
+        vkDestroyPipeline(device_, bloom_.pipeline, nullptr);
+        vkDestroyPipeline(device_, ssao_.pipeline, nullptr);
         vkDestroyPipeline(device_, postprocessPipeline_, nullptr);
         vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
-        vkDestroyPipelineLayout(device_, bloomPipelineLayout_, nullptr);
+        vkDestroyPipelineLayout(device_, filterPipelineLayout_, nullptr);
         vkDestroyPipelineLayout(device_, postprocessPipelineLayout_, nullptr);
         vkDestroyDescriptorPool(device_, descriptorPool_, nullptr);
         vkDestroyDescriptorSetLayout(device_, descriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(device_, jointLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(device_, bloomDescriptorLayout_, nullptr);
+        vkDestroyDescriptorSetLayout(device_, filterDescriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(device_, postprocessDescriptorLayout_, nullptr);
         if (sceneMapped_)
             vkUnmapMemory(device_, sceneBuffer_.memory);

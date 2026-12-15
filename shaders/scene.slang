@@ -1,6 +1,7 @@
 static const uint MaxPunctualLights = 8;
 static const int MaxShadowCascades = 4;
 static const int SpotShadowView = -1 - MaxShadowCascades;
+static const int CameraDepthView = SpotShadowView - 1;
 static const float SpotLight = 1.0;
 static const float DirectionalLight = 2.0;
 
@@ -28,7 +29,7 @@ struct SceneData
     float4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     float4x4 pointViewProjections[6];
     float4x4 spotViewProjection;
-    uint4 renderOptions; // Light count, selection enabled, cascade count, unused W.
+    uint4 renderOptions; // Light count, selection enabled, cascade count, SSAO enabled.
 };
 
 [[vk::binding(1, 0)]] ConstantBuffer<SceneData> scene;

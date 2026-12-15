@@ -57,6 +57,34 @@ struct VertexOutput
 [[vk::binding(26, 0)]] Sampler2D diffuseTransmissionMap;
 [[vk::binding(27, 0)]] Sampler2D diffuseTransmissionColorMap;
 [[vk::binding(28, 0)]] Sampler2D retroreflectionMap;
+[[vk::binding(0, 3)]] Sampler2D ssaoMap;
+
+// Depth-aware bilinear upsampling avoids dark outlines on unrelated background surfaces.
+float screenVisibility(float3 worldPosition)
+{
+    const float4 clip = mul(scene.viewProjection, float4(worldPosition, 1.0));
+    const float2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    uint width, height, levels;
+    ssaoMap.GetDimensions(0, width, height, levels);
+    const float2 size = float2(width, height);
+    const float2 pixel = uv * size - 0.5;
+    const float2 f = frac(pixel);
+    const float sigma = clamp(0.02 * clip.w, 0.0001, 0.06);
+    float sum = 0.0;
+    float total = 0.0;
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x)
+        {
+            const float2 tapUV = (floor(pixel) + float2(x, y) + 0.5) / size;
+            const float2 tap = ssaoMap.SampleLevel(tapUV, 0.0).rg;
+            const float dz = (tap.y - clip.w) / sigma;
+            const float bilinear = (x == 1 ? f.x : 1.0 - f.x) * (y == 1 ? f.y : 1.0 - f.y);
+            const float weight = bilinear * saturate(1.0 - dz * dz);
+            sum += tap.x * weight;
+            total += weight;
+        }
+    return total > 0.0 ? sum / total : 1.0;
+}
 
 float localShadowCompare(float3 direction, float depth)
 {
@@ -434,12 +462,17 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     {
         const float3 backIrradiance = surface.diffuseTransmission > 0.0 || surface.scatterDistance > 0.0
             ? irradianceMap.Sample(environmentUV(-surface.normal)).rgb : 0.0;
+        const float baked = constants.materialParams.w > 0.0
+            ? lerp(1.0, occlusionMap.Sample(input.occlusionEmissiveUV.xy).r, constants.materialParams.w)
+            : 1.0;
+        // Only surfaces drawn into the camera depth pass can receive screen-space AO.
+        const bool useSsao = scene.renderOptions.w != 0 && (constants.flags & BlendFlag) == 0 &&
+                             material.transmission.x == 0.0;
+        const float visibility = useSsao ? screenVisibility(input.worldPosition) : 1.0;
+        // Avoid double-counting cavities already darkened by the material's AO map.
+        const float2 strengths = scene.lighting.xz * float2(min(baked, visibility), baked);
         radiance = environmentSurface(surface, irradianceMap.Sample(environmentUV(surface.normal)).rgb,
-                                      backIrradiance, scene.lighting.xz);
-        // Baked AO attenuates indirect lighting, before adding the direct light.
-        if (constants.materialParams.w > 0.0)
-            radiance *= lerp(1.0, occlusionMap.Sample(input.occlusionEmissiveUV.xy).r,
-                             constants.materialParams.w);
+                                      backIrradiance, strengths);
     }
     radiance += refraction;
     const float3 faceNormal = geometricNormal * faceSign;

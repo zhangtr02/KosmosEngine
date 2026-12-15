@@ -79,6 +79,7 @@ struct RenderSettings
     bool diffuseIbl = true;
     bool specularIbl = true;
     bool ambientOcclusion = true;
+    bool ssao = true;
     bool shadows = true;
     bool shadowPcf = true;
     bool msaa = true;
@@ -107,12 +108,14 @@ class VulkanRenderer
         Mesh,
         Transparent,
         Selection,
-        Shadow,
+        Depth,
+        Ssao,
         Bloom,
         Postprocess
     };
-    enum class ShadowType
+    enum class DepthPass
     {
+        Camera,
         Directional,
         Point,
         Spot
@@ -128,6 +131,13 @@ class VulkanRenderer
         VkDeviceMemory memory{};
         VkImageView view{};
         VkFormat format{};
+    };
+    // Both SSAO and Bloom run an initial pass followed by two separable blur passes.
+    struct ScreenFilter
+    {
+        VkPipeline pipeline{};
+        std::array<VkDescriptorSet, 3> sets{};
+        std::array<Image, 2> images{};
     };
     struct ModelResources
     {
@@ -186,7 +196,7 @@ class VulkanRenderer
     };
     struct LocalShadowKey
     {
-        ShadowType type;
+        DepthPass type;
         glm::vec4 positionFar;
         glm::mat4 spotProjection;
         bool operator==(const LocalShadowKey&) const = default;
@@ -194,7 +204,7 @@ class VulkanRenderer
     struct ShadowUpdates
     {
         std::span<const glm::mat4> sun;
-        ShadowType localType{};
+        DepthPass localType{};
         std::span<const glm::mat4> local;
     };
 
@@ -233,6 +243,9 @@ class VulkanRenderer
     using TopologyPipelines = std::array<VkPipeline, static_cast<size_t>(PrimitiveTopology::Count)>;
     void destroyPipelines(TopologyPipelines& pipelines);
     void createRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
+    void prepareFilter(ScreenFilter& filter, PipelineType type, VkImageView source,
+                       VkSampler sampler);
+    void prepareSsao();
     void preparePostprocess(bool bloom, bool selection);
     void destroyRenderTargets();
     void createSwapchain();
@@ -246,17 +259,16 @@ class VulkanRenderer
                             const glm::mat4& clip, bool collectShadowCasters) const;
     void recordGeometry(std::span<const DrawItem> draws, const TopologyPipelines& pipelines,
                         bool transparent = false, int shadowView = -1);
-    void recordShadow(std::span<const DrawItem> casters, ShadowType type,
-                      std::span<const glm::mat4> projections);
+    void recordDepth(std::span<const DrawItem> draws, DepthPass type,
+                     std::span<const glm::mat4> projections = {});
     void recordSelection(std::span<const DrawItem> draws);
     void recordTransmissionBackground();
     void createExposureMeter();
     void updateExposure(bool enabled);
     void recordExposureMeter();
-    void recordBloom();
+    void recordFilter(const ScreenFilter& filter, glm::vec4 parameters);
     void record(uint32_t imageIndex, const FrameDraws& draws, VkRect2D viewport, bool bloom,
-                bool meterExposure,
-                const ShadowUpdates& shadows,
+                bool meterExposure, glm::vec4 aoProjection, const ShadowUpdates& shadows,
                 const std::function<void(VkCommandBuffer)>& overlay);
 
     GLFWwindow* window_;
@@ -300,8 +312,10 @@ class VulkanRenderer
     Image msaaColor_;
     Image selectionMask_;
     Image msaaSelectionMask_;
-    VkExtent2D bloomExtent_{};
-    std::array<Image, 2> bloomImages_{};
+    VkExtent2D halfExtent_{};
+    Image aoDepth_;
+    ScreenFilter ssao_;
+    ScreenFilter bloom_;
     std::vector<ModelResources> models_;
     std::mutex modelsMutex_;
     Image environment_;
@@ -322,11 +336,9 @@ class VulkanRenderer
     TopologyPipelines meshPipelines_{};
     TopologyPipelines transparentPipelines_{};
     TopologyPipelines selectionPipelines_{};
-    TopologyPipelines shadowPipelines_{};
-    VkDescriptorSetLayout bloomDescriptorLayout_{};
-    std::array<VkDescriptorSet, 3> bloomSets_{};
-    VkPipelineLayout bloomPipelineLayout_{};
-    VkPipeline bloomPipeline_{};
+    TopologyPipelines depthPipelines_{};
+    VkDescriptorSetLayout filterDescriptorLayout_{};
+    VkPipelineLayout filterPipelineLayout_{};
     VkDescriptorSetLayout postprocessDescriptorLayout_{};
     VkDescriptorSet postprocessSet_{};
     VkImageView boundBloomView_{};

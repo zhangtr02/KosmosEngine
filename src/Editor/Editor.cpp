@@ -706,6 +706,7 @@ void Editor::drawRenderingSettings()
     if (drawNumber({{"Environment", "Diffuse and specular IBL in kilolux."},
                     0.0f, 100.0f, 0.25f, "%.1f klx"}, environmentKlux))
         settings.environmentIntensity = environmentKlux * 1000.0f;
+    drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."}, settings.ssao);
     drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
     if (settings.shadows)
     {

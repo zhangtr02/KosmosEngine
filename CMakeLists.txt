@@ -63,13 +63,13 @@ foreach(TARGET IN ITEMS KosmosAssets KosmosRenderer KosmosEditor)
 endforeach()
 
 # Compile shaders offline; shader errors fail the build.
-foreach(SHADER IN ITEMS mesh selection shadow bloom postprocess irradiance prefilter brdf_lut)
+foreach(SHADER IN ITEMS mesh selection shadow ssao bloom postprocess irradiance prefilter brdf_lut)
     set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${SHADER}.slang")
     if(SHADER STREQUAL "selection")
         set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.slang")
         set(STAGES fragment)
     elseif(SHADER STREQUAL "mesh" OR SHADER STREQUAL "shadow" OR
-       SHADER STREQUAL "bloom" OR SHADER STREQUAL "postprocess")
+       SHADER STREQUAL "ssao" OR SHADER STREQUAL "bloom" OR SHADER STREQUAL "postprocess")
         set(STAGES vertex fragment)
     else()
         set(STAGES compute)
