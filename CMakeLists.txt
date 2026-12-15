@@ -33,7 +33,9 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
     PRIVATE basisu::basisu_encoder draco::draco meshoptimizer::meshoptimizer
         mikktspace::mikktspace WebP::webpdecoder)
 
-add_library(KosmosRenderer STATIC src/Renderer/VulkanRenderer.cpp src/Renderer/VulkanRenderer.h)
+add_library(KosmosRenderer STATIC
+    src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
+    src/Renderer/VulkanRenderer.cpp src/Renderer/VulkanRenderer.h)
 target_include_directories(KosmosRenderer PUBLIC src/Renderer)
 # San Giuseppe Bridge (HDRI Haven), san_giuseppe_bridge_4k.hdr from Amazon Lumberyard Bistro.
 # https://developer.nvidia.com/orca/amazon-lumberyard-bistro

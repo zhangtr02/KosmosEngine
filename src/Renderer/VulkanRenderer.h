@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ColorGrading.h"
 #include "Model.h"
 #include <array>
 #include <functional>
@@ -221,12 +222,12 @@ class VulkanRenderer
     Image createImage(VkExtent2D extent, VkFormat format, VkImageUsageFlags usage,
                       VkImageAspectFlags aspect, uint32_t mipLevels = 1,
                       VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, uint32_t layers = 1,
-                      bool cube = false);
+                      bool cube = false, uint32_t depth = 1);
     void destroyImage(Image& image);
     Image createTexture(const TextureSource& source, const UploadCommands& upload);
     Image uploadImage(const void* pixels, VkExtent2D extent, VkFormat format, VkDeviceSize bytes,
                       uint32_t mipLevels, VkCommandBuffer command, VkFence fence = VK_NULL_HANDLE,
-                      std::span<const size_t> mipOffsets = {});
+                      std::span<const size_t> mipOffsets = {}, uint32_t depth = 1);
     void createEnvironment();
     Image precomputeEnvironment(const char* shaderFilename, VkExtent2D extent,
                                 uint32_t mipLevels = 1, bool sheen = false);
@@ -305,8 +306,8 @@ class VulkanRenderer
     Image exposureMeter_;
     Buffer exposureReadback_;
     void* exposureMapped_{};
-    std::optional<float> meteredExposureStops_;
-    double exposureSampleTime_{};
+    ColorGrading colorGrading_;
+    Image colorLut_;
     bool exposurePending_ = false;
     Image transmissionBackground_;
     Image msaaColor_;

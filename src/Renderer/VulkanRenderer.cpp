@@ -13,7 +13,6 @@
 #include <filesystem>
 #include <fstream>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/packing.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <iostream>
@@ -28,9 +27,6 @@ namespace
 {
 constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat aoFormat = VK_FORMAT_R16G16_SFLOAT; // Visibility and linear view depth.
-constexpr glm::vec3 luminanceWeights(0.2126f, 0.7152f, 0.0722f);
-// Fixed reference camera (f/16, 1/125 s, ISO 100) keeps lighting in range before metering.
-constexpr float referenceExposure = 1.0f / (1.2f * 16.0f * 16.0f * 125.0f);
 constexpr VkExtent2D exposureMeterExtent{32, 32};
 constexpr size_t exposureSampleCount = exposureMeterExtent.width * exposureMeterExtent.height;
 constexpr size_t exposureReadbackBytes = exposureSampleCount * sizeof(uint64_t);
@@ -264,6 +260,13 @@ VulkanRenderer::VulkanRenderer(GLFWwindow* window) : window_(window)
         prefilteredSheen_ = precomputeEnvironment("prefilter.compute.spv", {128, 64}, 5, true);
         brdfLut_ = precomputeEnvironment("brdf_lut.compute.spv", {256, 256});
         destroyImage(environment_); // Only the filtered lighting maps are needed for drawing.
+        {
+            constexpr auto size = ColorGrading::lutSize;
+            const auto lut = ColorGrading::makeLut();
+            colorLut_ = uploadImage(lut.data(), {size, size}, hdrFormat,
+                                    lut.size() * sizeof(uint64_t), 1, commandBuffer_,
+                                    VK_NULL_HANDLE, {}, size);
+        }
         createShadowResources();
         createDescriptors();
 
@@ -735,7 +738,7 @@ VulkanRenderer::Image VulkanRenderer::createImage(VkExtent2D extent, VkFormat fo
                                                   VkImageUsageFlags usage,
                                                   VkImageAspectFlags aspect, uint32_t mipLevels,
                                                   VkSampleCountFlagBits samples, uint32_t layers,
-                                                  bool cube)
+                                                  bool cube, uint32_t depth)
 {
     Image image;
     image.format = format;
@@ -743,9 +746,9 @@ VulkanRenderer::Image VulkanRenderer::createImage(VkExtent2D extent, VkFormat fo
     {
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
-        info.imageType = VK_IMAGE_TYPE_2D;
+        info.imageType = depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
         info.format = format;
-        info.extent = {extent.width, extent.height, 1};
+        info.extent = {extent.width, extent.height, depth};
         info.mipLevels = mipLevels;
         info.arrayLayers = layers;
         info.samples = samples;
@@ -765,7 +768,8 @@ VulkanRenderer::Image VulkanRenderer::createImage(VkExtent2D extent, VkFormat fo
         check(vkBindImageMemory(device_, image.handle, image.memory, 0), "Bind image memory");
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image.handle;
-        view.viewType = cube         ? VK_IMAGE_VIEW_TYPE_CUBE
+        view.viewType = depth > 1    ? VK_IMAGE_VIEW_TYPE_3D
+                        : cube       ? VK_IMAGE_VIEW_TYPE_CUBE
                         : layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
                                      : VK_IMAGE_VIEW_TYPE_2D;
         view.format = format;
@@ -832,14 +836,18 @@ VulkanRenderer::Image VulkanRenderer::createTexture(const TextureSource& source,
 VulkanRenderer::Image VulkanRenderer::uploadImage(const void* pixels, VkExtent2D extent,
                                                   VkFormat format, VkDeviceSize bytes,
                                                   uint32_t mipLevels, VkCommandBuffer command,
-                                                  VkFence fence, std::span<const size_t> mipOffsets)
+                                                  VkFence fence, std::span<const size_t> mipOffsets,
+                                                  uint32_t depth)
 {
     VkPhysicalDeviceProperties deviceProperties;
     vkGetPhysicalDeviceProperties(physicalDevice_, &deviceProperties);
-    if (!extent.width || !extent.height ||
-        extent.width > deviceProperties.limits.maxImageDimension2D ||
-        extent.height > deviceProperties.limits.maxImageDimension2D)
+    const auto& limits = deviceProperties.limits;
+    const auto limit = depth > 1 ? limits.maxImageDimension3D : limits.maxImageDimension2D;
+    if (!extent.width || !extent.height || !depth ||
+        std::max({extent.width, extent.height, depth}) > limit)
         throw std::runtime_error("Texture dimensions exceed device limits");
+    if (depth > 1 && mipLevels != 1)
+        throw std::runtime_error("3D textures require a single mip level");
     VkFormatProperties properties;
     vkGetPhysicalDeviceFormatProperties(physicalDevice_, format, &properties);
     VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
@@ -868,7 +876,8 @@ VulkanRenderer::Image VulkanRenderer::uploadImage(const void* pixels, VkExtent2D
         const VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                                         VK_IMAGE_USAGE_SAMPLED_BIT |
                                         (needsBlits ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
-        image = createImage(extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT, mipLevels);
+        image = createImage(extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT, mipLevels,
+                            VK_SAMPLE_COUNT_1_BIT, 1, false, depth);
         beginUpload(command);
         VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -889,7 +898,7 @@ VulkanRenderer::Image VulkanRenderer::uploadImage(const void* pixels, VkExtent2D
             copy.bufferOffset = mipOffsets.empty() ? 0 : mipOffsets[level];
             copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
             copy.imageExtent = {std::max(extent.width >> level, 1u),
-                                std::max(extent.height >> level, 1u), 1};
+                                std::max(extent.height >> level, 1u), depth};
         }
         vkCmdCopyBufferToImage(command, staging.handle, image.handle,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copiedLevels, copies.data());
@@ -1391,7 +1400,8 @@ void VulkanRenderer::createDescriptors()
     layout.pBindings = bindings.data();
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &descriptorLayout_),
           "Create descriptor layout");
-    const std::array postprocessBindings{bindings[0], bindings[1], bindings[2], bindings[3]};
+    const std::array postprocessBindings{bindings[0], bindings[1], bindings[2], bindings[3],
+                                         bindings[4]};
     layout.bindingCount = static_cast<uint32_t>(postprocessBindings.size());
     layout.pBindings = postprocessBindings.data();
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &postprocessDescriptorLayout_),
@@ -1411,7 +1421,7 @@ void VulkanRenderer::createDescriptors()
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &jointLayout_),
           "Create pose layout");
     const std::array<VkDescriptorPoolSize, 3> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
     }};
@@ -1429,6 +1439,7 @@ void VulkanRenderer::createDescriptors()
     allocate.pSetLayouts = &postprocessDescriptorLayout_;
     check(vkAllocateDescriptorSets(device_, &allocate, &postprocessSet_),
           "Allocate postprocess set");
+    writeSampledImage(postprocessSet_, 4, colorLut_.view, clampSampler_);
     const VkDescriptorBufferInfo buffer{sceneBuffer_.handle, 0, sizeof(SceneData)};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = postprocessSet_;
@@ -2358,7 +2369,7 @@ void VulkanRenderer::updateExposure(bool enabled)
     const bool sampleReady = std::exchange(exposurePending_, false);
     if (!enabled)
     {
-        meteredExposureStops_.reset();
+        colorGrading_.resetExposure();
         return;
     }
     if (!sampleReady)
@@ -2367,29 +2378,7 @@ void VulkanRenderer::updateExposure(bool enabled)
     // The frame fence has completed. Measure linear HDR before Bloom or tone mapping.
     std::array<uint64_t, exposureSampleCount> samples;
     std::memcpy(samples.data(), exposureMapped_, exposureReadbackBytes);
-    float logLuminanceSum = 0.0f;
-    uint32_t count = 0;
-    for (uint64_t packed : samples)
-    {
-        const glm::vec3 rgb(glm::unpackHalf4x16(packed));
-        const float luminance = glm::dot(rgb, luminanceWeights);
-        // The cleared background has zero luminance and should not affect the meter.
-        if (luminance <= 0.0f || !std::isfinite(luminance))
-            continue;
-        logLuminanceSum += std::log2(luminance);
-        ++count;
-    }
-    if (count == 0)
-        return;
-
-    constexpr float middleGray = 0.18f;
-    const float target = std::clamp(std::log2(middleGray) - logLuminanceSum / float(count),
-                                    -16.0f, 16.0f);
-    const double now = glfwGetTime();
-    const float delta = static_cast<float>(std::clamp(now - exposureSampleTime_, 0.0, 0.25));
-    exposureSampleTime_ = now;
-    const float weight = 1.0f - std::exp(-4.0f * delta);
-    meteredExposureStops_ = glm::mix(meteredExposureStops_.value_or(target), target, weight);
+    colorGrading_.meter(samples, glfwGetTime());
 }
 
 void VulkanRenderer::recordExposureMeter()
@@ -2878,6 +2867,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     projection[1][1] *= -1.0f;
     SceneData scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
     auto& count = scene.renderOptions.x;
+    constexpr float referenceExposure = ColorGrading::referenceExposure;
     int localIndex = -1;
     float dominantIntensity = settings.sunIntensity;
     bool dominantCastsShadows = true;
@@ -2938,7 +2928,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             localIndex = -1;
         scene.lights[count++] = dominant;
     }
-    const float exposure = settings.exposure * std::exp2(meteredExposureStops_.value_or(0.0f));
+    const float exposure = colorGrading_.exposure(settings.exposure);
     const float environment = settings.environmentIntensity * referenceExposure;
     scene.lighting = {settings.diffuseIbl ? environment * settings.diffuseIblStrength : 0.0f,
                       exposure,
@@ -3161,6 +3151,7 @@ void VulkanRenderer::destroy()
         destroyImage(prefilteredEnvironment_);
         destroyImage(prefilteredSheen_);
         destroyImage(brdfLut_);
+        destroyImage(colorLut_);
         destroySwapchain();
         vkDestroyFence(device_, frameFence_, nullptr);
         vkDestroySemaphore(device_, acquired_, nullptr);
