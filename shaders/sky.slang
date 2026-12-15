@@ -24,5 +24,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target0
 {
     const float4 world = mul(scene.inverseSkyViewProjection, float4(input.ndc, 1.0, 1.0));
     const float3 direction = normalize(world.xyz);
-    return float4(environmentMap.SampleLevel(environmentUV(direction), 0.0).rgb, 1.0);
+    const float3 radiance = environmentMap.SampleLevel(environmentUV(direction), 0.0).rgb;
+    // Keep bright HDR texels finite in the RGBA16F scene target.
+    return float4(min(radiance, 65504.0), 1.0);
 }

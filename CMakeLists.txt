@@ -35,8 +35,10 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
 
 add_library(KosmosRenderer STATIC src/Renderer/VulkanRenderer.cpp src/Renderer/VulkanRenderer.h)
 target_include_directories(KosmosRenderer PUBLIC src/Renderer)
+# Default HDRI by Greg Zaal (CC0 1.0). https://polyhaven.com/a/syferfontein_18d_clear
 target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE
-    PRIVATE KOSMOS_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
+    PRIVATE KOSMOS_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders"
+        KOSMOS_ENVIRONMENT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/environment.hdr")
 target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAssets PRIVATE glfw)
 
 add_executable(KosmosEditor

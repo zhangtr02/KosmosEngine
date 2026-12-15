@@ -245,6 +245,26 @@ bool hasDdsCutout(const TextureSource& source)
     return false;
 }
 
+HdrPanorama decodeHdrPanorama(const std::filesystem::path& path, uint32_t maxDimension)
+{
+    const auto filename = pathUtf8(path);
+    int width = 0, height = 0;
+    if (!stbi_is_hdr(filename.c_str()) ||
+        !stbi_info(filename.c_str(), &width, &height, nullptr))
+        throw std::runtime_error("Cannot read a Radiance HDR image");
+    checkDimensions(static_cast<uint32_t>(width), static_cast<uint32_t>(height), maxDimension);
+    if (width % 2 != 0 || width / 2 != height)
+        throw std::runtime_error("Expected a 2:1 equirectangular panorama");
+
+    int decodedWidth = 0, decodedHeight = 0;
+    std::shared_ptr<const float> pixels(
+        stbi_loadf(filename.c_str(), &decodedWidth, &decodedHeight, nullptr, STBI_rgb_alpha),
+        stbi_image_free);
+    if (!pixels || decodedWidth != width || decodedHeight != height)
+        throw std::runtime_error("Cannot decode the HDR panorama");
+    return {static_cast<uint32_t>(width), static_cast<uint32_t>(height), std::move(pixels)};
+}
+
 namespace
 {
 glm::vec3 panoramaDirection(uint32_t x, uint32_t y, uint32_t width, uint32_t height)

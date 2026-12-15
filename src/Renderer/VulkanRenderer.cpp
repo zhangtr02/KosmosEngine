@@ -18,6 +18,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -886,25 +887,70 @@ VulkanRenderer::Image VulkanRenderer::uploadImage(const void* pixels, VkExtent2D
     return image;
 }
 
-void VulkanRenderer::createEnvironment()
+namespace
 {
-    // Neutral studio lighting with one broad highlight for roughness and metallic previews.
-    constexpr VkExtent2D extent{256, 128};
+std::vector<glm::vec4> makeStudioPanorama(VkExtent2D extent)
+{
     std::vector<glm::vec4> pixels(extent.width * extent.height);
+    constexpr float tau = 2.0f * std::numbers::pi_v<float>;
+    constexpr glm::vec3 ceiling(0.025f, 0.037f, 0.063f);
+    constexpr glm::vec3 floor(0.012f, 0.017f, 0.03f);
+    constexpr glm::vec3 backdrop(0.105f, 0.135f, 0.19f);
     for (uint32_t y = 0; y < extent.height; ++y)
+    {
+        const float v = (float(y) + 0.5f) / float(extent.height);
+        const float horizon = glm::smoothstep(0.0f, 0.5f, std::min(v, 1.0f - v));
+        const auto base = glm::mix(v < 0.5f ? ceiling : floor, backdrop, horizon * horizon);
+        const float horizonGlow = std::exp(-340.0f * (v - 0.5f) * (v - 0.5f));
+        const float panelHeight = 1.0f - glm::smoothstep(0.085f, 0.105f, std::abs(v - 0.43f));
+        const float floorGlow = glm::smoothstep(0.50f, 0.63f, v) *
+                                (1.0f - glm::smoothstep(0.66f, 0.94f, v));
         for (uint32_t x = 0; x < extent.width; ++x)
         {
             const float u = (float(x) + 0.5f) / float(extent.width);
-            const float v = (float(y) + 0.5f) / float(extent.height);
-            const float azimuth = glm::cos((u - 0.25f) * glm::radians(360.0f));
-            const float highlight = glm::pow(std::max(azimuth, 0.0f), 16.0f) *
-                                    glm::exp(-80.0f * (v - 0.25f) * (v - 0.25f));
-            const auto base = glm::mix(glm::vec3(0.16f, 0.19f, 0.24f), glm::vec3(0.035f), v);
-            pixels[y * extent.width + x] = glm::vec4(base + glm::vec3(2.5f * highlight), 1.0f);
+            const float key = std::cos(tau * (u - 0.08f));
+            const float fill = std::cos(tau * (u - 0.30f));
+            const float softbox = glm::smoothstep(0.89f, 0.94f, key) * panelHeight;
+            const float fillLight = glm::smoothstep(0.67f, 0.94f, fill) * panelHeight;
+            const auto spill = glm::mix(glm::vec3(0.05f, 0.11f, 0.21f),
+                                        glm::vec3(0.26f, 0.12f, 0.048f), key * 0.5f + 0.5f);
+            const auto floorLight = glm::smoothstep(0.60f, 1.0f, key) * glm::vec3(0.24f, 0.07f, 0.024f) +
+                                    glm::smoothstep(0.60f, 1.0f, fill) * glm::vec3(0.018f, 0.10f, 0.28f);
+            const auto light = base + horizonGlow * spill + floorGlow * floorLight +
+                               softbox * glm::vec3(3.0f, 2.35f, 1.68f) +
+                               fillLight * glm::vec3(0.54f, 0.80f, 1.28f);
+            pixels[size_t(y) * extent.width + x] = glm::vec4(light, 1.0f);
         }
-    environment_ = uploadImage(pixels.data(), extent, VK_FORMAT_R32G32B32A32_SFLOAT,
-                               pixels.size() * sizeof(glm::vec4), std::bit_width(extent.width),
-                               commandBuffer_);
+    }
+    return pixels;
+}
+} // namespace
+
+void VulkanRenderer::createEnvironment()
+{
+    constexpr VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    const std::filesystem::path path(u8"" KOSMOS_ENVIRONMENT_PATH);
+    try
+    {
+        VkPhysicalDeviceProperties properties;
+        vkGetPhysicalDeviceProperties(physicalDevice_, &properties);
+        const auto panorama = decodeHdrPanorama(path, properties.limits.maxImageDimension2D);
+        environment_ = uploadImage(panorama.pixels.get(), {panorama.width, panorama.height}, format,
+                                   VkDeviceSize(panorama.width) * panorama.height * sizeof(glm::vec4),
+                                   std::bit_width(panorama.width), commandBuffer_);
+        std::clog << "Loaded HDR environment " << pathUtf8(path) << " (" << panorama.width << 'x'
+                  << panorama.height << ")\n";
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Cannot load " << pathUtf8(path) << " (" << error.what()
+                  << "). Using the procedural studio environment.\n";
+        constexpr VkExtent2D extent{512, 256};
+        const auto pixels = makeStudioPanorama(extent);
+        environment_ = uploadImage(pixels.data(), extent, format, pixels.size() * sizeof(glm::vec4),
+                                   std::bit_width(extent.width), commandBuffer_);
+    }
+
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
