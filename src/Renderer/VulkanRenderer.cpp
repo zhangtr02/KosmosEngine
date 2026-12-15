@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <iostream>
@@ -26,6 +27,12 @@
 namespace
 {
 constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+constexpr glm::vec3 luminanceWeights(0.2126f, 0.7152f, 0.0722f);
+// Fixed reference camera (f/16, 1/125 s, ISO 100) keeps lighting in range before metering.
+constexpr float referenceExposure = 1.0f / (1.2f * 16.0f * 16.0f * 125.0f);
+constexpr VkExtent2D exposureMeterExtent{32, 32};
+constexpr size_t exposureSampleCount = exposureMeterExtent.width * exposureMeterExtent.height;
+constexpr size_t exposureReadbackBytes = exposureSampleCount * sizeof(uint64_t);
 constexpr VkImageUsageFlags msaaColorUsage =
     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
 constexpr VkExtent2D shadowExtent{2048, 2048};
@@ -35,11 +42,10 @@ constexpr float maxSpotShadowAngle = 80.0f;
 constexpr size_t maxPunctualLights = 8;
 constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4, deriveTangentFlag = 8,
                    animatedUvFlag = 16, nonTriangleFlag = 32, noNormalsFlag = 64,
-                   bc5NormalFlag = 128, materialIndexShift = 8;
+                   bc5NormalFlag = 128, authoredIblFlag = 256, materialIndexShift = 9;
 constexpr uint32_t advancedTextureBase = 14;
-constexpr uint32_t sheenEnvironmentBinding =
+constexpr uint32_t materialBindingCount =
     advancedTextureBase + MaterialTextureCount - BaseTextureCount;
-constexpr uint32_t materialBindingCount = sheenEnvironmentBinding + 1;
 constexpr uint32_t materialSamplerCount = materialBindingCount - 2; // Scene and geometry buffers.
 
 struct PushConstants
@@ -80,7 +86,7 @@ struct LightData
     glm::vec4 positionRange;
     glm::vec4 colorIntensity{0.0f};
     glm::vec4 directionType;
-    glm::vec4 cone; // Inner/outer cosine, unused ZW.
+    glm::vec4 cone; // Inner/outer cosine, distance decay exponent, unused W.
 };
 static_assert(sizeof(LightData) == 64 && offsetof(LightData, colorIntensity) == 16 &&
               offsetof(LightData, directionType) == 32 && offsetof(LightData, cone) == 48);
@@ -90,13 +96,12 @@ struct SceneData
     glm::mat4 viewProjection;
     glm::vec4 cameraPosition;
     glm::vec4 lighting{}; // Diffuse IBL, exposure, specular IBL, Bloom; set from RenderSettings.
-    glm::mat4 inverseSkyViewProjection;
     std::array<glm::mat4, RenderSettings::maxShadowCascades> directionalViewProjections{};
     glm::vec4 cameraDepth{};     // Dot with world position to get positive view-space depth.
     glm::vec4 cascadeEnds{};     // Far edge of each cascade in view-space units.
     glm::vec4 cascadeBias{};     // World-space bias converted to each cascade's depth units.
     glm::vec4 cascadeTexelSize{}; // World-space texel size for receiver normal bias.
-    glm::vec4 shadowParams;      // Directional light index, unused Y, shared PCF radius, unused W.
+    glm::vec4 shadowParams;      // Directional shadow index, normal bias, PCF radius, shadow far.
     std::array<LightData, maxPunctualLights> lights{};
     glm::vec4 localShadowParams;     // Light index (-1 disables), world-space bias, unused ZW.
     glm::vec4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
@@ -104,41 +109,52 @@ struct SceneData
     glm::mat4 spotViewProjection;
     glm::uvec4 renderOptions{}; // Light count, selection enabled, cascade count, unused W.
 };
-static_assert(sizeof(SceneData) == 1504 && offsetof(SceneData, cameraPosition) == 64 &&
+static_assert(sizeof(SceneData) == 1440 && offsetof(SceneData, cameraPosition) == 64 &&
               offsetof(SceneData, lighting) == 80 &&
-              offsetof(SceneData, inverseSkyViewProjection) == 96 &&
-              offsetof(SceneData, directionalViewProjections) == 160 &&
-              offsetof(SceneData, cameraDepth) == 416 && offsetof(SceneData, cascadeEnds) == 432 &&
-              offsetof(SceneData, cascadeBias) == 448 && offsetof(SceneData, cascadeTexelSize) == 464 &&
-              offsetof(SceneData, shadowParams) == 480 && offsetof(SceneData, lights) == 496 &&
-              offsetof(SceneData, localShadowParams) == 1008 &&
-              offsetof(SceneData, localShadowProjection) == 1024 &&
-              offsetof(SceneData, pointViewProjections) == 1040 &&
-              offsetof(SceneData, spotViewProjection) == 1424 &&
-              offsetof(SceneData, renderOptions) == 1488);
+              offsetof(SceneData, directionalViewProjections) == 96 &&
+              offsetof(SceneData, cameraDepth) == 352 && offsetof(SceneData, cascadeEnds) == 368 &&
+              offsetof(SceneData, cascadeBias) == 384 && offsetof(SceneData, cascadeTexelSize) == 400 &&
+              offsetof(SceneData, shadowParams) == 416 && offsetof(SceneData, lights) == 432 &&
+              offsetof(SceneData, localShadowParams) == 944 &&
+              offsetof(SceneData, localShadowProjection) == 960 &&
+              offsetof(SceneData, pointViewProjections) == 976 &&
+              offsetof(SceneData, spotViewProjection) == 1360 &&
+              offsetof(SceneData, renderOptions) == 1424);
 
 void fitDirectionalCascades(SceneData& scene, const glm::mat4& view, const glm::mat4& projection,
-                            glm::vec2 shadowRange, glm::vec4 sceneSphere,
+                            float nearPlane, glm::vec3 sceneCenter, glm::vec3 extent,
                             const RenderSettings& settings, int lightIndex)
 {
     const int count = std::clamp(settings.shadowCascades, 1, RenderSettings::maxShadowCascades);
     scene.renderOptions.z = static_cast<uint32_t>(count);
     scene.cameraDepth = -glm::transpose(view)[2];
+
+    // Project the scene box onto the view axis, skipping empty space in front of distant models.
+    const float depth = glm::dot(scene.cameraDepth, glm::vec4(sceneCenter, 1.0f));
+    const float halfRange = glm::dot(glm::abs(glm::vec3(scene.cameraDepth)), extent);
+    const float sceneFar = depth + halfRange;
+    const float limit = settings.shadowDistance > 0.0f ? settings.shadowDistance : sceneFar;
+    const float shadowFar = std::max(nearPlane + 0.001f, std::min(sceneFar, limit));
+    const float shadowNear = std::max(nearPlane, std::min(depth - halfRange, shadowFar - 0.001f));
+    if (limit < sceneFar)
+        scene.shadowParams.w = shadowFar;
+
     const glm::vec3 direction(scene.lights[lightIndex].directionType);
     const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
     const glm::mat4 lightView = glm::lookAt(glm::vec3(0.0f), direction, up);
     const glm::mat4 lightFromCamera = lightView * glm::inverse(view);
     const float casterNearZ =
-        (lightView * glm::vec4(glm::vec3(sceneSphere), 1.0f)).z + sceneSphere.w;
+        -glm::dot(direction, sceneCenter) + glm::dot(glm::abs(direction), extent);
     const glm::vec2 frustumSlope = 1.0f / glm::vec2(projection[0][0], projection[1][1]);
 
-    float sliceNear = shadowRange.x;
+    float sliceNear = shadowNear;
     for (int i = 0; i < count; ++i)
     {
         const float fraction = float(i + 1) / float(count);
-        const float logarithmic = shadowRange.x * std::pow(shadowRange.y / shadowRange.x, fraction);
-        const float linear = std::lerp(shadowRange.x, shadowRange.y, fraction);
-        const float sliceFar = i + 1 == count ? shadowRange.y : std::lerp(linear, logarithmic, 0.5f);
+        const float logarithmic = shadowNear * std::pow(shadowFar / shadowNear, fraction);
+        const float linear = std::lerp(shadowNear, shadowFar, fraction);
+        const float sliceFar =
+            i + 1 == count ? shadowFar : std::lerp(linear, logarithmic, settings.shadowSplitLambda);
         const float halfDepth = (sliceFar - sliceNear) * 0.5f;
         const glm::vec3 center(lightFromCamera * glm::vec4(0, 0, -(sliceNear + halfDepth), 1));
         // Enclose the slice in a sphere so turning the camera doesn't change the XY scale.
@@ -245,6 +261,7 @@ VulkanRenderer::VulkanRenderer(GLFWwindow* window) : window_(window)
         prefilteredEnvironment_ = precomputeEnvironment("prefilter.compute.spv", {256, 128}, 5);
         prefilteredSheen_ = precomputeEnvironment("prefilter.compute.spv", {128, 64}, 5, true);
         brdfLut_ = precomputeEnvironment("brdf_lut.compute.spv", {256, 256});
+        destroyImage(environment_); // Only the filtered lighting maps are needed for drawing.
         createShadowResources();
         createDescriptors();
 
@@ -1100,8 +1117,9 @@ VulkanRenderer::Image VulkanRenderer::precomputeEnvironment(const char* shaderFi
         vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         for (uint32_t level = 0; level < mipLevels; ++level)
         {
-            const Parameters parameters{mipLevels > 1 ? float(level) / float(mipLevels - 1) : 0.0f,
-                                        sheen ? 1u : 0u};
+            // Inverse of Filament's normalized LOD = roughness * (2 - roughness).
+            const float lod = mipLevels > 1 ? float(level) / float(mipLevels - 1) : 0.0f;
+            const Parameters parameters{1.0f - std::sqrt(1.0f - lod), sheen ? 1u : 0u};
             vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout,
                                     0, 1, &descriptors[level], 0, nullptr);
             vkCmdPushConstants(commandBuffer_, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -1391,12 +1409,12 @@ void VulkanRenderer::createDescriptors()
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &jointLayout_),
           "Create pose layout");
     const std::array<VkDescriptorPoolSize, 3> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, materialSamplerCount + 8},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 8;
+    pool.maxSets = 7; // Pose, postprocess, three bloom and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     check(vkCreateDescriptorPool(device_, &pool, nullptr, &descriptorPool_),
@@ -1427,23 +1445,8 @@ void VulkanRenderer::createDescriptors()
     allocate.pSetLayouts = transmissionLayouts.data();
     check(vkAllocateDescriptorSets(device_, &allocate, transmissionSets_.data()),
           "Allocate transmission sets");
-    writeSampledImage(transmissionSets_[0], 0, environment_.view, transmissionSampler_);
-    allocate.descriptorSetCount = 1;
-    allocate.pSetLayouts = &descriptorLayout_;
-    check(vkAllocateDescriptorSets(device_, &allocate, &skySet_), "Allocate sky set");
-    const VkDescriptorImageInfo sky{environmentSampler_, environment_.view,
-                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    auto skyBuffer = write;
-    skyBuffer.dstSet = skySet_;
-    VkWriteDescriptorSet skyImage{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    skyImage.dstSet = skySet_;
-    skyImage.dstBinding = 4;
-    skyImage.descriptorCount = 1;
-    skyImage.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    skyImage.pImageInfo = &sky;
-    const std::array skyWrites{skyBuffer, skyImage};
-    vkUpdateDescriptorSets(device_, static_cast<uint32_t>(skyWrites.size()), skyWrites.data(), 0,
-                           nullptr);
+    // Opaque draws share the transmission shader and need a valid fallback descriptor.
+    writeSampledImage(transmissionSets_[0], 0, prefilteredEnvironment_.view, transmissionSampler_);
 }
 
 void VulkanRenderer::writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
@@ -1485,9 +1488,6 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
                                                                     : emptyGeometryBuffer_.handle,
                                           0, VK_WHOLE_SIZE};
     const auto lightingView = model.environment.view;
-    const VkDescriptorImageInfo environment{environmentSampler_,
-                                            lightingView ? lightingView : environment_.view,
-                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     const VkDescriptorImageInfo irradiance{environmentSampler_,
                                            lightingView ? model.irradiance.view : irradiance_.view,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -1558,7 +1558,7 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
             nullptr,
             &materialImages[NormalSlot],
             &materialImages[MetallicRoughnessSlot],
-            &environment,
+            &sheenEnvironment,
             &irradiance,
             &prefiltered,
             &brdf,
@@ -1567,9 +1567,8 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
             &materialImages[EmissiveSlot],
             &pointShadow,
             &spotShadow};
-        for (uint32_t binding = advancedTextureBase; binding < sheenEnvironmentBinding; ++binding)
+        for (uint32_t binding = advancedTextureBase; binding < materialBindingCount; ++binding)
             images[binding] = &materialImages[BaseTextureCount + binding - advancedTextureBase];
-        images[sheenEnvironmentBinding] = &sheenEnvironment;
         std::array<VkWriteDescriptorSet, materialBindingCount> writes{};
         for (uint32_t binding = 0; binding < images.size(); ++binding)
         {
@@ -1626,8 +1625,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
         const std::string shader = shadow              ? "shadow"
                                    : mesh || selection ? "mesh"
                                    : bloom             ? "bloom"
-                                   : postprocess       ? "postprocess"
-                                                       : "sky";
+                                                       : "postprocess";
         modules[0] = loadShader(device_, (shader + ".vertex.spv").c_str());
         modules[1] = loadShader(device_, selection ? "selection.fragment.spv"
                                                    : (shader + ".fragment.spv").c_str());
@@ -1684,9 +1682,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
         raster.lineWidth = 1.0f;
         VkPipelineMultisampleStateCreateInfo samples{
             VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-        samples.rasterizationSamples = (mesh || selection || type == PipelineType::Sky)
-                                           ? sceneSamples_
-                                           : VK_SAMPLE_COUNT_1_BIT;
+        samples.rasterizationSamples = mesh || selection ? sceneSamples_ : VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo depth{
             VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = geometry;
@@ -1754,9 +1750,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
         }
         else
             check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr,
-                                            bloom         ? &bloomPipeline_
-                                            : postprocess ? &postprocessPipeline_
-                                                          : &skyPipeline_),
+                                            bloom ? &bloomPipeline_ : &postprocessPipeline_),
                   "Create graphics pipeline");
     }
     catch (...)
@@ -1788,8 +1782,6 @@ void VulkanRenderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits 
         destroyPipelines(meshPipelines_);
         destroyPipelines(transparentPipelines_);
         destroyPipelines(selectionPipelines_);
-        vkDestroyPipeline(device_, skyPipeline_, nullptr);
-        skyPipeline_ = VK_NULL_HANDLE;
         sceneSamples_ = samples;
     }
     depth_ = createImage(size, depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
@@ -2089,8 +2081,6 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
     {
         const auto& source = *instance->source;
         const auto& model = models_[source.model.index];
-        if (settings.environmentBackground && !lists.sky && model.environment.view)
-            lists.sky = model.sets.front();
         for (const auto& part : model.draws)
         {
             if (!source.nodeVisible(part.node) || !part.usesVariant(source.materialVariant))
@@ -2123,8 +2113,6 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
     }
     // Visible view-space Z is negative, so ascending order draws farthest first.
     std::ranges::stable_sort(lists.blended, {}, &DrawItem::viewDepth);
-    if (settings.environmentBackground && !lists.sky)
-        lists.sky = skySet_;
     return lists;
 }
 
@@ -2201,6 +2189,7 @@ void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
                 (part.topology != PrimitiveTopology::Triangles ? nonTriangleFlag : 0) |
                 (!part.hasNormals ? noNormalsFlag : 0) |
                 (values.animatedUv ? animatedUvFlag : 0) |
+                (model.environment.view ? authoredIblFlag : 0) |
                 (model.textures[material.textures[NormalSlot].image].format == VK_FORMAT_BC5_UNORM_BLOCK
                      ? bc5NormalFlag : 0) |
                 (materialIndex << materialIndexShift),
@@ -2315,6 +2304,123 @@ void VulkanRenderer::recordSelection(std::span<const DrawItem> draws)
     vkCmdBeginRendering(commandBuffer_, &rendering);
     recordGeometry(draws, selectionPipelines_);
     vkCmdEndRendering(commandBuffer_);
+}
+
+void VulkanRenderer::createExposureMeter()
+{
+    exposureMeter_ = createImage(exposureMeterExtent, hdrFormat,
+                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                     VK_IMAGE_USAGE_SAMPLED_BIT,
+                                 VK_IMAGE_ASPECT_COLOR_BIT);
+    exposureReadback_ =
+        createBuffer(exposureReadbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    check(vkMapMemory(device_, exposureReadback_.memory, 0, exposureReadbackBytes, 0,
+                      &exposureMapped_), "Map exposure readback");
+}
+
+void VulkanRenderer::updateExposure(bool enabled)
+{
+    const bool sampleReady = std::exchange(exposurePending_, false);
+    if (!enabled)
+    {
+        meteredExposureStops_.reset();
+        return;
+    }
+    if (!sampleReady)
+        return;
+
+    // The frame fence has completed. Measure linear HDR before Bloom or tone mapping.
+    std::array<uint64_t, exposureSampleCount> samples;
+    std::memcpy(samples.data(), exposureMapped_, exposureReadbackBytes);
+    float logLuminanceSum = 0.0f;
+    uint32_t count = 0;
+    for (uint64_t packed : samples)
+    {
+        const glm::vec3 rgb(glm::unpackHalf4x16(packed));
+        const float luminance = glm::dot(rgb, luminanceWeights);
+        // The cleared background has zero luminance and should not affect the meter.
+        if (luminance <= 0.0f || !std::isfinite(luminance))
+            continue;
+        logLuminanceSum += std::log2(luminance);
+        ++count;
+    }
+    if (count == 0)
+        return;
+
+    constexpr float middleGray = 0.18f;
+    const float target = std::clamp(std::log2(middleGray) - logLuminanceSum / float(count),
+                                    -16.0f, 16.0f);
+    const double now = glfwGetTime();
+    const float delta = static_cast<float>(std::clamp(now - exposureSampleTime_, 0.0, 0.25));
+    exposureSampleTime_ = now;
+    const float weight = 1.0f - std::exp(-4.0f * delta);
+    meteredExposureStops_ = glm::mix(meteredExposureStops_.value_or(target), target, weight);
+}
+
+void VulkanRenderer::recordExposureMeter()
+{
+    VkImageMemoryBarrier2 source{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    source.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    source.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    source.dstStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+    source.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+    source.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    source.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    source.srcQueueFamilyIndex = source.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    source.image = hdrColor_.handle;
+    source.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    auto target = source;
+    target.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+    target.srcAccessMask = 0;
+    target.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    target.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    target.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    target.image = exposureMeter_.handle;
+    const std::array beforeBlit{source, target};
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dependency.imageMemoryBarrierCount = static_cast<uint32_t>(beforeBlit.size());
+    dependency.pImageMemoryBarriers = beforeBlit.data();
+    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+
+    VkImageBlit region{};
+    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.srcOffsets[1] = {int32_t(sceneExtent_.width), int32_t(sceneExtent_.height), 1};
+    region.dstOffsets[1] =
+        {int32_t(exposureMeterExtent.width), int32_t(exposureMeterExtent.height), 1};
+    vkCmdBlitImage(commandBuffer_, hdrColor_.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   exposureMeter_.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region,
+                   VK_FILTER_LINEAR);
+
+    target.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+    target.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    target.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    target.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+    target.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    target.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &target;
+    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = {exposureMeterExtent.width, exposureMeterExtent.height, 1};
+    vkCmdCopyImageToBuffer(commandBuffer_, exposureMeter_.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           exposureReadback_.handle, 1, &copy);
+
+    VkBufferMemoryBarrier2 readback{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+    readback.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    readback.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    readback.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    readback.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    readback.srcQueueFamilyIndex = readback.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    readback.buffer = exposureReadback_.handle;
+    readback.size = exposureReadbackBytes;
+    dependency.imageMemoryBarrierCount = 0;
+    dependency.pImageMemoryBarriers = nullptr;
+    dependency.bufferMemoryBarrierCount = 1;
+    dependency.pBufferMemoryBarriers = &readback;
+    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 }
 
 void VulkanRenderer::recordBloom()
@@ -2432,6 +2538,7 @@ void VulkanRenderer::recordTransmissionBackground()
 }
 
 void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect2D region, bool bloom,
+                            bool meterExposure,
                             const ShadowUpdates& shadows,
                             const std::function<void(VkCommandBuffer)>& overlay)
 {
@@ -2527,13 +2634,6 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     const VkRect2D scissor{{0, 0}, sceneExtent_};
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
-    if (draws.sky)
-    {
-        vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, skyPipeline_);
-        vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0,
-                                1, &draws.sky, 0, nullptr);
-        vkCmdDraw(commandBuffer_, 3, 1, 0, 0);
-    }
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 1,
                             &transmissionSets_[0], 0, nullptr);
     recordGeometry(draws.opaque, meshPipelines_);
@@ -2595,6 +2695,13 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     swapchainBarrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
     selectionBarrier = barrier;
     selectionBarrier.image = selectionMask_.handle;
+    if (meterExposure)
+    {
+        recordExposureMeter();
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        barrier.srcStageMask |= VK_PIPELINE_STAGE_2_BLIT_BIT;
+        barrier.srcAccessMask |= VK_ACCESS_2_TRANSFER_READ_BIT;
+    }
     const std::array postprocessBarriers{barrier, swapchainBarrier, selectionBarrier};
     dependency.imageMemoryBarrierCount = selected ? 3 : 2;
     dependency.pImageMemoryBarriers = postprocessBarriers.data();
@@ -2659,6 +2766,10 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     if (glfwWindowShouldClose(window_))
         return;
     check(vkWaitForFences(device_, 1, &frameFence_, VK_TRUE, UINT64_MAX), "Wait for frame");
+    const bool meterExposure = settings.autoExposure && !instances.empty();
+    updateExposure(meterExposure);
+    if (meterExposure && !exposureMapped_)
+        createExposureMeter();
     viewport.offset.x = std::clamp(viewport.offset.x, 0, int32_t(extent_.width - 1));
     viewport.offset.y = std::clamp(viewport.offset.y, 0, int32_t(extent_.height - 1));
     viewport.extent.width =
@@ -2705,101 +2816,104 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     const bool suboptimal = result == VK_SUBOPTIMAL_KHR;
     if (!suboptimal)
         check(result, "Acquire swapchain image");
-    glm::vec3 boundsMin(std::numeric_limits<float>::max()), boundsMax(-boundsMin);
+    const glm::vec3 limit(instances.empty() ? 0.0f : std::numeric_limits<float>::max());
+    ModelBounds sceneBounds{limit, -limit};
     for (const auto& instance : instances)
     {
-        const auto& transform = instance.transform;
-        glm::vec3 localCenter = instance.model.center;
-        float localRadius = instance.model.radius;
-        if (instance.pose)
-        {
-            const auto& bounds = instance.pose->bounds;
-            localCenter = (bounds.minimum + bounds.maximum) * 0.5f;
-            localRadius = glm::length(bounds.maximum - localCenter);
-        }
-        const auto center = glm::vec3(transform * glm::vec4(localCenter, 1.0f));
-        const float scale =
-            std::max({glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])),
-                      glm::length(glm::vec3(transform[2]))});
-        const float radius = localRadius * scale;
-        boundsMin = glm::min(boundsMin, center - radius);
-        boundsMax = glm::max(boundsMax, center + radius);
+        const auto& bounds = instance.pose ? instance.pose->bounds : instance.model.bounds;
+        includeBounds(sceneBounds, bounds, instance.transform);
     }
-    const glm::vec3 boundsCenter =
-        instances.empty() ? glm::vec3(0.0f) : (boundsMin + boundsMax) * 0.5f;
-    const float boundsRadius =
-        instances.empty() ? 1.0f : std::max(glm::length(boundsMax - boundsCenter), 0.001f);
+    const auto boundsCenter = (sceneBounds.minimum + sceneBounds.maximum) * 0.5f;
+    const auto boundsExtent = sceneBounds.maximum - boundsCenter;
+    const float boundsRadius = std::max(glm::length(boundsExtent), 0.001f);
     const float cameraFar =
         glm::distance(cameraPosition, boundsCenter) + 2.0f * boundsRadius + 10.0f;
     auto projection =
-        glm::perspective(glm::radians(verticalFovDegrees),
+        glm::perspective(glm::radians(settings.verticalFovDegrees),
                          float(viewport.extent.width) / float(viewport.extent.height), nearPlane,
                          cameraFar);
     projection[1][1] *= -1.0f;
     SceneData scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
     auto& count = scene.renderOptions.x;
-    int directionalIndex = -1, localIndex = -1;
+    int localIndex = -1;
+    float dominantIntensity = settings.sunIntensity;
+    bool dominantCastsShadows = true;
+    LightData dominant;
     if (settings.sunIntensity > 0.0f)
     {
-        directionalIndex = static_cast<int>(count);
-        scene.lights[count++] = {glm::vec4(0.0f),
-                                 glm::vec4(glm::vec3(1.0f), settings.sunIntensity),
-                                 glm::vec4(glm::normalize(glm::vec3(-1, -2, -3)),
-                                           static_cast<float>(PunctualLightType::Directional)),
-                                 glm::vec4(0.0f)};
+        // Filament Viewer's default sun color in linear RGB.
+        dominant = {glm::vec4(0.0f),
+                    glm::vec4(0.955f, 0.828f, 0.768f, dominantIntensity * referenceExposure),
+                    glm::vec4(glm::normalize(settings.sunDirection),
+                              static_cast<float>(PunctualLightType::Directional)),
+                    glm::vec4(0.0f)};
     }
     for (const auto& instance : instances)
     {
-        if (count == scene.lights.size())
-            break;
         for (const auto& light : instance.model.scene->lights)
         {
-            if (count == scene.lights.size())
-                break;
-            if (!instance.nodeVisible(light.node) || light.intensity == 0.0f)
+            const bool directional = light.type == PunctualLightType::Directional;
+            const float intensity = light.intensity * light.intensityScale;
+            if (!std::isfinite(intensity) || intensity <= 0.0f ||
+                (directional ? intensity <= dominantIntensity : count == scene.lights.size()) ||
+                !instance.nodeVisible(light.node))
                 continue;
             const auto world = instance.nodeTransform(light.node);
             glm::vec3 direction(0.0f);
             if (light.type != PunctualLightType::Point)
             {
-                direction = -glm::vec3(world[2]);
+                direction = glm::vec3(world * glm::vec4(light.localDirection, 0.0f));
                 const float length = glm::length(direction);
                 if (!std::isfinite(length) || length == 0.0f)
                     continue;
                 direction /= length;
             }
-            if (light.type == PunctualLightType::Directional && directionalIndex < 0)
-                directionalIndex = static_cast<int>(count);
-            if (light.type != PunctualLightType::Directional && localIndex < 0)
+            const LightData packed{glm::vec4(glm::vec3(world[3]), light.range),
+                                   glm::vec4(light.color, intensity * referenceExposure),
+                                   glm::vec4(direction, static_cast<float>(light.type)),
+                                   glm::vec4(light.coneCosines, light.distanceDecay, 0.0f)};
+            if (directional)
+            {
+                dominant = packed;
+                dominantIntensity = intensity;
+                dominantCastsShadows = light.castsShadows;
+                continue;
+            }
+            if (light.castsShadows && localIndex < 0)
                 localIndex = static_cast<int>(count);
-            scene.lights[count++] = {glm::vec4(glm::vec3(world[3]), light.range),
-                                     glm::vec4(light.color, light.intensity),
-                                     glm::vec4(direction, static_cast<float>(light.type)),
-                                     glm::vec4(light.coneCosines, 0.0f, 0.0f)};
+            scene.lights[count++] = packed;
         }
     }
-    scene.lighting = {settings.diffuseIbl ? settings.diffuseIblStrength : 0.0f, settings.exposure,
-                      settings.specularIbl ? settings.specularIblStrength : 0.0f,
-                      settings.bloom ? settings.bloomStrength : 0.0f};
-    if (settings.environmentBackground)
+    int directionalIndex = -1;
+    if (dominantIntensity > 0.0f)
     {
-        scene.inverseSkyViewProjection = glm::inverse(projection * glm::mat4(glm::mat3(view)));
-        if (!skyPipeline_)
-            createPipeline(PipelineType::Sky);
+        // As in Filament's default mode, only the dominant directional light illuminates the scene.
+        if (count == scene.lights.size())
+            --count;
+        directionalIndex = static_cast<int>(count);
+        if (localIndex == directionalIndex)
+            localIndex = -1;
+        scene.lights[count++] = dominant;
     }
+    const float exposure = settings.exposure * std::exp2(meteredExposureStops_.value_or(0.0f));
+    const float environment = settings.environmentIntensity * referenceExposure;
+    scene.lighting = {settings.diffuseIbl ? environment * settings.diffuseIblStrength : 0.0f,
+                      exposure,
+                      settings.specularIbl ? environment * settings.specularIblStrength : 0.0f,
+                      settings.bloom ? settings.bloomStrength : 0.0f};
     ShadowUpdates shadowUpdates;
-    const bool directionalShadow = settings.shadows && directionalIndex >= 0 && !instances.empty();
+    const bool directionalShadow = settings.shadows && directionalIndex >= 0 &&
+                                   dominantCastsShadows && !instances.empty();
     const int shadowIndex = settings.shadows ? localIndex : -1;
+    scene.shadowParams = {directionalShadow ? float(directionalIndex) : -1.0f,
+                          settings.shadowNormalBias,
+                          settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
     if (directionalShadow || shadowIndex >= 0)
         updateShadowCasters(instances);
     if (directionalShadow)
     {
-        const float sceneFar = -(view * glm::vec4(boundsCenter, 1.0f)).z + boundsRadius;
-        const float distance = settings.shadowDistance > 0.0f ? settings.shadowDistance : cameraFar;
-        const float shadowFar =
-            std::clamp(std::min(sceneFar, distance), nearPlane + 0.001f, cameraFar);
-        fitDirectionalCascades(scene, view, projection, {nearPlane, shadowFar},
-                               {boundsCenter, boundsRadius}, settings, directionalIndex);
+        fitDirectionalCascades(scene, view, projection, nearPlane, boundsCenter, boundsExtent,
+                               settings, directionalIndex);
         const auto cascades = std::span<const glm::mat4>(scene.directionalViewProjections)
                                   .first(scene.renderOptions.z);
         if (!std::ranges::equal(cachedSunShadows_, cascades))
@@ -2808,8 +2922,6 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             shadowUpdates.sun = cascades;
         }
     }
-    scene.shadowParams = {directionalShadow ? float(directionalIndex) : -1.0f, 0.0f,
-                          settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
     scene.localShadowParams = {float(shadowIndex), settings.shadowBias, 0.0f, 0.0f};
     if (shadowIndex >= 0)
     {
@@ -2872,7 +2984,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
         preparePostprocess(bloom, selected);
         // The frame fence has completed; no GPU submission is reading this coherent memory.
         std::memcpy(sceneMapped_, &scene, sizeof(scene));
-        record(imageIndex, draws, viewport, bloom, shadowUpdates, overlay);
+        record(imageIndex, draws, viewport, bloom, meterExposure, shadowUpdates, overlay);
     }
     // Reset only after successful acquire, otherwise OUT_OF_DATE would leave an unsignaled fence.
     check(vkResetFences(device_, 1, &frameFence_), "Reset frame fence");
@@ -2900,6 +3012,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     {
         auto lock = lockQueues();
         check(vkQueueSubmit2(graphicsQueue_, 1, &submit, frameFence_), "Submit frame");
+        exposurePending_ = meterExposure;
         result = vkQueuePresentKHR(presentQueue_, &present);
     }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || suboptimal)
@@ -2951,7 +3064,6 @@ void VulkanRenderer::destroy()
         destroyPipelines(transparentPipelines_);
         destroyPipelines(shadowPipelines_);
         destroyPipelines(selectionPipelines_);
-        vkDestroyPipeline(device_, skyPipeline_, nullptr);
         vkDestroyPipeline(device_, bloomPipeline_, nullptr);
         vkDestroyPipeline(device_, postprocessPipeline_, nullptr);
         vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
@@ -2966,6 +3078,10 @@ void VulkanRenderer::destroy()
             vkUnmapMemory(device_, sceneBuffer_.memory);
         sceneMapped_ = nullptr;
         destroyBuffer(sceneBuffer_);
+        if (exposureMapped_)
+            vkUnmapMemory(device_, exposureReadback_.memory);
+        destroyBuffer(exposureReadback_);
+        destroyImage(exposureMeter_);
         destroyBuffer(jointBuffer_);
         destroyBuffer(morphWeightBuffer_);
         destroyBuffer(materialBuffer_);

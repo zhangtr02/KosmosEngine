@@ -58,21 +58,26 @@ struct RenderSettings
 {
     static constexpr int maxShadowCascades = 4;
 
-    float exposure = 1.0f;
+    float verticalFovDegrees = 45.0f;
+    glm::vec3 sunDirection{0.65f, -1.0f, 0.15f}; // Direction of the light rays.
+    float exposure = 1.0f; // Manual exposure or multiplier on the metered exposure.
     float bloomStrength = 0.05f;
     float bloomThreshold = 1.0f;
     float diffuseIblStrength = 1.0f;
     float specularIblStrength = 1.0f;
-    float shadowBias = 0.01f;          // World-space distance.
+    float shadowBias = 0.001f;         // World-space distance.
+    float shadowNormalBias = 1.0f;    // Multiple of a shadow texel at the receiver.
     float shadowDistance = 0.0f;      // Directional shadow distance. Zero fits the scene.
-    int shadowCascades = 2;
+    float shadowSplitLambda = 0.8f;   // Uniform (0) to logarithmic (1).
+    int shadowCascades = 4;
     float emissiveStrength = 1.0f; // Global multiplier on the authored material emission.
-    float sunIntensity = 3.0f;
+    float sunIntensity = 100000.0f;   // Lux.
+    float environmentIntensity = 6000.0f; // Lux for an HDR sample of 1.
     float shadowFilterRadius = 1.0f; // Approximate shadow-map texels.
+    bool autoExposure = true;
     bool bloom = true;
     bool diffuseIbl = true;
     bool specularIbl = true;
-    bool environmentBackground = false;
     bool ambientOcclusion = true;
     bool shadows = true;
     bool shadowPcf = true;
@@ -83,8 +88,6 @@ struct RenderSettings
 class VulkanRenderer
 {
   public:
-    static constexpr float verticalFovDegrees = 45.0f;
-
     explicit VulkanRenderer(GLFWwindow* window);
     ~VulkanRenderer();
     VulkanRenderer(const VulkanRenderer&) = delete;
@@ -105,7 +108,6 @@ class VulkanRenderer
         Transparent,
         Selection,
         Shadow,
-        Sky,
         Bloom,
         Postprocess
     };
@@ -173,7 +175,6 @@ class VulkanRenderer
         std::vector<DrawItem> blended;
         std::vector<DrawItem> selection;
         std::vector<DrawItem> shadowCasters;
-        VkDescriptorSet sky{};
         bool needsTransmissionBackground = false;
     };
     struct ShadowCaster
@@ -249,8 +250,12 @@ class VulkanRenderer
                       std::span<const glm::mat4> projections);
     void recordSelection(std::span<const DrawItem> draws);
     void recordTransmissionBackground();
+    void createExposureMeter();
+    void updateExposure(bool enabled);
+    void recordExposureMeter();
     void recordBloom();
     void record(uint32_t imageIndex, const FrameDraws& draws, VkRect2D viewport, bool bloom,
+                bool meterExposure,
                 const ShadowUpdates& shadows,
                 const std::function<void(VkCommandBuffer)>& overlay);
 
@@ -285,6 +290,12 @@ class VulkanRenderer
     std::vector<glm::mat4> cachedSunShadows_;
     std::optional<LocalShadowKey> cachedLocalShadow_;
     Image hdrColor_;
+    Image exposureMeter_;
+    Buffer exposureReadback_;
+    void* exposureMapped_{};
+    std::optional<float> meteredExposureStops_;
+    double exposureSampleTime_{};
+    bool exposurePending_ = false;
     Image transmissionBackground_;
     Image msaaColor_;
     Image selectionMask_;
@@ -305,7 +316,6 @@ class VulkanRenderer
     VkDescriptorSetLayout descriptorLayout_{};
     VkDescriptorSetLayout jointLayout_{};
     VkDescriptorPool descriptorPool_{};
-    VkDescriptorSet skySet_{};
     VkDescriptorSet jointSet_{};
     std::array<VkDescriptorSet, 2> transmissionSets_{};
     VkPipelineLayout pipelineLayout_{};
@@ -313,7 +323,6 @@ class VulkanRenderer
     TopologyPipelines transparentPipelines_{};
     TopologyPipelines selectionPipelines_{};
     TopologyPipelines shadowPipelines_{};
-    VkPipeline skyPipeline_{};
     VkDescriptorSetLayout bloomDescriptorLayout_{};
     std::array<VkDescriptorSet, 3> bloomSets_{};
     VkPipelineLayout bloomPipelineLayout_{};

@@ -1,15 +1,19 @@
 #pragma once
 
 #include "brdf.slang"
+#include "material.slang"
 
+[[vk::binding(4, 0)]] Sampler2D prefilteredSheenMap;
 [[vk::binding(6, 0)]] Sampler2D prefilteredMap;
 [[vk::binding(7, 0)]] Sampler2D brdfLut;
-[[vk::binding(29, 0)]] Sampler2D prefilteredSheenMap;
 
 struct Surface
 {
     float3 normal;
     float3 view;
+    float nDotV;
+    float3 specularDfg;
+    float3 energyCompensation;
     float3 color;
     float3 dielectricF0;
     float dielectricF90;
@@ -107,6 +111,26 @@ float3 surfaceFresnel(Surface surface, float cosine, out float diffuseWeight)
     return lerp(dielectric, metal, surface.metallic);
 }
 
+// Evaluate once per pixel. The light loop and IBL share the same GGX energy compensation.
+void prepareLighting(inout Surface surface)
+{
+    // A normal map can tilt the shading normal past the horizon at grazing angles.
+    surface.nDotV = max(1e-4, saturate(dot(surface.normal, surface.view)));
+    const float2 dfg = brdfLut.SampleLevel(float2(surface.nDotV, surface.roughness), 0).rg;
+    const float f90 = lerp(surface.dielectricF90, 1.0, surface.metallic);
+    float3 f0 = lerp(surface.dielectricF0, surface.color, surface.metallic);
+    if (surface.film.x > 0.0)
+    {
+        float unused;
+        const float3 fresnel = surfaceFresnel(surface, surface.nDotV, unused);
+        const float grazing = min(pow(1.0 - surface.nDotV, 5.0), 0.9999);
+        f0 = saturate((fresnel - grazing * f90) / (1.0 - grazing));
+    }
+    // Generalize Filament's lerp(B, A+B, F0) to materials with a custom F90.
+    surface.specularDfg = f90 * dfg.x + f0 * (dfg.y - dfg.x);
+    surface.energyCompensation = 1.0 + f0 * (1.0 / max(dfg.y, 1e-4) - 1.0);
+}
+
 float specularLobe(Surface surface, float3 light, float3 halfVector, float nDotL, float nDotV)
 {
     const float nDotH = saturate(dot(surface.normal, halfVector));
@@ -148,7 +172,7 @@ float3 directBase(Surface surface, float3 light, float3 halfVector, float nDotL,
                                           diffuseWeight);
     const float diffuse = 1.0 - surface.transmission - surface.diffuseTransmission;
     return surface.color * (diffuseWeight * diffuse / PI) +
-           fresnel * specularLobe(surface, light, halfVector, nDotL, nDotV);
+           fresnel * specularLobe(surface, light, halfVector, nDotL, nDotV) * surface.energyCompensation;
 }
 
 float3 scatterVolume(Surface surface, float3 light, float nDotV)
@@ -180,10 +204,10 @@ float3 directSurface(Surface surface, float3 light)
 {
     const float3 halfVector = safeNormal(surface.view + light, surface.normal);
     const float vDotH = saturate(dot(surface.view, halfVector));
-    const float nDotV = saturate(dot(surface.normal, surface.view));
+    const float nDotV = surface.nDotV;
     const float nDotL = saturate(dot(surface.normal, light));
     float3 result = 0.0;
-    if (nDotL > 0.0 && nDotV > 0.0)
+    if (nDotL > 0.0)
     {
         result = directBase(surface, light, halfVector, nDotL, nDotV);
         if (surface.retroreflection > 0.0)
@@ -219,7 +243,7 @@ float3 directSurface(Surface surface, float3 light)
                       visibilitySmith(cL, cV, a * a);
         }
     }
-    if (surface.transmission > 0.0 && nDotV > 0.0)
+    if (surface.transmission > 0.0)
     {
         const float opposite = -dot(surface.normal, light);
         if (opposite > 0.0)
@@ -237,7 +261,7 @@ float3 directSurface(Surface surface, float3 light)
                        baseLayerWeight(surface, nDotV));
         }
     }
-    if ((surface.diffuseTransmission > 0.0 || surface.scatterDistance > 0.0) && nDotV > 0.0)
+    if (surface.diffuseTransmission > 0.0 || surface.scatterDistance > 0.0)
     {
         float diffuseWeight;
         surfaceFresnel(surface, nDotV, diffuseWeight);
@@ -253,14 +277,17 @@ float3 filteredReflection(Sampler2D environment, float3 direction, float roughne
 {
     uint width, height, levels;
     environment.GetDimensions(0, width, height, levels);
-    return environment.SampleLevel(environmentUV(direction), roughness * float(levels - 1)).rgb;
+    // Imported glTF mip chains already encode perceptual roughness linearly.
+    const float lod = (constants.flags & AuthoredIblFlag) != 0
+        ? roughness : roughness * (2.0 - roughness);
+    return environment.SampleLevel(environmentUV(direction), lod * float(levels - 1)).rgb;
 }
 
 float3 environmentSurface(Surface surface, float3 irradiance, float3 backIrradiance, float2 strengths)
 {
-    const float nDotV = saturate(dot(surface.normal, surface.view));
-    float diffuseWeight;
-    const float3 fresnel = surfaceFresnel(surface, nDotV, diffuseWeight);
+    const float nDotV = surface.nDotV;
+    // Irradiance stores E. Apply Lambert's 1/pi exactly once, then retain unreflected light.
+    const float3 diffuseWeight = (1.0 - surface.specularDfg) * (1.0 - surface.metallic);
     float3 result = (irradiance * surface.color *
                      (1.0 - surface.transmission - surface.diffuseTransmission) +
                      backIrradiance * surface.diffuseTransmissionColor * surface.diffuseTransmission) *
@@ -269,13 +296,6 @@ float3 environmentSurface(Surface surface, float3 irradiance, float3 backIrradia
         result += (irradiance + backIrradiance) * surface.scatterColor *
                   (1.0 - exp(-surface.extinction * surface.scatterDistance)) *
                   (diffuseWeight * strengths.x / (2.0 * PI));
-    const float3 f90 = lerp(surface.dielectricF90, 1.0, surface.metallic);
-    float3 f0 = lerp(surface.dielectricF0, surface.color, surface.metallic);
-    if (surface.film.x > 0.0)
-    {
-        const float grazing = min(pow(1.0 - nDotV, 5.0), 0.9999);
-        f0 = saturate((fresnel - grazing * f90) / (1.0 - grazing));
-    }
     float3 reflectionNormal = surface.normal;
     if (surface.anisotropy > 0.0)
     {
@@ -284,17 +304,16 @@ float3 environmentSurface(Surface surface, float3 irradiance, float3 backIrradia
         const float blend = pow(1.0 - surface.anisotropy * (1.0 - surface.roughness), 4.0);
         reflectionNormal = safeNormal(lerp(bent, surface.normal, blend), surface.normal);
     }
-    const float3 reflection = reflect(-surface.view, reflectionNormal);
-    const float2 brdf = brdfLut.SampleLevel(float2(nDotV, surface.roughness), 0).rg;
-    if (nDotV > 0.0)
-    {
-        float3 specular = filteredReflection(prefilteredMap, reflection, surface.roughness);
-        if (surface.retroreflection > 0.0)
-            specular = lerp(specular, filteredReflection(prefilteredMap, surface.view, surface.roughness),
-                            surface.retroreflection);
-        result += specular * (f0 * brdf.x + f90 * brdf.y) * strengths.y;
-    }
-    if (nDotV > 0.0 && maxComponent(surface.sheen) > 0.0)
+    // The dominant direction of a rough GGX lobe moves towards the normal.
+    const float alpha = surface.roughness * surface.roughness;
+    const float3 reflection = lerp(reflect(-surface.view, reflectionNormal), surface.normal, alpha * alpha);
+    float3 specular = filteredReflection(prefilteredMap, safeNormal(reflection, surface.normal),
+                                         surface.roughness);
+    if (surface.retroreflection > 0.0)
+        specular = lerp(specular, filteredReflection(prefilteredMap, surface.view, surface.roughness),
+                        surface.retroreflection);
+    result += specular * surface.specularDfg * surface.energyCompensation * strengths.y;
+    if (maxComponent(surface.sheen) > 0.0)
     {
         const float energy = brdfLut.SampleLevel(float2(nDotV, surface.sheenRoughness), 0).b;
         result = result * (1.0 - maxComponent(surface.sheen) * energy) +
@@ -309,7 +328,7 @@ float3 environmentSurface(Surface surface, float3 irradiance, float3 backIrradia
         if (coatNdotV > 0.0)
         {
             const float2 coatBrdf = brdfLut.SampleLevel(float2(coatNdotV, surface.coatRoughness), 0).rg;
-            result += surface.coat * (0.04 * coatBrdf.x + coatBrdf.y) * strengths.y *
+            result += surface.coat * lerp(coatBrdf.x, coatBrdf.y, 0.04) * strengths.y *
                       filteredReflection(prefilteredMap, reflect(-surface.view, surface.coatNormal),
                                          surface.coatRoughness);
         }

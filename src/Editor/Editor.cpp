@@ -100,10 +100,11 @@ void drawPropertyLabel(const Property& property, float fieldWidth, bool numeric 
 }
 
 template <typename T>
-bool drawNumberField(const NumericProperty<T>& property, T& value, int components = 1)
+bool drawNumber(const NumericProperty<T>& property, T& value, int components = 1)
 {
     static_assert(std::is_same_v<T, float> || std::is_same_v<T, int>);
     constexpr auto type = std::is_same_v<T, float> ? ImGuiDataType_Float : ImGuiDataType_S32;
+    drawPropertyLabel(property.text, ImGui::GetFontSize() * 5.5f * float(components), true);
     ImGui::PushID(property.text.label);
     const char* format = property.zeroLabel && value == T{} ? property.zeroLabel : property.format;
     const bool changed = ImGui::DragScalarN("##Value", type, &value, components, property.dragSpeed,
@@ -112,13 +113,6 @@ bool drawNumberField(const NumericProperty<T>& property, T& value, int component
     drawPropertyTooltip(property.text, true);
     ImGui::PopID();
     return changed;
-}
-
-template <typename T>
-bool drawNumber(const NumericProperty<T>& property, T& value, int components = 1)
-{
-    drawPropertyLabel(property.text, ImGui::GetFontSize() * 5.5f * float(components), true);
-    return drawNumberField(property, value, components);
 }
 
 void drawPropertyCheckbox(const Property& property, bool& value)
@@ -134,22 +128,6 @@ void drawPropertyCheckbox(const Property& property, bool& value)
         value = !value;
     drawPropertyTooltip(property);
     ImGui::PopID();
-}
-
-void drawToggleNumber(const NumericProperty<float>& property, bool& enabled, float& value)
-{
-    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
-    const float labelWidth = ImGui::GetFrameHeight() + ImGui::CalcTextSize(property.text.label).x;
-    const float fieldWidth = ImGui::GetFontSize() * 5.5f;
-    const bool fitsOnOneLine = labelWidth + 2.0f * gap + fieldWidth <= ImGui::GetContentRegionAvail().x;
-
-    drawPropertyCheckbox(property.text, enabled);
-    if (fitsOnOneLine)
-        ImGui::SameLine(0.0f, gap);
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::BeginDisabled(!enabled);
-    drawNumberField(property, value);
-    ImGui::EndDisabled();
 }
 
 bool beginPropertyCombo(const Property& property, const char* id, const char* preview)
@@ -310,15 +288,41 @@ bool Editor::addObject(size_t asset)
     }
 }
 
+const ModelBounds& Editor::boundsOf(const Object& object) const
+{
+    return object.pose.world.empty() ? assets_[object.asset].model.bounds : object.pose.bounds;
+}
+
+float Editor::navigationDistance() const
+{
+    if (objects_.empty())
+        return 2.0f;
+
+    float distance = std::numeric_limits<float>::infinity();
+    for (const auto& object : objects_)
+    {
+        const auto& bounds = boundsOf(object);
+        // Measure the gap to the oriented box in world units, even with non-uniform scale.
+        const auto rotation = glm::quat(glm::radians(object.rotation));
+        const auto eye = glm::conjugate(rotation) * (camera_.position() - object.position);
+        const auto center = (bounds.minimum + bounds.maximum) * 0.5f * object.scale;
+        const auto extent = (bounds.maximum - bounds.minimum) * 0.5f * glm::abs(object.scale);
+        const float gap = glm::length(glm::max(glm::abs(eye - center) - extent, glm::vec3(0.0f)));
+        // Keep moving inside the box, but cap the influence of very large scenes.
+        distance = std::min(distance, gap + std::min(glm::length(extent), 10.0f));
+    }
+    return std::max(distance, 0.0001f);
+}
+
 void Editor::frameObject(size_t index, float aspect)
 {
     const auto& object = objects_[index];
-    const auto& bounds =
-        object.pose.world.empty() ? assets_[object.asset].model.bounds : object.pose.bounds;
+    const auto& bounds = boundsOf(object);
     const auto center = (bounds.minimum + bounds.maximum) * 0.5f;
     const auto halfSize = (bounds.maximum - bounds.minimum) * 0.5f;
     const float radius = std::max(glm::length(halfSize * object.scale), 0.00001f);
-    camera_.frameModel(glm::vec3(object.transform() * glm::vec4(center, 1.0f)), radius, aspect);
+    camera_.frameModel(glm::vec3(object.transform() * glm::vec4(center, 1.0f)), radius, aspect,
+                       renderer_.settings.verticalFovDegrees);
     selectedObject_ = index;
 }
 
@@ -547,9 +551,7 @@ std::optional<size_t> Editor::pickObject(const EditorViewport& view, glm::vec2 m
     for (size_t i = 0; i < objects_.size(); ++i)
     {
         const auto& object = objects_[i];
-        const auto& bounds =
-            object.pose.world.empty() ? assets_[object.asset].model.bounds : object.pose.bounds;
-        if (const auto distance = hitBounds(ray, bounds, object.transform());
+        if (const auto distance = hitBounds(ray, boundsOf(object), object.transform());
             distance && *distance < nearest)
         {
             nearest = *distance;
@@ -594,12 +596,13 @@ void Editor::frame(float deltaTime)
                             {uint32_t(std::max(viewSize.x * scale.x, 1.0f)),
                              uint32_t(std::max(viewSize.y * scale.y, 1.0f))}};
     const float aspect = float(viewport.extent.width) / float(viewport.extent.height);
-    const float tanHalfFov = glm::tan(glm::radians(VulkanRenderer::verticalFovDegrees * 0.5f));
+    const float tanHalfFov = glm::tan(glm::radians(renderer_.settings.verticalFovDegrees * 0.5f));
     const bool hovered =
         ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
     const bool wasNavigating = camera_.navigating();
-    camera_.update(window_, deltaTime, 2.0f * tanHalfFov / viewSize.y, io.MouseWheel,
-                   (!hovered && !wasNavigating) || gizmo_.dragging(), io.WantCaptureKeyboard);
+    camera_.update(window_, deltaTime, navigationDistance(), 2.0f * tanHalfFov / viewSize.y,
+                   io.MouseWheel, (!hovered && !wasNavigating) || gizmo_.dragging(),
+                   io.WantCaptureKeyboard);
     EditorViewport view{camera_.view(),
                         {viewStart.x, viewStart.y},
                         {viewSize.x, viewSize.y},
@@ -687,48 +690,36 @@ void Editor::drawRenderingSettings()
     auto& settings = renderer_.settings;
     const float fps = ImGui::GetIO().Framerate;
     ImGui::TextWrapped("%.1f FPS / %.2f ms", fps, 1000.0f / std::max(fps, 1.0f));
+    drawPropertyCheckbox({"Auto exposure", "Adapt to the scene's brightness."},
+                         settings.autoExposure);
     float exposureStops = std::log2(settings.exposure);
-    if (drawNumber({{"Exposure", "In stops. +1 doubles exposure."},
-                    -14.0f, 3.0f, 0.1f, "%+.1f"}, exposureStops))
+    if (drawNumber({{"Exposure", settings.autoExposure ? "Compensation in stops."
+                                                      : "In stops. +1 doubles exposure."},
+                    -16.0f, settings.autoExposure ? 3.0f : 16.0f, 0.1f, "%+.1f"}, exposureStops))
         settings.exposure = std::exp2(exposureStops);
-    drawPropertyCheckbox({"MSAA", "Smooth geometry edges."}, settings.msaa);
-    drawPropertyCheckbox({"Sky", "Show the lighting environment."},
-                         settings.environmentBackground);
-    drawNumber({{"Sun", "Directional light intensity. 0 turns it off."},
-                0.0f, 10.0f, 0.05f, "%.2f"}, settings.sunIntensity);
+    ImGui::Separator();
+    float sunKlux = settings.sunIntensity / 1000.0f;
+    if (drawNumber({{"Sun", "Editor sun in kilolux. The strongest directional light wins."},
+                    0.0f, 150.0f, 0.5f, "%.1f klx"}, sunKlux))
+        settings.sunIntensity = sunKlux * 1000.0f;
+    float environmentKlux = settings.environmentIntensity / 1000.0f;
+    if (drawNumber({{"Environment", "Diffuse and specular IBL in kilolux."},
+                    0.0f, 100.0f, 0.25f, "%.1f klx"}, environmentKlux))
+        settings.environmentIntensity = environmentKlux * 1000.0f;
+    drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
+    if (settings.shadows)
+    {
+        ImGui::Indent();
+        drawNumber({{"Cascades", "Number of directional shadow maps."},
+                    1, RenderSettings::maxShadowCascades, 0.1f, "%d"}, settings.shadowCascades);
+        drawNumber({{"Max distance", "Directional shadow range. 0 for Auto."},
+                    0.0f, std::numeric_limits<float>::max(), 0.1f, "%.2f", "Auto"},
+                   settings.shadowDistance);
+        ImGui::Unindent();
+    }
+
     ImGui::Separator();
     drawPropertyCheckbox({"Bloom", "Glow around bright pixels."}, settings.bloom);
-    ImGui::Indent();
-    ImGui::BeginDisabled(!settings.bloom);
-    drawNumber({{"Strength", "Bloom intensity."},
-                0.0f, 1.0f, 0.005f, "%.3f"}, settings.bloomStrength);
-    drawNumber({{"Threshold", "Minimum HDR brightness for bloom."},
-                0.0f, 10.0f, 0.05f, "%.3f"}, settings.bloomThreshold);
-    ImGui::EndDisabled();
-    ImGui::Unindent();
-    drawToggleNumber({{"Emission", "Light emitted by materials."},
-                      0.0f, 20.0f, 0.1f, "%.2f"}, settings.emissive, settings.emissiveStrength);
-    drawToggleNumber({{"Diffuse IBL", "Diffuse environment lighting."},
-                      0.0f, 3.0f, 0.015f, "%.3f"}, settings.diffuseIbl, settings.diffuseIblStrength);
-    drawToggleNumber({{"Specular IBL", "Environment reflections."},
-                      0.0f, 3.0f, 0.015f, "%.3f"}, settings.specularIbl, settings.specularIblStrength);
-    drawPropertyCheckbox({"Occlusion texture",
-                          "Use baked AO to darken indirect light."},
-                         settings.ambientOcclusion);
-    drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
-    ImGui::Indent();
-    ImGui::BeginDisabled(!settings.shadows);
-    drawNumber({{"Cascades", "Number of directional shadow maps."},
-                1, RenderSettings::maxShadowCascades, 0.1f, "%d"}, settings.shadowCascades);
-    drawNumber({{"Max distance", "Shadow range in scene units. 0 for Auto."},
-                0.0f, std::numeric_limits<float>::max(), 0.1f, "%.2f", "Auto"},
-               settings.shadowDistance);
-    drawNumber({{"Bias", "Shadow depth offset in scene units."},
-                0.0f, 0.05f, 0.00025f, "%.4f"}, settings.shadowBias);
-    drawToggleNumber({{"PCF", "Shadow filter radius in texels."},
-                      0.0f, 4.0f, 0.02f, "%.2f"}, settings.shadowPcf, settings.shadowFilterRadius);
-    ImGui::EndDisabled();
-    ImGui::Unindent();
     if (drawPropertyButton({"Reset##Rendering", "Restore rendering defaults."}))
         settings = {};
 }

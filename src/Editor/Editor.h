@@ -52,6 +52,8 @@ class Editor
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
     bool addObject(size_t asset);
+    const ModelBounds& boundsOf(const Object& object) const;
+    float navigationDistance() const;
     void frameObject(size_t object, float aspect);
     void drawScene(float aspect);
     void drawAssets(float aspect);

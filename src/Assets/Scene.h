@@ -123,6 +123,10 @@ struct PunctualLight
     float intensity;
     float range; // Zero means unlimited.
     glm::vec2 coneCosines;
+    glm::vec3 localDirection{0.0f, 0.0f, -1.0f};
+    float distanceDecay = 2.0f; // Exponent of the inverse-distance attenuation.
+    bool castsShadows = true;
+    float intensityScale = 1.0f; // Converts the authored value to lux or candela.
 };
 
 struct SkinJoint

@@ -9,7 +9,7 @@ struct LightData
     float4 positionRange;
     float4 colorIntensity;
     float4 directionType;
-    float4 cone; // Inner/outer cosine, unused ZW.
+    float4 cone; // Inner/outer cosine, distance decay exponent, unused W.
 };
 
 struct SceneData
@@ -17,13 +17,12 @@ struct SceneData
     float4x4 viewProjection;
     float4 cameraPosition;
     float4 lighting; // Diffuse IBL strength, exposure, specular IBL strength, Bloom strength.
-    float4x4 inverseSkyViewProjection;
     float4x4 directionalViewProjections[MaxShadowCascades];
     float4 cameraDepth;
     float4 cascadeEnds;
     float4 cascadeBias;
     float4 cascadeTexelSize;
-    float4 shadowParams; // Directional light index, unused Y, shared PCF radius, unused W.
+    float4 shadowParams; // Directional shadow index, normal bias, PCF radius, shadow far.
     LightData lights[MaxPunctualLights];
     float4 localShadowParams; // Light index (-1 disables), world-space bias, unused ZW.
     float4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.

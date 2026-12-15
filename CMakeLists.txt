@@ -35,7 +35,8 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
 
 add_library(KosmosRenderer STATIC src/Renderer/VulkanRenderer.cpp src/Renderer/VulkanRenderer.h)
 target_include_directories(KosmosRenderer PUBLIC src/Renderer)
-# Default HDRI by Greg Zaal (CC0 1.0). https://polyhaven.com/a/syferfontein_18d_clear
+# San Giuseppe Bridge (HDRI Haven), san_giuseppe_bridge_4k.hdr from Amazon Lumberyard Bistro.
+# https://developer.nvidia.com/orca/amazon-lumberyard-bistro
 target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE
     PRIVATE KOSMOS_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders"
         KOSMOS_ENVIRONMENT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/environment.hdr")
@@ -62,12 +63,12 @@ foreach(TARGET IN ITEMS KosmosAssets KosmosRenderer KosmosEditor)
 endforeach()
 
 # Compile shaders offline; shader errors fail the build.
-foreach(SHADER IN ITEMS mesh selection shadow sky bloom postprocess irradiance prefilter brdf_lut)
+foreach(SHADER IN ITEMS mesh selection shadow bloom postprocess irradiance prefilter brdf_lut)
     set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${SHADER}.slang")
     if(SHADER STREQUAL "selection")
         set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.slang")
         set(STAGES fragment)
-    elseif(SHADER STREQUAL "mesh" OR SHADER STREQUAL "shadow" OR SHADER STREQUAL "sky" OR
+    elseif(SHADER STREQUAL "mesh" OR SHADER STREQUAL "shadow" OR
        SHADER STREQUAL "bloom" OR SHADER STREQUAL "postprocess")
         set(STAGES vertex fragment)
     else()

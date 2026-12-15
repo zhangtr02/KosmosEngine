@@ -1,6 +1,6 @@
 #include "scene.slang"
-#include "lighting.slang"
 #include "material.slang"
+#include "lighting.slang"
 #include "skinning.slang"
 #include "morph.slang"
 #include "transmission.slang"
@@ -80,24 +80,28 @@ float localShadowCompare(float3 direction, float depth)
     return depth <= closest * far ? 1.0 : 0.0;
 }
 
-float localShadowVisibility(float3 fromLight, float distance, float nDotL, float3 geometricNormal)
+float localShadowVisibility(float3 fromLight, float nDotL, float3 geometricNormal)
 {
-    const float bias = scene.localShadowParams.y * (2.0 - nDotL);
-    const float depth = distance - bias;
-    const float filterRadius = scene.shadowParams.z;
-    if (filterRadius <= 0.0)
-        return localShadowCompare(fromLight, depth);
-    const float3 direction = fromLight / distance;
-    const float3 up = abs(direction.z) < 0.999 ? float3(0, 0, 1) : float3(0, 1, 0);
-    const float3 tangent = normalize(cross(up, direction));
-    const float3 bitangent = cross(direction, tangent);
     uint width, height, levels;
     if (scene.localShadowProjection.x != 0.0)
         spotShadowMap.GetDimensions(0, width, height, levels);
     else
         pointShadowMap.GetDimensions(0, width, height, levels);
-    const float radius = 2.0 * filterRadius / float(width) *
-                         (scene.localShadowProjection.x != 0.0 ? scene.localShadowProjection.y : 1.0);
+    const float angularTexel = 2.0 / float(width) *
+                              (scene.localShadowProjection.x != 0.0 ? scene.localShadowProjection.y : 1.0);
+    const float normalBias = scene.shadowParams.y * angularTexel * length(fromLight) *
+                             sqrt(saturate(1.0 - nDotL * nDotL));
+    fromLight += normalBias * geometricNormal;
+    const float distance = length(fromLight);
+    const float bias = scene.localShadowParams.y;
+    const float filterRadius = scene.shadowParams.z;
+    if (filterRadius <= 0.0)
+        return localShadowCompare(fromLight, distance - bias);
+    const float3 direction = fromLight / distance;
+    const float3 up = abs(direction.z) < 0.999 ? float3(0, 0, 1) : float3(0, 1, 0);
+    const float3 tangent = normalize(cross(up, direction));
+    const float3 bitangent = cross(direction, tangent);
+    const float radius = angularTexel * filterRadius;
     // Center + eight disk directions; sample vectors can cross cube face boundaries.
     const float2 offsets[9] = {float2(0, 0), float2(1, 0), float2(-1, 0),
         float2(0, 1), float2(0, -1), float2(0.70710678, 0.70710678),
@@ -128,8 +132,8 @@ float shadowVisibility(float3 worldPosition, float nDotL, float3 geometricNormal
     if (viewDepth > scene.cascadeEnds[cascade])
         return 1.0;
     const float filterRadius = scene.shadowParams.z;
-    // Bias the receiver away from its own surface over the PCF footprint.
-    const float normalBias = (filterRadius + 0.5) * scene.cascadeTexelSize[cascade] *
+    // Scale the normal offset in world-space texels for this cascade.
+    const float normalBias = scene.shadowParams.y * scene.cascadeTexelSize[cascade] *
                              sqrt(2.0 * saturate(1.0 - nDotL * nDotL));
     const float4 receiver = float4(worldPosition + normalBias * geometricNormal, 1.0);
     const float4 lightPosition = mul(scene.directionalViewProjections[cascade], receiver);
@@ -142,7 +146,7 @@ float shadowVisibility(float3 worldPosition, float nDotL, float3 geometricNormal
     uint width, height, layers, levels;
     shadowMap.GetDimensions(0, width, height, layers, levels);
     const float2 step = filterRadius / float2(width, height);
-    const float depth = position.z - scene.cascadeBias[cascade] * (2.0 - nDotL);
+    const float depth = position.z - scene.cascadeBias[cascade];
     const int halfWidth = filterRadius > 0.0 ? 1 : 0;
     float visibility = 0.0;
     for (int y = -halfWidth; y <= halfWidth; ++y)
@@ -152,7 +156,13 @@ float shadowVisibility(float3 worldPosition, float nDotL, float3 geometricNormal
             const float closest = shadowMap.SampleLevel(samplePosition, 0.0).r;
             visibility += depth <= closest ? 1.0 : 0.0;
         }
-    return visibility / float((2 * halfWidth + 1) * (2 * halfWidth + 1));
+    visibility /= float((2 * halfWidth + 1) * (2 * halfWidth + 1));
+    if (scene.shadowParams.w > 0.0)
+    {
+        const float normalizedDepth = viewDepth / scene.shadowParams.w;
+        visibility = lerp(1.0, visibility, saturate(5.0 * (1.0 - normalizedDepth * normalizedDepth)));
+    }
+    return visibility;
 }
 
 [shader("vertex")]
@@ -375,6 +385,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     surface.bitangent *= faceSign;
     const float3 toCamera = scene.cameraPosition.xyz - input.worldPosition;
     surface.view = safeNormal(toCamera, surface.normal);
+    prepareLighting(surface);
     if (material.workflow.w > 0.0)
         surface.retroreflection = saturate(material.workflow.w *
             retroreflectionMap.Sample(extraUv(input, RetroreflectionSlot)).r);
@@ -412,13 +423,10 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
             surface.transmissionRoughness = transmissionRoughness(surface.roughness, ior);
             surface.transmissionColor = surface.color * attenuation;
             const float dispersion = material.workflow.x == 0.0 ? 0.0 : material.transmission.z;
-            const float nDotV = saturate(dot(surface.normal, surface.view));
-            float diffuseWeight;
-            surfaceFresnel(surface, nDotV, diffuseWeight);
             refraction = transmittedScene(surface, input.worldPosition, input.position.xy, meshFromWorld,
                                           float3(thickness, ior, dispersion), material.attenuation) *
-                         surface.color * (surface.transmission * diffuseWeight *
-                                          baseLayerWeight(surface, nDotV));
+                         surface.color * (1.0 - surface.specularDfg) * (1.0 - surface.metallic) *
+                         (surface.transmission * baseLayerWeight(surface, surface.nDotV));
         }
     }
     float3 radiance = 0.0;
@@ -455,7 +463,12 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         if (distanceSquared <= 1e-8 || (range > 0.0 && distanceSquared >= range * range))
             continue;
         const float ratioSquared = range > 0.0 ? distanceSquared / (range * range) : 0.0;
-        const float attenuation = saturate(1.0 - ratioSquared * ratioSquared) / distanceSquared;
+        const float distanceDecay = light.cone.z;
+        const float safeDistanceSquared = max(distanceSquared, 1e-4);
+        const float falloff = distanceDecay == 2.0 ? rcp(safeDistanceSquared)
+                                                   : pow(safeDistanceSquared, -0.5 * distanceDecay);
+        const float window = saturate(1.0 - ratioSquared * ratioSquared);
+        const float attenuation = window * window * falloff;
         const float3 pointDirection = toLight * rsqrt(distanceSquared);
         float angular = 1.0;
         if (light.directionType.w == SpotLight)
@@ -469,7 +482,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         {
             const float pointNDotL = saturate(dot(faceNormal, pointDirection));
             const float visibility = float(i) == scene.localShadowParams.x ?
-                localShadowVisibility(-toLight, sqrt(distanceSquared), pointNDotL, faceNormal) : 1.0;
+                localShadowVisibility(-toLight, pointNDotL, faceNormal) : 1.0;
             radiance += directSurface(surface, pointDirection) * color *
                         (attenuation * visibility * angular);
         }

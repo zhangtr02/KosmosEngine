@@ -31,7 +31,7 @@ void computeMain(uint3 id : SV_DispatchThreadID)
             const float weight =
                 4.0 * visibilitySmith(nDotL, nDotV, alphaSquared) * nDotL * vDotH / max(h.z, 1e-6);
             const float fresnel = pow(1.0 - vDotH, 5.0);
-            sum += float2(1.0 - fresnel, fresnel) * weight;
+            sum += float2(fresnel, 1.0) * weight;
         }
         const float3 sheenHalf = sampleCharlie(xi, roughness);
         const float sheenVdotH = saturate(dot(view, sheenHalf));
@@ -40,6 +40,6 @@ void computeMain(uint3 id : SV_DispatchThreadID)
             sheen += 4.0 * visibilityNeubelt(sheenNdotL, nDotV) *
                      sheenNdotL * sheenVdotH / max(sheenHalf.z, 1e-6);
     }
-    // Integral = F0 * A + B (Schlick Fresnel split into scale and bias).
+    // Filament DFG: R = grazing term B, G = total single-scatter energy A+B, B = sheen.
     brdfLut[id.xy] = float4(sum / float(sampleCount), saturate(sheen / float(sampleCount)), 1.0);
 }
