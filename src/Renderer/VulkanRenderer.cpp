@@ -1,5 +1,6 @@
 #include "VulkanRenderer.h"
 
+#include "SphericalHarmonics.h"
 #include "TextureImporter.h"
 
 #include <GLFW/glfw3.h>
@@ -44,7 +45,7 @@ constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4, deriv
 constexpr uint32_t advancedTextureBase = 14;
 constexpr uint32_t materialBindingCount =
     advancedTextureBase + MaterialTextureCount - BaseTextureCount;
-constexpr uint32_t materialSamplerCount = materialBindingCount - 2; // Scene and geometry buffers.
+constexpr uint32_t materialSamplerCount = materialBindingCount - 3; // Scene, SH and geometry buffers.
 
 struct PushConstants
 {
@@ -106,8 +107,9 @@ struct SceneData
     std::array<glm::mat4, 6> pointViewProjections;
     glm::mat4 spotViewProjection;
     glm::uvec4 renderOptions{}; // Light count, selection enabled, cascade count, SSAO enabled.
+    glm::mat4 worldToEnvironment{1.0f};
 };
-static_assert(sizeof(SceneData) == 1440 && offsetof(SceneData, cameraPosition) == 64 &&
+static_assert(sizeof(SceneData) == 1504 && offsetof(SceneData, cameraPosition) == 64 &&
               offsetof(SceneData, lighting) == 80 &&
               offsetof(SceneData, directionalViewProjections) == 96 &&
               offsetof(SceneData, cameraDepth) == 352 && offsetof(SceneData, cascadeEnds) == 368 &&
@@ -117,7 +119,8 @@ static_assert(sizeof(SceneData) == 1440 && offsetof(SceneData, cameraPosition) =
               offsetof(SceneData, localShadowProjection) == 960 &&
               offsetof(SceneData, pointViewProjections) == 976 &&
               offsetof(SceneData, spotViewProjection) == 1360 &&
-              offsetof(SceneData, renderOptions) == 1424);
+              offsetof(SceneData, renderOptions) == 1424 &&
+              offsetof(SceneData, worldToEnvironment) == 1440);
 
 void fitDirectionalCascades(SceneData& scene, const glm::mat4& view, const glm::mat4& projection,
                             float nearPlane, glm::vec3 sceneCenter, glm::vec3 extent,
@@ -254,7 +257,6 @@ VulkanRenderer::VulkanRenderer(GLFWwindow* window) : window_(window)
               "Allocate command buffer");
 
         createEnvironment();
-        irradiance_ = precomputeEnvironment("irradiance.compute.spv", {64, 32});
         // Stop at 16x8: even rough reflections retain directional lighting.
         prefilteredEnvironment_ = precomputeEnvironment("prefilter.compute.spv", {256, 128}, 5);
         prefilteredSheen_ = precomputeEnvironment("prefilter.compute.spv", {128, 64}, 5, true);
@@ -405,9 +407,8 @@ ModelHandle VulkanRenderer::uploadModel(Model&& model, const ImportProgress& pro
                             format, environment.radiance.size() * sizeof(glm::vec4),
                             static_cast<uint32_t>(environment.mipOffsets.size()), upload.command,
                             upload.fence, environment.mipOffsets);
-            replacement.irradiance = uploadImage(environment.irradiance.data(), {64, 32}, format,
-                                                 environment.irradiance.size() * sizeof(glm::vec4),
-                                                 1, upload.command, upload.fence);
+            replacement.irradiance =
+                createIrradianceBuffer(IrradianceSH::fromGltf(*model.environment));
         }
         if (progress)
             progress(ImportStage::Finalizing);
@@ -431,7 +432,7 @@ void VulkanRenderer::destroyModel(ModelResources& model)
 {
     vkDestroyDescriptorPool(device_, model.pool, nullptr);
     destroyImage(model.environment);
-    destroyImage(model.irradiance);
+    destroyBuffer(model.irradiance);
     for (const auto& entry : model.samplers)
         vkDestroySampler(device_, entry.second, nullptr);
     for (auto& texture : model.textures)
@@ -911,9 +912,10 @@ VulkanRenderer::Image VulkanRenderer::uploadImage(const void* pixels, VkExtent2D
 
 namespace
 {
-std::vector<glm::vec4> makeStudioPanorama(VkExtent2D extent)
+std::vector<float> makeStudioPanorama(VkExtent2D extent)
 {
-    std::vector<glm::vec4> pixels(extent.width * extent.height);
+    std::vector<float> pixels;
+    pixels.reserve(size_t(extent.width) * extent.height * 4);
     constexpr float tau = 2.0f * std::numbers::pi_v<float>;
     constexpr glm::vec3 ceiling(0.025f, 0.037f, 0.063f);
     constexpr glm::vec3 floor(0.012f, 0.017f, 0.03f);
@@ -941,25 +943,51 @@ std::vector<glm::vec4> makeStudioPanorama(VkExtent2D extent)
             const auto light = base + horizonGlow * spill + floorGlow * floorLight +
                                softbox * glm::vec3(3.0f, 2.35f, 1.68f) +
                                fillLight * glm::vec3(0.54f, 0.80f, 1.28f);
-            pixels[size_t(y) * extent.width + x] = glm::vec4(light, 1.0f);
+            pixels.insert(pixels.end(), {light.r, light.g, light.b, 1.0f});
         }
     }
     return pixels;
 }
 } // namespace
 
+VulkanRenderer::Buffer VulkanRenderer::createIrradianceBuffer(const IrradianceSH& sh)
+{
+    auto buffer =
+        createBuffer(sizeof(sh), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    void* mapped = nullptr;
+    const auto result = vkMapMemory(device_, buffer.memory, 0, sizeof(sh), 0, &mapped);
+    if (result != VK_SUCCESS)
+    {
+        destroyBuffer(buffer);
+        check(result, "Map irradiance coefficients");
+    }
+    std::memcpy(mapped, &sh, sizeof(sh));
+    vkUnmapMemory(device_, buffer.memory);
+    return buffer;
+}
+
 void VulkanRenderer::createEnvironment()
 {
-    constexpr VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;
     const std::filesystem::path path(u8"" KOSMOS_ENVIRONMENT_PATH);
+    const auto load = [&](const float* rgba, VkExtent2D extent)
+    {
+        constexpr VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        const VkDeviceSize bytes = VkDeviceSize(extent.width) * extent.height * 4 * sizeof(float);
+        const auto sh = IrradianceSH::project(rgba, extent.width, extent.height);
+        environment_ = uploadImage(rgba, extent, format, bytes, std::bit_width(extent.width),
+                                   commandBuffer_);
+        return sh;
+    };
+    IrradianceSH sh;
+    bool loadedPanorama = false;
     try
     {
         VkPhysicalDeviceProperties properties;
         vkGetPhysicalDeviceProperties(physicalDevice_, &properties);
         const auto panorama = decodeHdrPanorama(path, properties.limits.maxImageDimension2D);
-        environment_ = uploadImage(panorama.pixels.get(), {panorama.width, panorama.height}, format,
-                                   VkDeviceSize(panorama.width) * panorama.height * sizeof(glm::vec4),
-                                   std::bit_width(panorama.width), commandBuffer_);
+        sh = load(panorama.pixels.get(), {panorama.width, panorama.height});
+        loadedPanorama = true;
         std::clog << "Loaded HDR environment " << pathUtf8(path) << " (" << panorama.width << 'x'
                   << panorama.height << ")\n";
     }
@@ -969,9 +997,40 @@ void VulkanRenderer::createEnvironment()
                   << "). Using the procedural studio environment.\n";
         constexpr VkExtent2D extent{512, 256};
         const auto pixels = makeStudioPanorama(extent);
-        environment_ = uploadImage(pixels.data(), extent, format, pixels.size() * sizeof(glm::vec4),
-                                   std::bit_width(extent.width), commandBuffer_);
+        sh = load(pixels.data(), extent);
     }
+
+    irradiance_ = createIrradianceBuffer(sh);
+    // Daylight defaults for the bundled HDR. Keep the procedural studio neutral.
+    if (loadedPanorama)
+    {
+        defaultSettings_.environmentIntensity = 3750.0f;
+        defaultSettings_.whiteBalance.temperature = -0.7f;
+    }
+
+    // Like Filament Viewer, initialize the sun once. The editor can then adjust it independently.
+    if (const auto sun = sh.estimateSun())
+    {
+        defaultSettings_.sunDirection = sun->direction;
+        defaultSettings_.sunColor = sun->color;
+        // Calibrate direct light against the sky for this HDR. The gain only
+        // affects the initial sun intensity, never the diffuse or specular IBL.
+        const float sunScale = loadedPanorama ? 4.8f : 1.0f;
+        defaultSettings_.sunIntensity = sun->intensity * defaultSettings_.environmentIntensity * sunScale;
+
+        // Rotate the panorama and sun together. Adjust only the sun's elevation
+        // to set the shadow length without tilting the horizon.
+        const float horizontal = glm::length(glm::vec2(sun->direction.x, sun->direction.z));
+        if (loadedPanorama && horizontal > 1e-5f)
+        {
+            defaultSettings_.environmentRotationDegrees = 90.2f;
+            constexpr float sunElevationDegrees = 28.5f;
+            auto& direction = defaultSettings_.sunDirection;
+            direction.y = -horizontal * std::tan(glm::radians(sunElevationDegrees));
+            direction = glm::normalize(direction);
+        }
+    }
+    resetSettings();
 
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
@@ -1376,7 +1435,7 @@ void VulkanRenderer::createDescriptors()
         {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {5, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -1472,7 +1531,7 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
     const auto count = static_cast<uint32_t>(model.materials.size());
     const std::array<VkDescriptorPoolSize, 3> sizes{{
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count * materialSamplerCount},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count * 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, count},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -1493,9 +1552,8 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
                                                                     : emptyGeometryBuffer_.handle,
                                           0, VK_WHOLE_SIZE};
     const auto lightingView = model.environment.view;
-    const VkDescriptorImageInfo irradiance{environmentSampler_,
-                                           lightingView ? model.irradiance.view : irradiance_.view,
-                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkDescriptorBufferInfo irradiance{
+        lightingView ? model.irradiance.handle : irradiance_.handle, 0, sizeof(IrradianceSH)};
     const VkDescriptorImageInfo prefiltered{
         environmentSampler_, lightingView ? lightingView : prefilteredEnvironment_.view,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -1564,7 +1622,7 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
             &materialImages[NormalSlot],
             &materialImages[MetallicRoughnessSlot],
             &sheenEnvironment,
-            &irradiance,
+            nullptr,
             &prefiltered,
             &brdf,
             &materialImages[OcclusionSlot],
@@ -1582,11 +1640,18 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
             write.dstSet = model.sets[i];
             write.dstBinding = binding;
             write.descriptorCount = 1;
-            write.descriptorType = binding == 1    ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                                   : binding == 13 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-                                                   : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            write.pBufferInfo = binding == 1 ? &buffer : binding == 13 ? &geometry : nullptr;
             write.pImageInfo = images[binding];
+            write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            if (binding == 1 || binding == 5)
+            {
+                write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                write.pBufferInfo = binding == 1 ? &buffer : &irradiance;
+            }
+            else if (binding == 13)
+            {
+                write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                write.pBufferInfo = &geometry;
+            }
         }
         vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0,
                                nullptr);
@@ -2875,6 +2940,10 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
                          cameraFar);
     projection[1][1] *= -1.0f;
     SceneData scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
+    // Rotate the Sun into the world, and rotate lookup directions back into the environment.
+    const float yaw = glm::radians(std::remainder(settings.environmentRotationDegrees, 360.0f));
+    const auto environmentToWorld = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
+    scene.worldToEnvironment = glm::transpose(environmentToWorld);
     auto& count = scene.renderOptions.x;
     constexpr float referenceExposure = ColorGrading::referenceExposure;
     int localIndex = -1;
@@ -2883,10 +2952,10 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     LightData dominant;
     if (settings.sunIntensity > 0.0f)
     {
-        // Filament Viewer's default sun color in linear RGB.
+        const auto direction = glm::mat3(environmentToWorld) * settings.sunDirection;
         dominant = {glm::vec4(0.0f),
-                    glm::vec4(0.955f, 0.828f, 0.768f, dominantIntensity * referenceExposure),
-                    glm::vec4(glm::normalize(settings.sunDirection),
+                    glm::vec4(settings.sunColor, dominantIntensity * referenceExposure),
+                    glm::vec4(glm::normalize(direction),
                               static_cast<float>(PunctualLightType::Directional)),
                     glm::vec4(0.0f)};
     }
@@ -3156,7 +3225,7 @@ void VulkanRenderer::destroy()
         vkDestroySampler(device_, clampSampler_, nullptr);
         vkDestroySampler(device_, transmissionSampler_, nullptr);
         destroyImage(environment_);
-        destroyImage(irradiance_);
+        destroyBuffer(irradiance_);
         destroyImage(prefilteredEnvironment_);
         destroyImage(prefilteredSheen_);
         destroyImage(brdfLut_);

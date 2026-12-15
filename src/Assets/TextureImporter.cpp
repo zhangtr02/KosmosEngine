@@ -354,24 +354,5 @@ DecodedEnvironment decodeEnvironment(const EnvironmentSource& source, uint32_t m
                         sampleCube(faces, size, rotation * panoramaDirection(x, y, width, height)),
                     1.0f);
     }
-    for (uint32_t y = 0; y < 32; ++y)
-        for (uint32_t x = 0; x < 64; ++x)
-        {
-            const auto d = rotation * panoramaDirection(x, y, 64, 32);
-            // Real SH basis, ordered by band and then by m.
-            const std::array basis{0.282095f,
-                                   -0.488603f * d.y,
-                                   0.488603f * d.z,
-                                   -0.488603f * d.x,
-                                   1.092548f * d.x * d.y,
-                                   -1.092548f * d.y * d.z,
-                                   0.315392f * (3.0f * d.z * d.z - 1.0f),
-                                   -1.092548f * d.x * d.z,
-                                   0.546274f * (d.x * d.x - d.y * d.y)};
-            glm::vec3 sum(0);
-            for (size_t i = 0; i < basis.size(); ++i)
-                sum += source.irradiance[i] * basis[i];
-            result.irradiance.emplace_back(glm::max(sum * source.intensity, glm::vec3(0)), 1.0f);
-        }
     return result;
 }

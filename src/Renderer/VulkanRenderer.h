@@ -15,6 +15,7 @@
 #include <vulkan/vulkan.h>
 
 struct GLFWwindow;
+struct IrradianceSH;
 
 struct ModelHandle
 {
@@ -60,7 +61,8 @@ struct RenderSettings
     static constexpr int maxShadowCascades = 4;
 
     float verticalFovDegrees = 45.0f;
-    glm::vec3 sunDirection{0.65f, -1.0f, 0.15f}; // Direction of the light rays.
+    glm::vec3 sunDirection{0.65f, -1.0f, 0.15f}; // Light rays in environment space.
+    glm::vec3 sunColor{0.955f, 0.828f, 0.768f};
     float exposure = 1.0f; // Manual exposure or multiplier on the metered exposure.
     WhiteBalance whiteBalance;
     float bloomStrength = 0.05f;
@@ -75,6 +77,7 @@ struct RenderSettings
     float emissiveStrength = 1.0f; // Global multiplier on the authored material emission.
     float sunIntensity = 100000.0f;   // Lux.
     float environmentIntensity = 6000.0f; // Lux for an HDR sample of 1.
+    float environmentRotationDegrees = 0.0f; // Yaw around world +Y.
     float shadowFilterRadius = 1.0f; // Approximate shadow-map texels.
     bool autoExposure = true;
     bool bloom = true;
@@ -97,6 +100,7 @@ class VulkanRenderer
     VulkanRenderer& operator=(const VulkanRenderer&) = delete;
 
     RenderSettings settings;
+    void resetSettings() { settings = defaultSettings_; }
     OverlayTarget overlayTarget() const;
     ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(queueMutex_); }
@@ -147,7 +151,7 @@ class VulkanRenderer
         Buffer indices;
         Buffer geometryData;
         Image environment;
-        Image irradiance;
+        Buffer irradiance;
         std::vector<Image> textures;
         std::vector<std::pair<TextureSampler, VkSampler>> samplers;
         std::vector<Material> materials;
@@ -230,6 +234,7 @@ class VulkanRenderer
                       uint32_t mipLevels, VkCommandBuffer command, VkFence fence = VK_NULL_HANDLE,
                       std::span<const size_t> mipOffsets = {}, uint32_t depth = 1);
     void createEnvironment();
+    Buffer createIrradianceBuffer(const IrradianceSH& sh);
     Image precomputeEnvironment(const char* shaderFilename, VkExtent2D extent,
                                 uint32_t mipLevels = 1, bool sheen = false);
     void generateMipmaps(const Image& image, VkExtent2D extent, uint32_t copiedLevels,
@@ -322,8 +327,9 @@ class VulkanRenderer
     ScreenFilter bloom_;
     std::vector<ModelResources> models_;
     std::mutex modelsMutex_;
+    RenderSettings defaultSettings_;
     Image environment_;
-    Image irradiance_;
+    Buffer irradiance_;
     Image prefilteredEnvironment_;
     Image prefilteredSheen_;
     Image brdfLut_;

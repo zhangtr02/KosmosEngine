@@ -35,6 +35,7 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
 
 add_library(KosmosRenderer STATIC
     src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
+    src/Renderer/SphericalHarmonics.cpp src/Renderer/SphericalHarmonics.h
     src/Renderer/VulkanRenderer.cpp src/Renderer/VulkanRenderer.h)
 target_include_directories(KosmosRenderer PUBLIC src/Renderer)
 # San Giuseppe Bridge (HDRI Haven), san_giuseppe_bridge_4k.hdr from Amazon Lumberyard Bistro.
@@ -65,7 +66,7 @@ foreach(TARGET IN ITEMS KosmosAssets KosmosRenderer KosmosEditor)
 endforeach()
 
 # Compile shaders offline; shader errors fail the build.
-foreach(SHADER IN ITEMS mesh selection shadow ssao bloom postprocess irradiance prefilter brdf_lut)
+foreach(SHADER IN ITEMS mesh selection shadow ssao bloom postprocess prefilter brdf_lut)
     set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${SHADER}.slang")
     if(SHADER STREQUAL "selection")
         set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.slang")

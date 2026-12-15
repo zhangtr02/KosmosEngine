@@ -38,7 +38,6 @@ struct VertexOutput
 
 [[vk::binding(2, 0)]] Sampler2D normalMap;
 [[vk::binding(3, 0)]] Sampler2D metallicRoughnessMap;
-[[vk::binding(5, 0)]] Sampler2D irradianceMap;
 [[vk::binding(8, 0)]] Sampler2D occlusionMap;
 [[vk::binding(9, 0)]] Sampler2DArray shadowMap;
 [[vk::binding(10, 0)]] Sampler2D emissiveMap;
@@ -460,8 +459,6 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     float3 radiance = 0.0;
     if (any(scene.lighting.xz > 0.0))
     {
-        const float3 backIrradiance = surface.diffuseTransmission > 0.0 || surface.scatterDistance > 0.0
-            ? irradianceMap.Sample(environmentUV(-surface.normal)).rgb : 0.0;
         const float baked = constants.materialParams.w > 0.0
             ? lerp(1.0, occlusionMap.Sample(input.occlusionEmissiveUV.xy).r, constants.materialParams.w)
             : 1.0;
@@ -471,8 +468,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         const float visibility = useSsao ? screenVisibility(input.worldPosition) : 1.0;
         // Avoid double-counting cavities already darkened by the material's AO map.
         const float2 strengths = scene.lighting.xz * float2(min(baked, visibility), baked);
-        radiance = environmentSurface(surface, irradianceMap.Sample(environmentUV(surface.normal)).rgb,
-                                      backIrradiance, strengths);
+        radiance = environmentSurface(surface, strengths);
     }
     radiance += refraction;
     const float3 faceNormal = geometricNormal * faceSign;

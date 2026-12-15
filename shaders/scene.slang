@@ -30,6 +30,7 @@ struct SceneData
     float4x4 pointViewProjections[6];
     float4x4 spotViewProjection;
     uint4 renderOptions; // Light count, selection enabled, cascade count, SSAO enabled.
+    float4x4 worldToEnvironment;
 };
 
 [[vk::binding(1, 0)]] ConstantBuffer<SceneData> scene;

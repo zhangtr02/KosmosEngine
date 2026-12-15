@@ -4,6 +4,12 @@
 #include "material.slang"
 
 [[vk::binding(4, 0)]] Sampler2D prefilteredSheenMap;
+struct IrradianceSH
+{
+    float4 coefficients[9];
+    float4 worldToLocal;
+};
+[[vk::binding(5, 0)]] ConstantBuffer<IrradianceSH> diffuseSH;
 [[vk::binding(6, 0)]] Sampler2D prefilteredMap;
 [[vk::binding(7, 0)]] Sampler2D brdfLut;
 
@@ -280,22 +286,45 @@ float3 filteredReflection(Sampler2D environment, float3 direction, float roughne
     // Imported glTF mip chains already encode perceptual roughness linearly.
     const float lod = (constants.flags & AuthoredIblFlag) != 0
         ? roughness : roughness * (2.0 - roughness);
-    return environment.SampleLevel(environmentUV(direction), lod * float(levels - 1)).rgb;
+    const float3 local = mul((float3x3)scene.worldToEnvironment, direction);
+    return environment.SampleLevel(environmentUV(local), lod * float(levels - 1)).rgb;
 }
 
-float3 environmentSurface(Surface surface, float3 irradiance, float3 backIrradiance, float2 strengths)
+// Evaluate E / pi. Projection, cosine convolution and normalization are baked on the CPU.
+float3 evaluateDiffuseSH(float3 n)
+{
+    n = mul((float3x3)scene.worldToEnvironment, n);
+    if ((constants.flags & AuthoredIblFlag) != 0)
+    {
+        const float4 q = diffuseSH.worldToLocal;
+        n += 2.0 * cross(q.xyz, cross(q.xyz, n) + q.w * n);
+    }
+    float3 result = diffuseSH.coefficients[0].rgb;
+    result += diffuseSH.coefficients[1].rgb * n.y
+            + diffuseSH.coefficients[2].rgb * n.z
+            + diffuseSH.coefficients[3].rgb * n.x;
+    result += diffuseSH.coefficients[4].rgb * (n.x * n.y)
+            + diffuseSH.coefficients[5].rgb * (n.y * n.z)
+            + diffuseSH.coefficients[6].rgb * (3.0 * n.z * n.z - 1.0)
+            + diffuseSH.coefficients[7].rgb * (n.z * n.x)
+            + diffuseSH.coefficients[8].rgb * (n.x * n.x - n.y * n.y);
+    return max(result, 0.0);
+}
+
+float3 environmentSurface(Surface surface, float2 strengths)
 {
     const float nDotV = surface.nDotV;
-    // Irradiance stores E. Apply Lambert's 1/pi exactly once, then retain unreflected light.
+    const float3 front = evaluateDiffuseSH(surface.normal);
+    const float3 back = surface.diffuseTransmission > 0.0 || surface.scatterDistance > 0.0
+        ? evaluateDiffuseSH(-surface.normal) : 0.0;
     const float3 diffuseWeight = (1.0 - surface.specularDfg) * (1.0 - surface.metallic);
-    float3 result = (irradiance * surface.color *
-                     (1.0 - surface.transmission - surface.diffuseTransmission) +
-                     backIrradiance * surface.diffuseTransmissionColor * surface.diffuseTransmission) *
-                    (diffuseWeight * strengths.x / PI);
+    float3 result = (front * surface.color * (1.0 - surface.transmission - surface.diffuseTransmission) +
+                     back * surface.diffuseTransmissionColor * surface.diffuseTransmission) *
+                    (diffuseWeight * strengths.x);
     if (surface.scatterDistance > 0.0)
-        result += (irradiance + backIrradiance) * surface.scatterColor *
+        result += (front + back) * surface.scatterColor *
                   (1.0 - exp(-surface.extinction * surface.scatterDistance)) *
-                  (diffuseWeight * strengths.x / (2.0 * PI));
+                  (diffuseWeight * strengths.x * 0.5);
     float3 reflectionNormal = surface.normal;
     if (surface.anisotropy > 0.0)
     {
