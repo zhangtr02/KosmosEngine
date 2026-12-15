@@ -53,7 +53,6 @@ class Editor
     void drawImportNotification(float right, float bottom, float scale);
     bool addObject(size_t asset);
     void frameObject(size_t object, float aspect);
-    void frameAsset(size_t asset, float aspect);
     void drawScene(float aspect);
     void drawAssets(float aspect);
     void drawDetails();

@@ -56,12 +56,16 @@ struct OverlayTarget
 
 struct RenderSettings
 {
+    static constexpr int maxShadowCascades = 4;
+
     float exposure = 1.0f;
     float bloomStrength = 0.05f;
     float bloomThreshold = 1.0f;
     float diffuseIblStrength = 1.0f;
     float specularIblStrength = 1.0f;
     float shadowBias = 0.01f;          // World-space distance.
+    float shadowDistance = 0.0f;      // Directional shadow distance. Zero fits the scene.
+    int shadowCascades = 2;
     float emissiveStrength = 1.0f; // Global multiplier on the authored material emission.
     float sunIntensity = 3.0f;
     float shadowFilterRadius = 1.0f; // Approximate shadow-map texels.
@@ -188,7 +192,7 @@ class VulkanRenderer
     };
     struct ShadowUpdates
     {
-        const glm::mat4* sun{};
+        std::span<const glm::mat4> sun;
         ShadowType localType{};
         std::span<const glm::mat4> local;
     };
@@ -205,7 +209,8 @@ class VulkanRenderer
     void endUpload(VkCommandBuffer command, VkFence fence = VK_NULL_HANDLE);
     Image createImage(VkExtent2D extent, VkFormat format, VkImageUsageFlags usage,
                       VkImageAspectFlags aspect, uint32_t mipLevels = 1,
-                      VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool cube = false);
+                      VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, uint32_t layers = 1,
+                      bool cube = false);
     void destroyImage(Image& image);
     Image createTexture(const TextureSource& source, const UploadCommands& upload);
     Image uploadImage(const void* pixels, VkExtent2D extent, VkFormat format, VkDeviceSize bytes,
@@ -271,12 +276,13 @@ class VulkanRenderer
     VkSampleCountFlagBits sceneSamples_ = VK_SAMPLE_COUNT_1_BIT;
     Image depth_;
     Image shadowMap_;
+    std::array<VkImageView, RenderSettings::maxShadowCascades> shadowLayers_{};
     Image pointShadowMap_;
     Image spotShadowMap_;
     std::array<VkImageView, 6> pointShadowFaces_{};
     VkSampler shadowSampler_{};
     std::vector<ShadowCaster> shadowCasters_;
-    std::optional<glm::mat4> cachedSunShadow_;
+    std::vector<glm::mat4> cachedSunShadows_;
     std::optional<LocalShadowKey> cachedLocalShadow_;
     Image hdrColor_;
     Image transmissionBackground_;

@@ -40,7 +40,7 @@ struct VertexOutput
 [[vk::binding(3, 0)]] Sampler2D metallicRoughnessMap;
 [[vk::binding(5, 0)]] Sampler2D irradianceMap;
 [[vk::binding(8, 0)]] Sampler2D occlusionMap;
-[[vk::binding(9, 0)]] Sampler2D shadowMap;
+[[vk::binding(9, 0)]] Sampler2DArray shadowMap;
 [[vk::binding(10, 0)]] Sampler2D emissiveMap;
 [[vk::binding(11, 0)]] SamplerCube pointShadowMap;
 [[vk::binding(12, 0)]] Sampler2D spotShadowMap;
@@ -118,26 +118,38 @@ float localShadowVisibility(float3 fromLight, float distance, float nDotL, float
     return visibility / 9.0;
 }
 
-float shadowVisibility(float3 worldPosition, float nDotL)
+float shadowVisibility(float3 worldPosition, float nDotL, float3 geometricNormal)
 {
-    const float4 lightPosition = mul(scene.lightViewProjection, float4(worldPosition, 1.0));
+    const float4 world = float4(worldPosition, 1.0);
+    const float viewDepth = dot(scene.cameraDepth, world);
+    uint cascade = 0;
+    while (cascade + 1 < scene.renderOptions.z && viewDepth > scene.cascadeEnds[cascade])
+        ++cascade;
+    if (viewDepth > scene.cascadeEnds[cascade])
+        return 1.0;
+    const float filterRadius = scene.shadowParams.z;
+    // Bias the receiver away from its own surface over the PCF footprint.
+    const float normalBias = (filterRadius + 0.5) * scene.cascadeTexelSize[cascade] *
+                             sqrt(2.0 * saturate(1.0 - nDotL * nDotL));
+    const float4 receiver = float4(worldPosition + normalBias * geometricNormal, 1.0);
+    const float4 lightPosition = mul(scene.directionalViewProjections[cascade], receiver);
     if (lightPosition.w <= 0.0)
         return 1.0;
     const float3 position = lightPosition.xyz / lightPosition.w;
     const float2 uv = position.xy * 0.5 + 0.5;
     if (position.z < 0.0 || position.z > 1.0 || any(uv < 0.0) || any(uv > 1.0))
         return 1.0;
-    uint width, height, levels;
-    shadowMap.GetDimensions(0, width, height, levels);
-    const float filterRadius = scene.shadowParams.z;
+    uint width, height, layers, levels;
+    shadowMap.GetDimensions(0, width, height, layers, levels);
     const float2 step = filterRadius / float2(width, height);
-    const float depth = position.z - scene.shadowParams.y * (2.0 - nDotL);
+    const float depth = position.z - scene.cascadeBias[cascade] * (2.0 - nDotL);
     const int halfWidth = filterRadius > 0.0 ? 1 : 0;
     float visibility = 0.0;
     for (int y = -halfWidth; y <= halfWidth; ++y)
         for (int x = -halfWidth; x <= halfWidth; ++x)
         {
-            const float closest = shadowMap.SampleLevel(uv + float2(x, y) * step, 0.0).r;
+            const float3 samplePosition = float3(uv + float2(x, y) * step, cascade);
+            const float closest = shadowMap.SampleLevel(samplePosition, 0.0).r;
             visibility += depth <= closest ? 1.0 : 0.0;
         }
     return visibility / float((2 * halfWidth + 1) * (2 * halfWidth + 1));
@@ -433,7 +445,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         {
             const float3 direction = -light.directionType.xyz;
             const float visibility = float(i) == scene.shadowParams.x ?
-                shadowVisibility(input.worldPosition, saturate(dot(faceNormal, direction))) : 1.0;
+                shadowVisibility(input.worldPosition, saturate(dot(faceNormal, direction)), faceNormal) : 1.0;
             radiance += directSurface(surface, direction) * color * visibility;
             continue;
         }

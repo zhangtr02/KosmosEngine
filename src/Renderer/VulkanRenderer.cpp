@@ -29,6 +29,7 @@ constexpr VkImageUsageFlags msaaColorUsage =
     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
 constexpr VkExtent2D shadowExtent{2048, 2048};
 constexpr VkExtent2D pointShadowExtent{512, 512};
+constexpr int spotShadowView = -1 - RenderSettings::maxShadowCascades;
 constexpr float maxSpotShadowAngle = 80.0f;
 constexpr size_t maxPunctualLights = 8;
 constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4, deriveTangentFlag = 8,
@@ -48,7 +49,7 @@ struct PushConstants
     glm::vec3 emissiveFactor; // Linear RGB, including material strength and the UI multiplier.
     uint32_t jointOffset;
     float alphaCutoff;
-    int32_t shadowView; // -2 Spot, -1 Sun, 0..5 Cube.
+    int32_t shadowView; // 0..5 cube faces, -1 through -4 cascades, spotShadowView for spot.
     uint32_t flags;     // Surface flags in the low bits, material buffer index above them.
     uint32_t morphWeightOffset;
 };
@@ -89,25 +90,78 @@ struct SceneData
     glm::vec4 cameraPosition;
     glm::vec4 lighting{}; // Diffuse IBL, exposure, specular IBL, Bloom; set from RenderSettings.
     glm::mat4 inverseSkyViewProjection;
-    glm::mat4 lightViewProjection;
-    glm::vec4 shadowParams; // Directional light index, depth bias, shared PCF radius, unused W.
+    std::array<glm::mat4, RenderSettings::maxShadowCascades> directionalViewProjections{};
+    glm::vec4 cameraDepth{};     // Dot with world position to get positive view-space depth.
+    glm::vec4 cascadeEnds{};     // Far edge of each cascade in view-space units.
+    glm::vec4 cascadeBias{};     // World-space bias converted to each cascade's depth units.
+    glm::vec4 cascadeTexelSize{}; // World-space texel size for receiver normal bias.
+    glm::vec4 shadowParams;      // Directional light index, unused Y, shared PCF radius, unused W.
     std::array<LightData, maxPunctualLights> lights{};
     glm::vec4 localShadowParams;     // Light index (-1 disables), world-space bias, unused ZW.
     glm::vec4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     std::array<glm::mat4, 6> pointViewProjections;
     glm::mat4 spotViewProjection;
-    glm::uvec4 renderOptions{}; // Light count, selection enabled, unused ZW.
+    glm::uvec4 renderOptions{}; // Light count, selection enabled, cascade count, unused W.
 };
-static_assert(sizeof(SceneData) == 1248 && offsetof(SceneData, cameraPosition) == 64 &&
+static_assert(sizeof(SceneData) == 1504 && offsetof(SceneData, cameraPosition) == 64 &&
               offsetof(SceneData, lighting) == 80 &&
               offsetof(SceneData, inverseSkyViewProjection) == 96 &&
-              offsetof(SceneData, lightViewProjection) == 160 &&
-              offsetof(SceneData, shadowParams) == 224 && offsetof(SceneData, lights) == 240 &&
-              offsetof(SceneData, localShadowParams) == 752 &&
-              offsetof(SceneData, localShadowProjection) == 768 &&
-              offsetof(SceneData, pointViewProjections) == 784 &&
-              offsetof(SceneData, spotViewProjection) == 1168 &&
-              offsetof(SceneData, renderOptions) == 1232);
+              offsetof(SceneData, directionalViewProjections) == 160 &&
+              offsetof(SceneData, cameraDepth) == 416 && offsetof(SceneData, cascadeEnds) == 432 &&
+              offsetof(SceneData, cascadeBias) == 448 && offsetof(SceneData, cascadeTexelSize) == 464 &&
+              offsetof(SceneData, shadowParams) == 480 && offsetof(SceneData, lights) == 496 &&
+              offsetof(SceneData, localShadowParams) == 1008 &&
+              offsetof(SceneData, localShadowProjection) == 1024 &&
+              offsetof(SceneData, pointViewProjections) == 1040 &&
+              offsetof(SceneData, spotViewProjection) == 1424 &&
+              offsetof(SceneData, renderOptions) == 1488);
+
+void fitDirectionalCascades(SceneData& scene, const glm::mat4& view, const glm::mat4& projection,
+                            glm::vec2 shadowRange, glm::vec4 sceneSphere,
+                            const RenderSettings& settings, int lightIndex)
+{
+    const int count = std::clamp(settings.shadowCascades, 1, RenderSettings::maxShadowCascades);
+    scene.renderOptions.z = static_cast<uint32_t>(count);
+    scene.cameraDepth = -glm::transpose(view)[2];
+    const glm::vec3 direction(scene.lights[lightIndex].directionType);
+    const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+    const glm::mat4 lightView = glm::lookAt(glm::vec3(0.0f), direction, up);
+    const glm::mat4 lightFromCamera = lightView * glm::inverse(view);
+    const float casterNearZ =
+        (lightView * glm::vec4(glm::vec3(sceneSphere), 1.0f)).z + sceneSphere.w;
+    const glm::vec2 frustumSlope = 1.0f / glm::vec2(projection[0][0], projection[1][1]);
+
+    float sliceNear = shadowRange.x;
+    for (int i = 0; i < count; ++i)
+    {
+        const float fraction = float(i + 1) / float(count);
+        const float logarithmic = shadowRange.x * std::pow(shadowRange.y / shadowRange.x, fraction);
+        const float linear = std::lerp(shadowRange.x, shadowRange.y, fraction);
+        const float sliceFar = i + 1 == count ? shadowRange.y : std::lerp(linear, logarithmic, 0.5f);
+        const float halfDepth = (sliceFar - sliceNear) * 0.5f;
+        const glm::vec3 center(lightFromCamera * glm::vec4(0, 0, -(sliceNear + halfDepth), 1));
+        // Enclose the slice in a sphere so turning the camera doesn't change the XY scale.
+        const glm::vec2 farCorner = frustumSlope * sliceFar;
+        const float radius = std::sqrt(glm::dot(farCorner, farCorner) + halfDepth * halfDepth);
+        // Leave a margin for snapping the center and sampling around the receiver.
+        const float mapRadius = radius * float(shadowExtent.width) / float(shadowExtent.width - 16);
+        const float texelSize = 2.0f * mapRadius / float(shadowExtent.width);
+        const glm::vec2 snapped = glm::round(glm::vec2(center) / texelSize) * texelSize;
+
+        // Keep casters toward the light even if they're outside this camera slice.
+        const float nearZ = std::max(casterNearZ, center.z + radius);
+        const float farZ = center.z - radius;
+        auto lightProjection = glm::ortho(snapped.x - mapRadius, snapped.x + mapRadius,
+                                          snapped.y - mapRadius, snapped.y + mapRadius, -nearZ, -farZ);
+        lightProjection[1][1] *= -1.0f;
+        lightProjection[3][1] *= -1.0f;
+        scene.directionalViewProjections[i] = lightProjection * lightView;
+        scene.cascadeEnds[i] = sliceFar;
+        scene.cascadeBias[i] = settings.shadowBias * std::abs(lightProjection[2][2]);
+        scene.cascadeTexelSize[i] = texelSize;
+        sliceNear = sliceFar;
+    }
+}
 
 bool outsideFrustum(const ModelBounds& bounds, const glm::mat4& clipFromLocal)
 {
@@ -660,7 +714,8 @@ void VulkanRenderer::endUpload(VkCommandBuffer commands, VkFence fence)
 VulkanRenderer::Image VulkanRenderer::createImage(VkExtent2D extent, VkFormat format,
                                                   VkImageUsageFlags usage,
                                                   VkImageAspectFlags aspect, uint32_t mipLevels,
-                                                  VkSampleCountFlagBits samples, bool cube)
+                                                  VkSampleCountFlagBits samples, uint32_t layers,
+                                                  bool cube)
 {
     Image image;
     image.format = format;
@@ -672,7 +727,7 @@ VulkanRenderer::Image VulkanRenderer::createImage(VkExtent2D extent, VkFormat fo
         info.format = format;
         info.extent = {extent.width, extent.height, 1};
         info.mipLevels = mipLevels;
-        info.arrayLayers = cube ? 6 : 1;
+        info.arrayLayers = layers;
         info.samples = samples;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
         info.usage = usage;
@@ -690,7 +745,9 @@ VulkanRenderer::Image VulkanRenderer::createImage(VkExtent2D extent, VkFormat fo
         check(vkBindImageMemory(device_, image.handle, image.memory, 0), "Bind image memory");
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image.handle;
-        view.viewType = cube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
+        view.viewType = cube         ? VK_IMAGE_VIEW_TYPE_CUBE
+                        : layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                                     : VK_IMAGE_VIEW_TYPE_2D;
         view.format = format;
         view.subresourceRange = {aspect, 0, mipLevels, 0, info.arrayLayers};
         check(vkCreateImageView(device_, &view, nullptr, &image.view), "Create image view");
@@ -1108,7 +1165,7 @@ void VulkanRenderer::updateShadowCasters(std::span<const ModelInstance> scene)
     };
     if (!animated && std::ranges::equal(scene, shadowCasters_, {}, caster))
         return;
-    cachedSunShadow_.reset();
+    cachedSunShadows_.clear();
     cachedLocalShadow_.reset();
     shadowCasters_.clear();
     if (!animated)
@@ -1165,25 +1222,30 @@ void VulkanRenderer::createShadowResources()
     shadowMap_ =
         createImage(shadowExtent, depthFormat_,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                    VK_IMAGE_ASPECT_DEPTH_BIT);
+                    VK_IMAGE_ASPECT_DEPTH_BIT, 1, VK_SAMPLE_COUNT_1_BIT,
+                    RenderSettings::maxShadowCascades);
     pointShadowMap_ =
         createImage(pointShadowExtent, depthFormat_,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                    VK_IMAGE_ASPECT_DEPTH_BIT, 1, VK_SAMPLE_COUNT_1_BIT, true);
+                    VK_IMAGE_ASPECT_DEPTH_BIT, 1, VK_SAMPLE_COUNT_1_BIT, 6, true);
     spotShadowMap_ =
         createImage(pointShadowExtent, depthFormat_,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                     VK_IMAGE_ASPECT_DEPTH_BIT);
-    for (uint32_t face = 0; face < pointShadowFaces_.size(); ++face)
+    const auto createLayerViews = [&](const Image& image, std::span<VkImageView> layers)
     {
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        view.image = pointShadowMap_.handle;
+        view.image = image.handle;
         view.viewType = VK_IMAGE_VIEW_TYPE_2D;
         view.format = depthFormat_;
-        view.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, face, 1};
-        check(vkCreateImageView(device_, &view, nullptr, &pointShadowFaces_[face]),
-              "Create point shadow face");
-    }
+        for (uint32_t layer = 0; layer < layers.size(); ++layer)
+        {
+            view.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, layer, 1};
+            check(vkCreateImageView(device_, &view, nullptr, &layers[layer]), "Create shadow layer");
+        }
+    };
+    createLayerViews(shadowMap_, shadowLayers_);
+    createLayerViews(pointShadowMap_, pointShadowFaces_);
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -1195,6 +1257,7 @@ void VulkanRenderer::createShadowResources()
     beginUpload(commandBuffer_);
     std::array<VkImageMemoryBarrier2, 3> barriers{};
     const std::array images{shadowMap_.handle, pointShadowMap_.handle, spotShadowMap_.handle};
+    const std::array layerCounts{uint32_t(shadowLayers_.size()), uint32_t(pointShadowFaces_.size()), 1u};
     for (size_t i = 0; i < barriers.size(); ++i)
     {
         auto& barrier = barriers[i];
@@ -1205,7 +1268,7 @@ void VulkanRenderer::createShadowResources()
         barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
         barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.image = images[i];
-        barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, i == 1 ? 6u : 1u};
+        barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, layerCounts[i]};
     }
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size());
@@ -2131,7 +2194,7 @@ void VulkanRenderer::recordShadow(std::span<const DrawItem> casters, ShadowType 
     barrier.image = spot    ? spotShadowMap_.handle
                     : point ? pointShadowMap_.handle
                             : shadowMap_.handle;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, point ? 6u : 1u};
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, uint32_t(projections.size())};
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &barrier;
@@ -2152,18 +2215,19 @@ void VulkanRenderer::recordShadow(std::span<const DrawItem> casters, ShadowType 
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
     std::vector<DrawItem> visibleCasters;
     visibleCasters.reserve(casters.size());
-    for (size_t face = 0; face < projections.size(); ++face)
+    for (size_t layer = 0; layer < projections.size(); ++layer)
     {
         visibleCasters.clear();
-        DrawCuller lightCull{projections[face]};
+        DrawCuller lightCull{projections[layer]};
         for (const auto& caster : casters)
             if (lightCull.visible(*caster.instance->source, *caster.part))
                 visibleCasters.push_back(caster);
         depth.imageView = spot    ? spotShadowMap_.view
-                          : point ? pointShadowFaces_[face]
-                                  : shadowMap_.view;
+                          : point ? pointShadowFaces_[layer]
+                                  : shadowLayers_[layer];
+        const int shadowView = spot ? spotShadowView : point ? int(layer) : -1 - int(layer);
         vkCmdBeginRendering(commandBuffer_, &rendering);
-        recordGeometry(visibleCasters, shadowPipelines_, false, spot ? -2 : point ? int(face) : -1);
+        recordGeometry(visibleCasters, shadowPipelines_, false, shadowView);
         vkCmdEndRendering(commandBuffer_);
     }
 
@@ -2332,8 +2396,8 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(commandBuffer_, &begin), "Begin command buffer");
 
-    if (shadows.sun)
-        recordShadow(draws.shadowCasters, ShadowType::Directional, {shadows.sun, 1});
+    if (!shadows.sun.empty())
+        recordShadow(draws.shadowCasters, ShadowType::Directional, shadows.sun);
     if (!shadows.local.empty())
         recordShadow(draws.shadowCasters, shadows.localType, shadows.local);
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -2619,10 +2683,12 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
         instances.empty() ? glm::vec3(0.0f) : (boundsMin + boundsMax) * 0.5f;
     const float boundsRadius =
         instances.empty() ? 1.0f : std::max(glm::length(boundsMax - boundsCenter), 0.001f);
+    const float cameraFar =
+        glm::distance(cameraPosition, boundsCenter) + 2.0f * boundsRadius + 10.0f;
     auto projection =
         glm::perspective(glm::radians(verticalFovDegrees),
                          float(viewport.extent.width) / float(viewport.extent.height), nearPlane,
-                         glm::distance(cameraPosition, boundsCenter) + 2.0f * boundsRadius + 10.0f);
+                         cameraFar);
     projection[1][1] *= -1.0f;
     SceneData scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
     auto& count = scene.renderOptions.x;
@@ -2680,26 +2746,23 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     const int shadowIndex = settings.shadows ? localIndex : -1;
     if (directionalShadow || shadowIndex >= 0)
         updateShadowCasters(instances);
-    float directionalDepthBias = 0.0f;
     if (directionalShadow)
     {
-        auto lightProjection = glm::ortho(-boundsRadius, boundsRadius, -boundsRadius, boundsRadius,
-                                          0.1f * boundsRadius, 4.0f * boundsRadius);
-        lightProjection[1][1] *= -1.0f;
-        // Orthographic depth is linear in the distance along the light direction.
-        directionalDepthBias = settings.shadowBias * std::abs(lightProjection[2][2]);
-        const glm::vec3 direction(scene.lights[directionalIndex].directionType);
-        const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-        scene.lightViewProjection =
-            lightProjection * glm::lookAt(boundsCenter - direction * 2.0f * boundsRadius,
-                                         boundsCenter, up);
-        if (cachedSunShadow_ != scene.lightViewProjection)
+        const float sceneFar = -(view * glm::vec4(boundsCenter, 1.0f)).z + boundsRadius;
+        const float distance = settings.shadowDistance > 0.0f ? settings.shadowDistance : cameraFar;
+        const float shadowFar =
+            std::clamp(std::min(sceneFar, distance), nearPlane + 0.001f, cameraFar);
+        fitDirectionalCascades(scene, view, projection, {nearPlane, shadowFar},
+                               {boundsCenter, boundsRadius}, settings, directionalIndex);
+        const auto cascades = std::span<const glm::mat4>(scene.directionalViewProjections)
+                                  .first(scene.renderOptions.z);
+        if (!std::ranges::equal(cachedSunShadows_, cascades))
         {
-            cachedSunShadow_ = scene.lightViewProjection;
-            shadowUpdates.sun = &scene.lightViewProjection;
+            cachedSunShadows_.assign(cascades.begin(), cascades.end());
+            shadowUpdates.sun = cascades;
         }
     }
-    scene.shadowParams = {directionalShadow ? float(directionalIndex) : -1.0f, directionalDepthBias,
+    scene.shadowParams = {directionalShadow ? float(directionalIndex) : -1.0f, 0.0f,
                           settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
     scene.localShadowParams = {float(shadowIndex), settings.shadowBias, 0.0f, 0.0f};
     if (shadowIndex >= 0)
@@ -2750,7 +2813,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             }
         }
     }
-    const bool updateShadows = shadowUpdates.sun || !shadowUpdates.local.empty();
+    const bool updateShadows = !shadowUpdates.sun.empty() || !shadowUpdates.local.empty();
     if (updateShadows && !shadowPipelines_.front())
         createPipeline(PipelineType::Shadow);
     const bool bloom = scene.lighting.w > 0.0f;
@@ -2863,6 +2926,8 @@ void VulkanRenderer::destroy()
         destroyBuffer(emptyGeometryBuffer_);
         vkDestroySampler(device_, sampler_, nullptr);
         vkDestroySampler(device_, shadowSampler_, nullptr);
+        for (auto view : shadowLayers_)
+            vkDestroyImageView(device_, view, nullptr);
         destroyImage(shadowMap_);
         for (auto view : pointShadowFaces_)
             vkDestroyImageView(device_, view, nullptr);

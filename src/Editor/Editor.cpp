@@ -11,6 +11,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -53,48 +54,118 @@ bool beginPanel(const char* title, ImVec2 position, ImVec2 size)
                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                             ImGuiWindowFlags_NoBringToFrontOnFocus);
 }
-void drawPropertyLabel(const char* label, float fieldWidth)
+struct Property
+{
+    const char* label;
+    const char* description;
+};
+
+template <typename T>
+struct NumericProperty
+{
+    Property text;
+    T minimum;
+    T maximum;
+    float dragSpeed;
+    const char* format;
+    const char* zeroLabel = nullptr;
+};
+
+void drawPropertyTooltip(const Property& property, bool numeric = false)
+{
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled) &&
+        ImGui::BeginTooltip())
+    {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+        ImGui::TextUnformatted(property.description);
+        if (numeric)
+            ImGui::TextDisabled("Drag or Ctrl-click to edit.");
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+}
+
+void drawPropertyLabel(const Property& property, float fieldWidth, bool numeric = false)
 {
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
     const bool fitsOnOneLine =
-        ImGui::CalcTextSize(label).x + gap + fieldWidth <= ImGui::GetContentRegionAvail().x;
+        ImGui::CalcTextSize(property.label).x + gap + fieldWidth <= ImGui::GetContentRegionAvail().x;
     if (fitsOnOneLine)
         ImGui::AlignTextToFramePadding();
-    ImGui::TextWrapped("%s", label);
+    ImGui::TextWrapped("%s", property.label);
+    drawPropertyTooltip(property, numeric);
     if (fitsOnOneLine)
         ImGui::SameLine(0.0f, gap);
     ImGui::SetNextItemWidth(-1.0f);
 }
 
-bool drawPropertySlider(const char* label, float& value, float minimum, float maximum,
-                        const char* format)
+template <typename T>
+bool drawNumberField(const NumericProperty<T>& property, T& value, int components = 1)
 {
-    drawPropertyLabel(label, ImGui::GetFontSize() * 5.5f);
-    ImGui::PushID(label);
-    const bool changed = ImGui::SliderFloat("##Value", &value, minimum, maximum, format,
-                                            ImGuiSliderFlags_AlwaysClamp);
+    static_assert(std::is_same_v<T, float> || std::is_same_v<T, int>);
+    constexpr auto type = std::is_same_v<T, float> ? ImGuiDataType_Float : ImGuiDataType_S32;
+    ImGui::PushID(property.text.label);
+    const char* format = property.zeroLabel && value == T{} ? property.zeroLabel : property.format;
+    const bool changed = ImGui::DragScalarN("##Value", type, &value, components, property.dragSpeed,
+                                           &property.minimum, &property.maximum, format,
+                                           ImGuiSliderFlags_ClampOnInput);
+    drawPropertyTooltip(property.text, true);
     ImGui::PopID();
     return changed;
 }
 
-void drawPropertyCheckbox(const char* label, bool& value)
+template <typename T>
+bool drawNumber(const NumericProperty<T>& property, T& value, int components = 1)
+{
+    drawPropertyLabel(property.text, ImGui::GetFontSize() * 5.5f * float(components), true);
+    return drawNumberField(property, value, components);
+}
+
+void drawPropertyCheckbox(const Property& property, bool& value)
 {
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
-    if (ImGui::GetFrameHeight() + gap + ImGui::CalcTextSize(label).x <=
-        ImGui::GetContentRegionAvail().x)
-    {
-        ImGui::Checkbox(label, &value);
-        return;
-    }
-
-    ImGui::PushID(label);
+    ImGui::PushID(property.label);
     ImGui::Checkbox("##Enabled", &value);
+    drawPropertyTooltip(property);
     ImGui::SameLine(0.0f, gap);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextWrapped("%s", label);
+    ImGui::TextWrapped("%s", property.label);
     if (ImGui::IsItemClicked())
         value = !value;
+    drawPropertyTooltip(property);
     ImGui::PopID();
+}
+
+void drawToggleNumber(const NumericProperty<float>& property, bool& enabled, float& value)
+{
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float labelWidth = ImGui::GetFrameHeight() + ImGui::CalcTextSize(property.text.label).x;
+    const float fieldWidth = ImGui::GetFontSize() * 5.5f;
+    const bool fitsOnOneLine = labelWidth + 2.0f * gap + fieldWidth <= ImGui::GetContentRegionAvail().x;
+
+    drawPropertyCheckbox(property.text, enabled);
+    if (fitsOnOneLine)
+        ImGui::SameLine(0.0f, gap);
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::BeginDisabled(!enabled);
+    drawNumberField(property, value);
+    ImGui::EndDisabled();
+}
+
+bool beginPropertyCombo(const Property& property, const char* id, const char* preview)
+{
+    drawPropertyLabel(property, ImGui::GetFontSize() * 6.0f);
+    const bool open = ImGui::BeginCombo(id, preview);
+    if (!open)
+        drawPropertyTooltip(property);
+    return open;
+}
+
+bool drawPropertyButton(const Property& property)
+{
+    const bool clicked = ImGui::Button(property.label);
+    drawPropertyTooltip(property);
+    return clicked;
 }
 } // namespace
 
@@ -215,7 +286,19 @@ bool Editor::addObject(size_t asset)
 {
     try
     {
-        objects_.push_back({asset});
+        Object object{asset};
+        const auto& scene = *assets_[asset].model.scene;
+        const auto clip = std::ranges::find_if(scene.clips, [](const AnimationClip& clip)
+        {
+            return clip.duration > 0.0f;
+        });
+        if (clip != scene.clips.end())
+        {
+            object.clip = static_cast<size_t>(clip - scene.clips.begin());
+            object.playing = true;
+            evaluatePose(scene, *clip, object.animationTime, object.pose);
+        }
+        objects_.push_back(std::move(object));
         selectedObject_ = objects_.size() - 1;
         error_.clear();
         return true;
@@ -239,19 +322,6 @@ void Editor::frameObject(size_t index, float aspect)
     selectedObject_ = index;
 }
 
-void Editor::frameAsset(size_t asset, float aspect)
-{
-    if (selectedObject_ && objects_[*selectedObject_].asset == asset)
-    {
-        frameObject(*selectedObject_, aspect);
-        return;
-    }
-    if (const auto object = std::ranges::find(objects_, asset, &Object::asset); object != objects_.end())
-        frameObject(static_cast<size_t>(object - objects_.begin()), aspect);
-    else if (addObject(asset))
-        frameObject(objects_.size() - 1, aspect);
-}
-
 void Editor::drawScene(float aspect)
 {
     std::optional<size_t> objectToDelete;
@@ -270,8 +340,6 @@ void Editor::drawScene(float aspect)
         if (ImGui::BeginPopupContextItem())
         {
             selectedObject_ = i;
-            if (ImGui::MenuItem("Frame"))
-                frameObject(i, aspect);
             if (ImGui::MenuItem("Delete", "Del"))
                 objectToDelete = i;
             ImGui::EndPopup();
@@ -326,13 +394,8 @@ void Editor::drawAssets(float aspect)
             continue;
         any = true;
         ImGui::PushID(static_cast<int>(i));
-        if (ImGui::Selectable(asset.name.c_str(), selectedAsset_ == i,
-                              ImGuiSelectableFlags_AllowDoubleClick))
-        {
+        if (ImGui::Selectable(asset.name.c_str(), selectedAsset_ == i))
             selectedAsset_ = i;
-            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                frameAsset(i, aspect);
-        }
         if (asset.xmp && ImGui::BeginPopupContextItem())
         {
             if (ImGui::MenuItem("Show Metadata"))
@@ -387,22 +450,19 @@ void Editor::drawDetails()
         ImGui::TextWrapped("%s", asset.name.c_str());
         ImGui::SeparatorText("Transform");
         const float moveStep = std::clamp(asset.model.radius * 0.03f, 0.0001f, 0.2f);
-        ImGui::PushItemWidth(-1.0f);
-        ImGui::TextUnformatted("Position");
-        ImGui::DragFloat3("##Position", &object.position.x, moveStep, 0.0f, 0.0f, "%.4f");
-        ImGui::TextUnformatted("Rotation");
-        ImGui::DragFloat3("##Rotation", &object.rotation.x, 0.5f, 0.0f, 0.0f, "%.1f");
-        ImGui::TextUnformatted("Scale");
-        ImGui::DragFloat3("##Scale", &object.scale.x, 0.01f, 0.001f, 1000.0f, "%.3f",
-                          ImGuiSliderFlags_AlwaysClamp);
-        ImGui::PopItemWidth();
+        drawNumber({{"Position", "XYZ in scene units."},
+                    0.0f, 0.0f, moveStep, "%.4f"}, object.position.x, 3);
+        drawNumber({{"Rotation", "XYZ angles in degrees."},
+                    0.0f, 0.0f, 0.5f, "%.1f"}, object.rotation.x, 3);
+        drawNumber({{"Scale", "Size multiplier along local axes."},
+                    0.001f, 1000.0f, 0.01f, "%.3f"}, object.scale.x, 3);
         const auto& variants = asset.model.scene->materialVariants;
         if (!variants.empty())
         {
             const auto variant = object.materialVariant;
             const char* name = variant < variants.size() ? variants[variant].c_str() : "Default";
-            drawPropertyLabel("Material variant", ImGui::GetFontSize() * 6.0f);
-            if (ImGui::BeginCombo("##MaterialVariant", name))
+            if (beginPropertyCombo({"Material variant", "Material sets from the model."},
+                                   "##MaterialVariant", name))
             {
                 if (ImGui::Selectable("Default", variant == defaultMaterialVariant))
                     object.materialVariant = defaultMaterialVariant;
@@ -425,15 +485,18 @@ void Editor::drawDetails()
         ImGui::TextWrapped("Select a scene object");
         ImGui::PopStyleColor();
     }
-    if (ImGui::CollapsingHeader("Rendering"))
+    constexpr Property rendering{"Rendering", "Lighting and post-processing."};
+    const bool showRendering = ImGui::CollapsingHeader(rendering.label);
+    drawPropertyTooltip(rendering);
+    if (showRendering)
         drawRenderingSettings();
 }
 
 void Editor::drawAnimation(Object& object, const ModelScene& scene)
 {
     ImGui::SeparatorText("Animation");
-    ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::BeginCombo("##AnimationClip", scene.clips[object.clip].name.c_str()))
+    if (beginPropertyCombo({"Clip", "Play from the start."},
+                           "##AnimationClip", scene.clips[object.clip].name.c_str()))
     {
         for (size_t i = 0; i < scene.clips.size(); ++i)
         {
@@ -442,7 +505,7 @@ void Editor::drawAnimation(Object& object, const ModelScene& scene)
             {
                 object.clip = i;
                 object.animationTime = 0.0f;
-                object.playing = false;
+                object.playing = scene.clips[i].duration > 0.0f;
                 evaluatePose(scene, scene.clips[i], object.animationTime, object.pose);
             }
             ImGui::PopID();
@@ -451,7 +514,8 @@ void Editor::drawAnimation(Object& object, const ModelScene& scene)
     }
 
     const auto& clip = scene.clips[object.clip];
-    if (ImGui::Button(object.playing ? "Pause" : "Play"))
+    if (drawPropertyButton(object.playing ? Property{"Pause", "Hold the current pose."}
+                                          : Property{"Play", "Loop the clip."}))
     {
         object.playing = !object.playing && clip.duration > 0.0f;
         if (object.playing && object.animationTime >= clip.duration)
@@ -459,7 +523,7 @@ void Editor::drawAnimation(Object& object, const ModelScene& scene)
         evaluatePose(scene, clip, object.animationTime, object.pose);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reset"))
+    if (drawPropertyButton({"Reset", "Stop and restore the rest pose."}))
     {
         object.playing = false;
         object.animationTime = 0.0f;
@@ -467,9 +531,8 @@ void Editor::drawAnimation(Object& object, const ModelScene& scene)
     }
     if (clip.duration <= 0.0f)
         return;
-    ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::SliderFloat("##AnimationTime", &object.animationTime, 0.0f, clip.duration, "%.2f s",
-                           ImGuiSliderFlags_AlwaysClamp))
+    if (drawNumber({{"Time", "Scrubbing pauses playback."},
+                    0.0f, clip.duration, clip.duration / 200.0f, "%.2f s"}, object.animationTime))
     {
         object.playing = false;
         evaluatePose(scene, clip, object.animationTime, object.pose);
@@ -565,6 +628,9 @@ void Editor::frame(float deltaTime)
                    {std::max(width - gap * 2.0f, 1.0f), bottom}))
         drawAssets(aspect);
     ImGui::End();
+    if (selectedObject_ && gizmoInput && !gizmo_.dragging() && !io.WantCaptureKeyboard &&
+        io.KeyMods == ImGuiMod_None && ImGui::IsKeyPressed(ImGuiKey_F, false))
+        frameObject(*selectedObject_, aspect);
     view.view = camera_.view();
     view.nearPlane = camera_.nearPlane();
 
@@ -622,41 +688,47 @@ void Editor::drawRenderingSettings()
     const float fps = ImGui::GetIO().Framerate;
     ImGui::TextWrapped("%.1f FPS / %.2f ms", fps, 1000.0f / std::max(fps, 1.0f));
     float exposureStops = std::log2(settings.exposure);
-    if (drawPropertySlider("Exposure (stops)", exposureStops, -14.0f, 3.0f, "%+.1f"))
+    if (drawNumber({{"Exposure", "In stops. +1 doubles exposure."},
+                    -14.0f, 3.0f, 0.1f, "%+.1f"}, exposureStops))
         settings.exposure = std::exp2(exposureStops);
-    drawPropertyCheckbox("MSAA", settings.msaa);
-    drawPropertyCheckbox("Sky background", settings.environmentBackground);
-    drawPropertySlider("Sun intensity", settings.sunIntensity, 0.0f, 10.0f, "%.2f");
+    drawPropertyCheckbox({"MSAA", "Smooth geometry edges."}, settings.msaa);
+    drawPropertyCheckbox({"Sky", "Show the lighting environment."},
+                         settings.environmentBackground);
+    drawNumber({{"Sun", "Directional light intensity. 0 turns it off."},
+                0.0f, 10.0f, 0.05f, "%.2f"}, settings.sunIntensity);
     ImGui::Separator();
-    drawPropertyCheckbox("Bloom", settings.bloom);
+    drawPropertyCheckbox({"Bloom", "Glow around bright pixels."}, settings.bloom);
+    ImGui::Indent();
     ImGui::BeginDisabled(!settings.bloom);
-    drawPropertySlider("Strength", settings.bloomStrength, 0.0f, 1.0f, "%.3f");
-    drawPropertySlider("Threshold", settings.bloomThreshold, 0.0f, 10.0f, "%.3f");
+    drawNumber({{"Strength", "Bloom intensity."},
+                0.0f, 1.0f, 0.005f, "%.3f"}, settings.bloomStrength);
+    drawNumber({{"Threshold", "Minimum HDR brightness for bloom."},
+                0.0f, 10.0f, 0.05f, "%.3f"}, settings.bloomThreshold);
     ImGui::EndDisabled();
-    drawPropertyCheckbox("Emissive", settings.emissive);
-    ImGui::BeginDisabled(!settings.emissive);
-    drawPropertySlider("Emissive multiplier", settings.emissiveStrength, 0.0f, 20.0f, "%.2f");
-    ImGui::EndDisabled();
-    drawPropertyCheckbox("Diffuse IBL", settings.diffuseIbl);
-    ImGui::BeginDisabled(!settings.diffuseIbl);
-    drawPropertySlider("Diffuse strength", settings.diffuseIblStrength, 0.0f, 3.0f, "%.3f");
-    ImGui::EndDisabled();
-    drawPropertyCheckbox("Specular IBL", settings.specularIbl);
-    ImGui::BeginDisabled(!settings.specularIbl);
-    drawPropertySlider("Specular strength", settings.specularIblStrength, 0.0f, 3.0f, "%.3f");
-    ImGui::EndDisabled();
-    drawPropertyCheckbox("Material AO", settings.ambientOcclusion);
-    drawPropertyCheckbox("Shadows", settings.shadows);
+    ImGui::Unindent();
+    drawToggleNumber({{"Emission", "Light emitted by materials."},
+                      0.0f, 20.0f, 0.1f, "%.2f"}, settings.emissive, settings.emissiveStrength);
+    drawToggleNumber({{"Diffuse IBL", "Diffuse environment lighting."},
+                      0.0f, 3.0f, 0.015f, "%.3f"}, settings.diffuseIbl, settings.diffuseIblStrength);
+    drawToggleNumber({{"Specular IBL", "Environment reflections."},
+                      0.0f, 3.0f, 0.015f, "%.3f"}, settings.specularIbl, settings.specularIblStrength);
+    drawPropertyCheckbox({"Occlusion texture",
+                          "Use baked AO to darken indirect light."},
+                         settings.ambientOcclusion);
+    drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
+    ImGui::Indent();
     ImGui::BeginDisabled(!settings.shadows);
-    drawPropertyCheckbox("Shadow PCF", settings.shadowPcf);
-    ImGui::SetItemTooltip("Filter directional, point, and spot shadows.");
-    drawPropertySlider("Shadow bias", settings.shadowBias, 0.0f, 0.05f, "%.4f");
-    ImGui::SetItemTooltip("Shadow offset for all light types, in scene units.");
-    ImGui::BeginDisabled(!settings.shadowPcf);
-    drawPropertySlider("Shadow filter radius", settings.shadowFilterRadius, 0.0f, 4.0f, "%.2f");
-    ImGui::SetItemTooltip("PCF sampling radius for all light types, in approximate shadow-map texels.");
+    drawNumber({{"Cascades", "Number of directional shadow maps."},
+                1, RenderSettings::maxShadowCascades, 0.1f, "%d"}, settings.shadowCascades);
+    drawNumber({{"Max distance", "Shadow range in scene units. 0 for Auto."},
+                0.0f, std::numeric_limits<float>::max(), 0.1f, "%.2f", "Auto"},
+               settings.shadowDistance);
+    drawNumber({{"Bias", "Shadow depth offset in scene units."},
+                0.0f, 0.05f, 0.00025f, "%.4f"}, settings.shadowBias);
+    drawToggleNumber({{"PCF", "Shadow filter radius in texels."},
+                      0.0f, 4.0f, 0.02f, "%.2f"}, settings.shadowPcf, settings.shadowFilterRadius);
     ImGui::EndDisabled();
-    ImGui::EndDisabled();
-    if (ImGui::Button("Reset##Rendering"))
+    ImGui::Unindent();
+    if (drawPropertyButton({"Reset##Rendering", "Restore rendering defaults."}))
         settings = {};
 }
