@@ -201,6 +201,7 @@ class VulkanRenderer
         size_t model;
         glm::mat4 transform;
         uint32_t variant;
+        uint64_t poseRevision;
         bool operator==(const ShadowCaster&) const = default;
     };
     struct LocalShadowKey
@@ -268,7 +269,8 @@ class VulkanRenderer
     FrameDraws collectDraws(std::span<const RenderInstance> instances, const glm::mat4& view,
                             const glm::mat4& clip, bool collectShadowCasters) const;
     void recordGeometry(std::span<const DrawItem> draws, const TopologyPipelines& pipelines,
-                        bool transparent = false, int shadowView = -1);
+                        bool transparent = false, int shadowView = -1,
+                        VkPipeline opaqueDepth = VK_NULL_HANDLE);
     void recordDepth(std::span<const DrawItem> draws, DepthPass type,
                      std::span<const glm::mat4> projections = {});
     void recordSelection(std::span<const DrawItem> draws);
@@ -311,6 +313,7 @@ class VulkanRenderer
     VkSampler shadowSampler_{};
     std::vector<ShadowCaster> shadowCasters_;
     std::vector<glm::mat4> cachedSunShadows_;
+    std::array<std::vector<glm::vec4>, RenderSettings::maxShadowCascades> sunCasterPlanes_;
     std::optional<LocalShadowKey> cachedLocalShadow_;
     Image hdrColor_;
     Image exposureMeter_;
@@ -350,6 +353,7 @@ class VulkanRenderer
     TopologyPipelines transparentPipelines_{};
     TopologyPipelines selectionPipelines_{};
     TopologyPipelines depthPipelines_{};
+    VkPipeline opaqueSunDepth_{};
     VkDescriptorSetLayout filterDescriptorLayout_{};
     VkPipelineLayout filterPipelineLayout_{};
     VkDescriptorSetLayout postprocessDescriptorLayout_{};

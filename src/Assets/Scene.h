@@ -203,6 +203,7 @@ struct ModelPose
     std::vector<float> morphWeights;
     std::vector<MaterialValues> materials;
     ModelBounds bounds{};
+    uint64_t revision = 0; // Changes on evaluation, stays constant while paused.
 };
 
 void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time, ModelPose& pose);

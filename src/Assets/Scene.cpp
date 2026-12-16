@@ -1,6 +1,7 @@
 #include "Scene.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
@@ -183,4 +184,8 @@ void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time
         }
         includeBounds(pose.bounds, bounds, pose.world[i]);
     }
+
+    // Distinguish different instances of the same model, even after an object is replaced.
+    static std::atomic<uint64_t> nextRevision{1};
+    pose.revision = nextRevision.fetch_add(1, std::memory_order_relaxed);
 }

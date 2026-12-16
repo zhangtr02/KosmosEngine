@@ -122,10 +122,48 @@ static_assert(sizeof(SceneData) == 1504 && offsetof(SceneData, cameraPosition) =
               offsetof(SceneData, renderOptions) == 1424 &&
               offsetof(SceneData, worldToEnvironment) == 1440);
 
-void fitDirectionalCascades(SceneData& scene, const glm::mat4& view, const glm::mat4& projection,
+// A caster can reach the slice if a ray from it along the light direction enters the frustum.
+// Use inward-facing planes, so a point is inside when every plane distance is non-negative.
+std::vector<glm::vec4> casterPlanes(const glm::mat4& viewProjection, float nearDepth,
+                                    float farDepth, glm::vec3 direction, float padding)
+{
+    const auto rows = glm::transpose(viewProjection);
+    const glm::vec4 w(0, 0, 0, 1);
+    // In our perspective projection clip W is positive view depth.
+    const std::array planes{rows[3] + rows[0], rows[3] - rows[0],       rows[3] + rows[1],
+                            rows[3] - rows[1], rows[3] - nearDepth * w, farDepth * w - rows[3]};
+    std::vector<glm::vec4> result;
+    result.reserve(12);
+    const auto add = [&](glm::vec4 plane)
+    {
+        const float length = glm::length(glm::vec3(plane));
+        if (length > 1e-5f) // Skip degenerate edges parallel to the light.
+            result.push_back(plane / length + padding * w);
+    };
+    for (const auto& exit : planes)
+    {
+        const float a = glm::dot(glm::vec3(exit), direction);
+        if (a > 0.0f)
+            continue;
+        // A ray already outside an exit plane cannot get back inside.
+        add(exit);
+        for (const auto& entry : planes)
+        {
+            const float b = glm::dot(glm::vec3(entry), direction);
+            // Entry must precede exit. Combining the two planes cancels the ray distance
+            // and gives a silhouette plane parallel to the light.
+            if (b > 0.0f)
+                add(b * exit - a * entry);
+        }
+    }
+    return result;
+}
+
+auto fitDirectionalCascades(SceneData& scene, const glm::mat4& view, const glm::mat4& projection,
                             float nearPlane, glm::vec3 sceneCenter, glm::vec3 extent,
                             const RenderSettings& settings, int lightIndex)
 {
+    std::array<std::vector<glm::vec4>, RenderSettings::maxShadowCascades> planes;
     const int count = std::clamp(settings.shadowCascades, 1, RenderSettings::maxShadowCascades);
     scene.renderOptions.z = static_cast<uint32_t>(count);
     scene.cameraDepth = -glm::transpose(view)[2];
@@ -147,6 +185,9 @@ void fitDirectionalCascades(SceneData& scene, const glm::mat4& view, const glm::
     const float casterNearZ =
         -glm::dot(direction, sceneCenter) + glm::dot(glm::abs(direction), extent);
     const glm::vec2 frustumSlope = 1.0f / glm::vec2(projection[0][0], projection[1][1]);
+    // Allow for receiver normal bias, diagonal PCF taps and the texel footprint.
+    const float margin =
+        std::sqrt(2.0f) * (std::abs(scene.shadowParams.y) + std::abs(scene.shadowParams.z) + 1.0f);
 
     float sliceNear = shadowNear;
     for (int i = 0; i < count; ++i)
@@ -177,25 +218,34 @@ void fitDirectionalCascades(SceneData& scene, const glm::mat4& view, const glm::
         scene.cascadeEnds[i] = sliceFar;
         scene.cascadeBias[i] = settings.shadowBias * std::abs(lightProjection[2][2]);
         scene.cascadeTexelSize[i] = texelSize;
+        planes[i] = casterPlanes(scene.viewProjection, sliceNear, sliceFar, direction,
+                                 margin * texelSize + std::abs(settings.shadowBias));
         sliceNear = sliceFar;
     }
+    return planes;
 }
 
-bool outsideFrustum(const ModelBounds& bounds, const glm::mat4& clipFromLocal)
+bool outsideFrustum(const ModelBounds& bounds, const glm::mat4& worldFromLocal,
+                    const glm::mat4& clipFromWorld, std::span<const glm::vec4> casterPlanes)
 {
-    const auto rows = glm::transpose(clipFromLocal);
+    const auto rows = glm::transpose(clipFromWorld * worldFromLocal);
     const std::array planes{rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1],
                             rows[3] - rows[1], rows[2],           rows[3] - rows[2]};
     const glm::vec3 center = (bounds.minimum + bounds.maximum) * 0.5f;
     const glm::vec3 halfSize = (bounds.maximum - bounds.minimum) * 0.5f;
-    return std::ranges::any_of(
-        planes,
-        [&](const glm::vec4& plane)
-        {
-            const float distance = glm::dot(plane, glm::vec4(center, 1.0f));
-            const float radius = glm::dot(glm::abs(glm::vec3(plane)), halfSize);
-            return distance + radius < -1e-5f * (std::abs(distance) + radius + 1.0f);
-        });
+    const auto outside = [&](const glm::vec4& plane)
+    {
+        const float distance = glm::dot(plane, glm::vec4(center, 1.0f));
+        const float radius = glm::dot(glm::abs(glm::vec3(plane)), halfSize);
+        return distance + radius < -1e-5f * (std::abs(distance) + radius + 1.0f);
+    };
+    if (std::ranges::any_of(planes, outside))
+        return true;
+    // Transform the extra world-space planes into the same local space as the mesh bounds.
+    for (const auto& plane : casterPlanes)
+        if (outside(glm::transpose(worldFromLocal) * plane))
+            return true;
+    return false;
 }
 
 void check(VkResult result, const char* operation)
@@ -1287,22 +1337,17 @@ void VulkanRenderer::generateMipmaps(const Image& image, VkExtent2D extent, uint
 
 void VulkanRenderer::updateShadowCasters(std::span<const ModelInstance> scene)
 {
-    const bool animated = std::ranges::any_of(scene,
-                                              [](const auto& instance)
-                                              {
-                                                  return instance.pose != nullptr;
-                                              });
     const auto caster = [](const ModelInstance& instance)
     {
-        return ShadowCaster{instance.model.index, instance.transform, instance.materialVariant};
+        return ShadowCaster{instance.model.index, instance.transform, instance.materialVariant,
+                            instance.pose ? instance.pose->revision : 0};
     };
-    if (!animated && std::ranges::equal(scene, shadowCasters_, {}, caster))
+    if (std::ranges::equal(scene, shadowCasters_, {}, caster))
         return;
     cachedSunShadows_.clear();
     cachedLocalShadow_.reset();
     shadowCasters_.clear();
-    if (!animated)
-        std::ranges::transform(scene, std::back_inserter(shadowCasters_), caster);
+    std::ranges::transform(scene, std::back_inserter(shadowCasters_), caster);
 }
 
 void VulkanRenderer::createShadowResources()
@@ -1825,6 +1870,16 @@ void VulkanRenderer::createPipeline(PipelineType type)
                                                 &pipelines[i]),
                       "Create geometry pipeline");
             }
+            if (depthOnly)
+            {
+                // Opaque sun casters only need rasterized depth. Masks still need alpha testing,
+                // and local lights write radial depth in the fragment shader.
+                assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+                info.stageCount = 1;
+                check(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr,
+                                                &opaqueSunDepth_),
+                      "Create opaque sun depth pipeline");
+            }
         }
         else
         {
@@ -2145,6 +2200,7 @@ namespace
 struct DrawCuller
 {
     const glm::mat4& clip;
+    std::span<const glm::vec4> casterPlanes{};
     const ModelInstance* testedInstance{};
     uint32_t testedNode{};
     bool nodeOutside{};
@@ -2159,8 +2215,8 @@ struct DrawCuller
             testedInstance = &instance;
             testedNode = part.node;
             const auto& bounds = instance.model.scene->nodes[part.node].meshBounds;
-            nodeOutside =
-                bounds && outsideFrustum(*bounds, clip * instance.nodeTransform(part.node));
+            nodeOutside = bounds && outsideFrustum(*bounds, instance.nodeTransform(part.node), clip,
+                                                   casterPlanes);
         }
         return !nodeOutside;
     }
@@ -2219,7 +2275,7 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
 
 void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
                                     const TopologyPipelines& pipelines, bool transparent,
-                                    int shadowView)
+                                    int shadowView, VkPipeline opaqueDepth)
 {
     if (draws.empty())
         return;
@@ -2244,7 +2300,10 @@ void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
         const float determinant = glm::determinant(glm::mat3(transform));
         if (!std::isfinite(determinant))
             continue;
-        const auto pipeline = pipelines[static_cast<size_t>(part.topology)];
+        const bool depthOnly = opaqueDepth && material.alphaMode == AlphaMode::Opaque &&
+                               part.topology == PrimitiveTopology::Triangles;
+        const auto pipeline =
+            depthOnly ? opaqueDepth : pipelines[static_cast<size_t>(part.topology)];
         if (pipeline != boundPipeline)
         {
             vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -2318,6 +2377,7 @@ void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type
                                  std::span<const glm::mat4> projections)
 {
     const bool camera = type == DepthPass::Camera;
+    const bool sun = type == DepthPass::Directional;
     const bool point = type == DepthPass::Point, spot = type == DepthPass::Spot;
     const auto extent = camera ? halfExtent_ : (point || spot) ? pointShadowExtent : shadowExtent;
     const uint32_t layers = camera ? 1u : static_cast<uint32_t>(projections.size());
@@ -2365,6 +2425,8 @@ void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type
         {
             visibleCasters.clear();
             DrawCuller lightCull{projections[layer]};
+            if (sun)
+                lightCull.casterPlanes = sunCasterPlanes_[layer];
             for (const auto& caster : draws)
                 if (lightCull.visible(*caster.instance->source, *caster.part))
                     visibleCasters.push_back(caster);
@@ -2375,7 +2437,8 @@ void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type
             depthView = spot ? spotShadowView : point ? int(layer) : -1 - int(layer);
         }
         vkCmdBeginRendering(commandBuffer_, &rendering);
-        recordGeometry(visible, depthPipelines_, false, depthView);
+        recordGeometry(visible, depthPipelines_, false, depthView,
+                       sun ? opaqueSunDepth_ : VK_NULL_HANDLE);
         vkCmdEndRendering(commandBuffer_);
     }
 
@@ -3063,13 +3126,15 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
         updateShadowCasters(instances);
     if (directionalShadow)
     {
-        fitDirectionalCascades(scene, view, projection, nearPlane, boundsCenter, boundsExtent,
-                               settings, directionalIndex);
+        auto planes = fitDirectionalCascades(scene, view, projection, nearPlane, boundsCenter,
+                                             boundsExtent, settings, directionalIndex);
         const auto cascades = std::span<const glm::mat4>(scene.directionalViewProjections)
                                   .first(scene.renderOptions.z);
-        if (!std::ranges::equal(cachedSunShadows_, cascades))
+        // The camera silhouette can move even when the snapped projection stays unchanged.
+        if (!std::ranges::equal(cachedSunShadows_, cascades) || sunCasterPlanes_ != planes)
         {
             cachedSunShadows_.assign(cascades.begin(), cascades.end());
+            sunCasterPlanes_ = std::move(planes);
             shadowUpdates.sun = cascades;
         }
     }
@@ -3240,6 +3305,7 @@ void VulkanRenderer::destroy()
         destroyPipelines(meshPipelines_);
         destroyPipelines(transparentPipelines_);
         destroyPipelines(depthPipelines_);
+        vkDestroyPipeline(device_, opaqueSunDepth_, nullptr);
         destroyPipelines(selectionPipelines_);
         vkDestroyPipeline(device_, bloom_.pipeline, nullptr);
         vkDestroyPipeline(device_, ssao_.pipeline, nullptr);
