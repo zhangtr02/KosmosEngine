@@ -56,6 +56,7 @@ class Editor
     float navigationDistance() const;
     void frameObject(size_t object, float aspect);
     void drawScene(float aspect);
+    void drawPerformance();
     void drawAssets(float aspect);
     void drawDetails();
     void drawAnimation(Object& object, const ModelScene& scene);
@@ -81,6 +82,8 @@ class Editor
     size_t metadataAsset_ = 0;
     std::optional<glm::vec2> pickPress_;
     std::optional<int> pendingTemperature_;
+    FrameProfile profile_;
+    double nextProfileUpdate_ = 0.0;
     float appliedScale_ = 0.0f;
     char filter_[64]{};
     std::string error_;

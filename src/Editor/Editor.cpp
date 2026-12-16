@@ -3,6 +3,7 @@
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
@@ -624,8 +625,13 @@ void Editor::frame(float deltaTime)
             pickPress_.reset();
     }
 
-    if (beginPanel("Scene", {gap, gap}, {left, topHeight}))
+    const float performanceHeight = std::min(topHeight * 0.65f, ImGui::GetFontSize() * 22.0f);
+    const float sceneHeight = std::max(topHeight - performanceHeight - gap, 1.0f);
+    if (beginPanel("Scene", {gap, gap}, {left, sceneHeight}))
         drawScene(aspect);
+    ImGui::End();
+    if (beginPanel("Performance", {gap, sceneHeight + 2.0f * gap}, {left, performanceHeight}))
+        drawPerformance();
     ImGui::End();
     if (beginPanel("Assets", {gap, topHeight + gap * 2.0f},
                    {std::max(width - gap * 2.0f, 1.0f), bottom}))
@@ -685,11 +691,86 @@ void Editor::frame(float deltaTime)
                    });
 }
 
+void Editor::drawPerformance()
+{
+    // Keep a single completed frame on screen long enough to read its breakdown.
+    if (ImGui::GetTime() >= nextProfileUpdate_ || profile_.cpuMs() == 0.0)
+    {
+        profile_ = renderer_.lastFrame();
+        nextProfileUpdate_ = ImGui::GetTime() + 0.25;
+    }
+    const float width = ImGui::GetWindowWidth() / appliedScale_;
+    ImGui::PushFont(nullptr, std::clamp(width / 13.5f, 12.0f, 15.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * appliedScale_, 2 * appliedScale_));
+    const bool compact = width < 150.0f;
+    const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+    const auto value = [right](const std::string& text)
+    {
+        const float x = right - ImGui::CalcTextSize(text.c_str()).x;
+        ImGui::SameLine();
+        if (ImGui::GetCursorPosX() > x)
+            ImGui::NewLine();
+        ImGui::SetCursorPosX(x);
+        ImGui::TextUnformatted(text.c_str());
+    };
+    const auto row = [&](const char* label, double ms)
+    {
+        ImGui::TextDisabled("%s", label);
+        value(std::format("{:.2f}", ms));
+    };
+    const auto total = [compact](double ms)
+    {
+        return compact ? std::format("{:.1f}", ms) : std::format("{:.2f} ms", ms);
+    };
+    const float fps = std::max(ImGui::GetIO().Framerate, 0.001f);
+    ImGui::Text("%.0f FPS", fps);
+    value(compact ? std::format("{:.0f} ms", 1000.0f / fps) : total(1000.0f / fps));
+    drawPropertyTooltip({"Frame", "Average frame time. Timings below sample one frame at 4 Hz."});
+    ImGui::Separator();
+    constexpr auto flags = ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanLabelWidth;
+    const bool cpu = ImGui::TreeNodeEx("CPU", flags);
+    drawPropertyTooltip({"CPU", "Render work only. Excludes editor updates, fence wait, "
+                                "acquire and present."});
+    value(total(profile_.cpuMs()));
+    if (cpu)
+    {
+        row("Prepare", profile_.prepareMs);
+        row("Record", profile_.recordMs);
+        row("Submit", profile_.submitMs);
+        ImGui::Separator();
+        row("Fence wait", profile_.fenceMs);
+        row("Acquire", profile_.acquireMs);
+        row("Present", profile_.presentMs);
+    }
+    const bool gpu = ImGui::TreeNodeEx("GPU", flags | ImGuiTreeNodeFlags_DefaultOpen);
+    drawPropertyTooltip({"GPU", "Executed passes only. Cached shadows skip rendering."});
+    value(profile_.passCount ? total(profile_.gpuMs) : "N/A");
+    if (gpu)
+        for (uint32_t i = 0; i < profile_.passCount; ++i)
+            row(profile_.passes[i].name, profile_.passes[i].ms);
+
+    const bool geometry = ImGui::TreeNodeEx("Geometry", flags);
+    drawPropertyTooltip({"Geometry", "Visibility counts camera draws. Mesh draws and triangles "
+                                     "include repeated passes, excluding fullscreen and UI draws."});
+    if (geometry)
+    {
+        const auto count = [&](const char* label, uint64_t n)
+        {
+            ImGui::TextDisabled("%s", label);
+            value(std::to_string(n));
+        };
+        count("Visible", profile_.visible);
+        count("Culled", profile_.culled);
+        count("Mesh draws", profile_.meshDraws);
+        count("Triangles", profile_.triangles);
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+}
+
 void Editor::drawRenderingSettings()
 {
     auto& settings = renderer_.settings;
-    const float fps = ImGui::GetIO().Framerate;
-    ImGui::TextWrapped("%.1f FPS / %.2f ms", fps, 1000.0f / std::max(fps, 1.0f));
     drawPropertyCheckbox({"Auto exposure", "Adapt to the scene's brightness."},
                          settings.autoExposure);
     float exposureStops = std::log2(settings.exposure);

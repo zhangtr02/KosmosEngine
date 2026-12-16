@@ -35,6 +35,7 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
 
 add_library(KosmosRenderer STATIC
     src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
+    src/Renderer/FrameProfiler.cpp src/Renderer/FrameProfiler.h
     src/Renderer/SphericalHarmonics.cpp src/Renderer/SphericalHarmonics.h
     src/Renderer/VulkanRenderer.cpp src/Renderer/VulkanRenderer.h)
 target_include_directories(KosmosRenderer PUBLIC src/Renderer)

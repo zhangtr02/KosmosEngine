@@ -1,0 +1,49 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <vulkan/vulkan.h>
+
+struct FrameProfile
+{
+    // CPU wall times on the render thread, in milliseconds. Keep blocking calls separate.
+    double prepareMs{}, recordMs{}, submitMs{};
+    double fenceMs{}, acquireMs{}, presentMs{};
+    double cpuMs() const { return prepareMs + recordMs + submitMs; }
+
+    struct Pass
+    {
+        const char* name;
+        double ms;
+    };
+    static constexpr uint32_t maxPasses = 12;
+    std::array<Pass, maxPasses> passes{};
+    uint32_t passCount{};
+    double gpuMs{};
+
+    uint32_t visible{}, culled{};
+    uint32_t meshDraws{};
+    uint64_t triangles{};
+};
+
+class FrameProfiler
+{
+  public:
+    void initialize(VkDevice device, uint32_t validBits, float timestampPeriod);
+    void destroy(VkDevice device);
+
+    // One frame in flight: read the previous submission after its fence, then reuse the pool.
+    void collect(VkDevice device);
+    void beginGpu(VkCommandBuffer command);
+    void endPass(VkCommandBuffer command, const char* name);
+
+    FrameProfile current;
+    const FrameProfile& lastFrame() const { return last_; }
+
+  private:
+    FrameProfile last_;
+    VkQueryPool pool_{};
+    bool recorded_ = false;
+    double tickMs_{};
+    uint64_t mask_{};
+};

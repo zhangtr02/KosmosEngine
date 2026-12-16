@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ColorGrading.h"
+#include "FrameProfiler.h"
 #include "Model.h"
 #include <array>
 #include <functional>
@@ -100,6 +101,7 @@ class VulkanRenderer
     VulkanRenderer& operator=(const VulkanRenderer&) = delete;
 
     RenderSettings settings;
+    const FrameProfile& lastFrame() const { return profiler_.lastFrame(); }
     void resetSettings() { settings = defaultSettings_; }
     OverlayTarget overlayTarget() const;
     ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
@@ -186,6 +188,7 @@ class VulkanRenderer
     };
     struct FrameDraws
     {
+        uint32_t culled = 0;
         std::vector<DrawItem> opaque;
         std::vector<DrawItem> transmissive;
         std::vector<DrawItem> blended;
@@ -372,5 +375,6 @@ class VulkanRenderer
     void* sceneMapped_{};
     VkSemaphore acquired_{};
     VkFence frameFence_{};
+    FrameProfiler profiler_;
     bool resized_ = false;
 };

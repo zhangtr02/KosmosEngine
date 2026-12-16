@@ -495,6 +495,8 @@ void VulkanRenderer::createInstance()
 
 void VulkanRenderer::createDevice()
 {
+    uint32_t timestampBits = 0;
+    float timestampPeriod = 0;
     uint32_t count = 0;
     check(vkEnumeratePhysicalDevices(instance_, &count, nullptr), "Enumerate GPUs");
     std::vector<VkPhysicalDevice> devices(count);
@@ -561,6 +563,8 @@ void VulkanRenderer::createDevice()
         if (graphics == UINT32_MAX || present == UINT32_MAX || !formatCount || !modeCount)
             continue;
         physicalDevice_ = candidate;
+        timestampBits = families[graphics].timestampValidBits;
+        timestampPeriod = properties.limits.timestampPeriod;
         bcTextures_ = features.features.textureCompressionBC != VK_FALSE;
         graphicsFamily_ = graphics;
         presentFamily_ = present;
@@ -602,6 +606,7 @@ void VulkanRenderer::createDevice()
     check(vkCreateDevice(physicalDevice_, &info, nullptr, &device_), "Create logical device");
     vkGetDeviceQueue(device_, graphicsFamily_, 0, &graphicsQueue_);
     vkGetDeviceQueue(device_, presentFamily_, 0, &presentQueue_);
+    profiler_.initialize(device_, timestampBits, timestampPeriod);
 }
 
 uint32_t VulkanRenderer::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags properties)
@@ -2187,7 +2192,10 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
             if (collectShadowCasters && !blend && !transmission)
                 lists.shadowCasters.push_back(item);
             if (!cameraCull.visible(source, part))
+            {
+                ++lists.culled;
                 continue;
+            }
             lists.needsTransmissionBackground |= transmission;
             if (instance == selected && !blend)
                 lists.selection.push_back(item);
@@ -2300,6 +2308,9 @@ void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
         }
         vkCmdDrawIndexed(commandBuffer_, part.indexCount, part.instanceCount, part.firstIndex,
                          part.vertexOffset, part.firstInstance);
+        ++profiler_.current.meshDraws;
+        if (part.topology == PrimitiveTopology::Triangles)
+            profiler_.current.triangles += uint64_t(part.indexCount / 3) * part.instanceCount;
     }
 }
 
@@ -2643,17 +2654,26 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(commandBuffer_, &begin), "Begin command buffer");
+    profiler_.beginGpu(commandBuffer_);
 
     if (!shadows.sun.empty())
+    {
         recordDepth(draws.shadowCasters, DepthPass::Directional, shadows.sun);
+        profiler_.endPass(commandBuffer_, "Sun shadows");
+    }
     if (!shadows.local.empty())
+    {
         recordDepth(draws.shadowCasters, shadows.localType, shadows.local);
+        profiler_.endPass(commandBuffer_, "Local shadows");
+    }
     // A zero projection disables both the depth and filter passes.
     const bool ssao = aoProjection.w > 0.0f;
     if (ssao)
     {
         recordDepth(draws.opaque, DepthPass::Camera);
+        profiler_.endPass(commandBuffer_, "Depth");
         recordFilter(ssao_, aoProjection);
+        profiler_.endPass(commandBuffer_, "SSAO");
     }
 
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -2742,6 +2762,9 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 2,
                             screenSets.data(), 0, nullptr);
     recordGeometry(draws.opaque, meshPipelines_);
+    const bool transparent = hasTransmission || !draws.blended.empty();
+    if (transparent)
+        profiler_.endPass(commandBuffer_, "Opaque");
     if (hasTransmission)
     {
         vkCmdEndRendering(commandBuffer_);
@@ -2773,6 +2796,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     }
     recordGeometry(draws.blended, transparentPipelines_, true);
     vkCmdEndRendering(commandBuffer_);
+    profiler_.endPass(commandBuffer_, transparent ? "Transparent" : "Opaque");
 
     if (selected)
     {
@@ -2782,6 +2806,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
         dependency.pImageMemoryBarriers = &depthBarrier;
         vkCmdPipelineBarrier2(commandBuffer_, &dependency);
         recordSelection(draws.selection);
+        profiler_.endPass(commandBuffer_, "Selection");
     }
 
     // Make the completed HDR scene readable, and acquire the swapchain color attachment.
@@ -2803,6 +2828,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     if (meterExposure)
     {
         recordExposureMeter();
+        profiler_.endPass(commandBuffer_, "Metering");
         barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         barrier.srcStageMask |= VK_PIPELINE_STAGE_2_BLIT_BIT;
         barrier.srcAccessMask |= VK_ACCESS_2_TRANSFER_READ_BIT;
@@ -2813,7 +2839,10 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 
     if (bloom)
+    {
         recordFilter(bloom_, {0, 0, settings.bloomThreshold, 1});
+        profiler_.endPass(commandBuffer_, "Bloom");
+    }
     const VkViewport output{float(region.offset.x),
                             float(region.offset.y),
                             float(region.extent.width),
@@ -2837,7 +2866,10 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
                             postprocessPipelineLayout_, 0, 1, &postprocessSet_, 0, nullptr);
     vkCmdDraw(commandBuffer_, 3, 1, 0, 0);
     if (overlay)
+    {
+        profiler_.endPass(commandBuffer_, "Post-process");
         overlay(commandBuffer_);
+    }
     vkCmdEndRendering(commandBuffer_);
 
     barrier = swapchainBarrier;
@@ -2850,6 +2882,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &barrier;
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    profiler_.endPass(commandBuffer_, overlay ? "Editor UI" : "Post-process");
     check(vkEndCommandBuffer(commandBuffer_), "End command buffer");
 }
 
@@ -2870,7 +2903,12 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
         createSwapchain();
     if (glfwWindowShouldClose(window_))
         return;
+    const double waitStart = glfwGetTime();
     check(vkWaitForFences(device_, 1, &frameFence_, VK_TRUE, UINT64_MAX), "Wait for frame");
+    const double prepareStart = glfwGetTime();
+    profiler_.collect(device_);
+    auto& profile = profiler_.current;
+    profile.fenceMs = (prepareStart - waitStart) * 1000.0;
     updateColorLut();
     const bool meterExposure = settings.autoExposure && !instances.empty();
     updateExposure(meterExposure);
@@ -2912,8 +2950,10 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     }
     uploadPose(drawInstances, jointCount, morphCount, materialCount);
     uint32_t imageIndex;
+    const double acquireStart = glfwGetTime();
     VkResult result = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, acquired_,
                                             VK_NULL_HANDLE, &imageIndex);
+    profile.acquireMs = (glfwGetTime() - acquireStart) * 1000.0;
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
         createSwapchain();
@@ -3084,10 +3124,14 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     }
     const bool updateShadows = !shadowUpdates.sun.empty() || !shadowUpdates.local.empty();
     const bool bloom = scene.lighting.w > 0.0f;
+    double recordStart;
     {
         // The draw lists borrow models that the importer can append to on another thread.
         std::lock_guard lock(modelsMutex_);
         const auto draws = collectDraws(drawInstances, view, scene.viewProjection, updateShadows);
+        profile.visible = static_cast<uint32_t>(draws.opaque.size() + draws.transmissive.size() +
+                                                draws.blended.size());
+        profile.culled = draws.culled;
         const bool ssao = settings.ssao && !draws.opaque.empty();
         if ((updateShadows || ssao) && !depthPipelines_.front())
             createPipeline(PipelineType::Depth);
@@ -3105,9 +3149,13 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
         preparePostprocess(bloom, selected);
         // The frame fence has completed; no GPU submission is reading this coherent memory.
         std::memcpy(sceneMapped_, &scene, sizeof(scene));
+        recordStart = glfwGetTime();
+        profile.prepareMs = (recordStart - prepareStart) * 1000.0 - profile.acquireMs;
         record(imageIndex, draws, viewport, bloom, meterExposure, aoProjection, shadowUpdates,
                overlay);
     }
+    const double submitStart = glfwGetTime();
+    profile.recordMs = (submitStart - recordStart) * 1000.0;
     // Reset only after successful acquire, otherwise OUT_OF_DATE would leave an unsignaled fence.
     check(vkResetFences(device_, 1, &frameFence_), "Reset frame fence");
     VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
@@ -3134,8 +3182,11 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     {
         auto lock = lockQueues();
         check(vkQueueSubmit2(graphicsQueue_, 1, &submit, frameFence_), "Submit frame");
+        const double presentStart = glfwGetTime();
+        profile.submitMs = (presentStart - submitStart) * 1000.0;
         exposurePending_ = meterExposure;
         result = vkQueuePresentKHR(presentQueue_, &present);
+        profile.presentMs = (glfwGetTime() - presentStart) * 1000.0;
     }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || suboptimal)
     {
@@ -3183,6 +3234,7 @@ void VulkanRenderer::destroy()
     if (device_)
     {
         vkDeviceWaitIdle(device_);
+        profiler_.destroy(device_);
         for (auto& model : models_)
             destroyModel(model);
         destroyPipelines(meshPipelines_);
