@@ -35,7 +35,6 @@ uint32_t TexturePool::acquire(const TextureDesc& desc)
         vkGetImageMemoryRequirements(context_.device, entry.image.handle, &requirements);
         entry.bytes = requirements.size;
         stats_.bytes += entry.bytes;
-        ++stats_.created;
     }
 
     auto& entry = entries_[slot];

@@ -37,7 +37,7 @@ class TexturePool
 
     struct Stats
     {
-        uint32_t logical{}, physical{}, created{};
+        uint32_t logical{}, physical{};
         VkDeviceSize bytes{}; // Includes idle images.
     };
     const Stats& stats() const { return stats_; }

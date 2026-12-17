@@ -24,7 +24,7 @@ struct GpuScene
     float4 shadowParams; // Directional shadow enabled, normal bias, PCF radius, shadow far.
     GpuLight directional;
     uint4 clusterGrid; // Columns, rows, slices, unbounded light count.
-    float4 clusterDepth; // Inverse near, log2 scale, tile size, heatmap peak (0 disables).
+    float4 clusterDepth; // Inverse near, log2 scale, tile size, unused W.
     float4 localShadowParams; // Light index (-1 disables), world-space bias, unused ZW.
     float4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     float4x4 pointViewProjections[6];

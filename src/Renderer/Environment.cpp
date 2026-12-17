@@ -163,7 +163,7 @@ SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instan
     scene.lighting = {settings.diffuseIbl ? environment * settings.diffuseIblStrength : 0.0f,
                       exposure,
                       settings.specularIbl ? environment * settings.specularIblStrength : 0.0f,
-                      settings.bloom && !settings.lightHeatmap ? settings.bloomStrength : 0.0f};
+                      settings.bloom ? settings.bloomStrength : 0.0f};
     return lights;
 }
 

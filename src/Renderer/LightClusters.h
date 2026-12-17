@@ -9,7 +9,7 @@ class LightClusters
 {
   public:
     void build(GpuScene& scene, const RenderView& camera, glm::uvec2 size,
-               std::span<const GpuLight> lights, const RenderSettings& settings);
+               std::span<const GpuLight> lights);
 
     std::span<const uint32_t> records() const { return records_; }
     uint32_t maxLights() const { return maxLights_; }

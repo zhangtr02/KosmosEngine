@@ -40,7 +40,7 @@ TileRange tileRange(float position, float depth, float radius, float projection,
 } // namespace
 
 void LightClusters::build(GpuScene& scene, const RenderView& camera, glm::uvec2 size,
-                          std::span<const GpuLight> lights, const RenderSettings& settings)
+                          std::span<const GpuLight> lights)
 {
     records_.clear();
     const uint32_t globals = scene.clusterGrid.w;
@@ -48,7 +48,7 @@ void LightClusters::build(GpuScene& scene, const RenderView& camera, glm::uvec2 
     scene.clusterDepth = {};
     maxLights_ = static_cast<uint32_t>(lights.size());
     // Unlimited lights affect every cell. Skip the grid entirely if there is nothing to cull.
-    if (!settings.clusteredLighting || globals == lights.size())
+    if (globals == lights.size())
         return;
 
     const auto tiles = (size + tileSize - 1u) / tileSize;

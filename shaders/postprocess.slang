@@ -21,8 +21,6 @@ float3 applyColorGrading(float3 exposed)
 float4 fragmentMain(VertexOutput input) : SV_Target0
 {
     float3 radiance = hdrScene.Sample(input.uv).rgb;
-    if (scene.clusterDepth.w != 0.0)
-        return float4(radiance, 1.0);
     if (scene.lighting.w > 0.0)
         radiance += bloomMap.Sample(input.uv).rgb * scene.lighting.w;
     float3 color = applyColorGrading(radiance * scene.lighting.y);

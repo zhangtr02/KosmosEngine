@@ -74,7 +74,7 @@ struct GpuScene
     glm::vec4 shadowParams; // Directional shadow enabled, normal bias, PCF radius, shadow far.
     GpuLight directional{};
     glm::uvec4 clusterGrid{}; // Columns, rows, slices (0 uses all lights), unbounded light count.
-    glm::vec4 clusterDepth{}; // Inverse near, log2 scale, tile size, heatmap peak (0 disables).
+    glm::vec4 clusterDepth{}; // Inverse near, log2 scale, tile size, unused W.
     glm::vec4 localShadowParams; // Light index (-1 disables), world-space bias, unused ZW.
     glm::vec4
         localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.

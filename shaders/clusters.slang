@@ -32,9 +32,3 @@ uint lightIndex(LightList list, uint entry)
         return entry;
     return clusterRecords[list.start + entry - globals];
 }
-
-float3 lightHeatmap(uint count)
-{
-    const float t = saturate(float(count) / scene.clusterDepth.w);
-    return saturate(1.5 - abs(t * 4.0 - float3(4, 2, 0)));
-}

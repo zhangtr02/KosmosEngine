@@ -195,11 +195,6 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     alphaTest(color.a);
 #endif
     const float outputAlpha = (constants.flags & BlendFlag) != 0 ? color.a : 1.0;
-    if (scene.clusterDepth.w != 0.0)
-    {
-        const uint count = getLightList(input.position.xy, input.worldPosition).count;
-        return float4(lightHeatmap(count), outputAlpha);
-    }
     if ((constants.flags & UnlitFlag) != 0)
         return float4(color.rgb, outputAlpha);
     const float3 emissive = any(constants.emissiveFactor != 0.0)

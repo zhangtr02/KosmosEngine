@@ -172,8 +172,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
-    const bool meterExposure =
-        settings.exposure.automatic && !settings.lightHeatmap && !instances.empty();
+    const bool meterExposure = settings.exposure.automatic && !instances.empty();
     prepareTargets(viewport, meterExposure);
     auto drawInstances = prepareInstances(instances);
     uint32_t imageIndex;
@@ -198,14 +197,11 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     const auto lights =
         prepareLights(scene, instances, settings, exposure_.multiplier(settings.exposure));
     const double clusterStart = glfwGetTime();
-    clusters_.build(scene, camera, {sceneExtent_.width, sceneExtent_.height}, lights.local,
-                    settings);
+    clusters_.build(scene, camera, {sceneExtent_.width, sceneExtent_.height}, lights.local);
     profile.clusterMs = (glfwGetTime() - clusterStart) * 1000.0;
     profile.localLights = scene.renderOptions.x;
     profile.clusters = scene.clusterGrid.x * scene.clusterGrid.y * scene.clusterGrid.z;
     profile.maxLightsPerCluster = clusters_.maxLights();
-    if (settings.lightHeatmap)
-        scene.clusterDepth.w = float(std::max(1u, clusters_.maxLights()));
     uploadLights(lights.local);
     const bool bloom = scene.lighting.w > 0.0f;
     double recordStart;
