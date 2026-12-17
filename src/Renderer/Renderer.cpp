@@ -85,10 +85,9 @@ void Renderer::prepareTargets(VkRect2D& viewport, bool meterExposure)
     viewport.extent.height =
         std::clamp(viewport.extent.height, 1u, extent_.height - uint32_t(viewport.offset.y));
     const auto samples = settings.msaa ? msaaSamples_ : VK_SAMPLE_COUNT_1_BIT;
-    if (!hdrColor_.view || samples != sceneSamples_ ||
-        viewport.extent.width != sceneExtent_.width ||
+    if (samples != sceneSamples_ || viewport.extent.width != sceneExtent_.width ||
         viewport.extent.height != sceneExtent_.height)
-        createRenderTargets(viewport.extent, samples);
+        configureRenderTargets(viewport.extent, samples);
 }
 
 std::vector<RenderInstance> Renderer::prepareInstances(std::span<const ModelInstance> instances)
@@ -223,7 +222,8 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         glm::vec4 aoProjection(0.0f);
         if (ssao)
         {
-            prepareSsao();
+            if (!ssao_.pipeline)
+                createPipeline(PipelineType::Ssao);
             // Inverse focal lengths and the two coefficients for linearizing Vulkan depth.
             aoProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
                             projection[3][2]};
@@ -235,7 +235,8 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         if (draws.needsPicking())
             preparePicking(draws);
         scene.renderOptions.y = draws.selectedId;
-        preparePostprocess(bloom);
+        if (bloom && !bloom_.pipeline)
+            createPipeline(PipelineType::Bloom);
         // The frame fence has completed; no GPU submission is reading this coherent memory.
         std::memcpy(sceneMapped_, &scene, sizeof(scene));
         recordStart = glfwGetTime();

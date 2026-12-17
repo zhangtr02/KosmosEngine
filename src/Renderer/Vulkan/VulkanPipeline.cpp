@@ -121,13 +121,13 @@ void Renderer::createDescriptors()
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &jointLayout_),
             "Create pose layout");
     const std::array<VkDescriptorPoolSize, 4> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 10; // Pose, postprocess, six filter and two transmission sets.
+    pool.maxSets = 11; // Pose, postprocess, six filter inputs, AO and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &descriptorPool_),
@@ -156,6 +156,8 @@ void Renderer::createDescriptors()
             "Allocate Bloom sets");
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, ssao_.sets.data()),
             "Allocate SSAO sets");
+    allocate.descriptorSetCount = 1;
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &aoSet_), "Allocate AO set");
     allocate.descriptorSetCount = static_cast<uint32_t>(transmissionSets_.size());
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, transmissionSets_.data()),
             "Allocate transmission sets");

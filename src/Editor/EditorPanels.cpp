@@ -389,21 +389,30 @@ void Editor::drawPerformance()
         for (uint32_t i = 0; i < profile_.passCount; ++i)
             row(profile_.passes[i].name, profile_.passes[i].ms);
 
+    const auto count = [&](const char* label, uint64_t n)
+    {
+        ImGui::TextDisabled("%s", label);
+        value(std::to_string(n));
+    };
     const bool geometry = ImGui::TreeNodeEx("Geometry", flags);
     drawPropertyTooltip({"Geometry",
                          "Visibility counts camera draws. Mesh draws and triangles "
                          "include repeated passes, excluding fullscreen and UI draws."});
     if (geometry)
     {
-        const auto count = [&](const char* label, uint64_t n)
-        {
-            ImGui::TextDisabled("%s", label);
-            value(std::to_string(n));
-        };
         count("Visible", profile_.visible);
         count("Culled", profile_.culled);
         count("Mesh draws", profile_.meshDraws);
         count("Triangles", profile_.triangles);
+    }
+    const bool textures = ImGui::TreeNodeEx("Textures", flags);
+    drawPropertyTooltip({"Textures", "Frame graph targets only. Pool size includes idle images."});
+    value(std::format("{:.1f} MiB", profile_.textures.bytes / 1048576.0));
+    if (textures)
+    {
+        count("Logical", profile_.textures.logical);
+        count("Physical", profile_.textures.physical);
+        count("Created", profile_.textures.created);
     }
     ImGui::PopStyleVar();
     ImGui::PopFont();

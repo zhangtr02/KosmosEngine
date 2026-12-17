@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TexturePool.h"
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -7,10 +8,12 @@
 
 class FrameProfiler;
 
-// One frame, one command buffer, one writer per image layer. The renderer owns the images.
+// One frame, one command buffer, one writer per image layer.
 class FrameGraph
 {
   public:
+    explicit FrameGraph(TexturePool& pool) : pool_(pool) {}
+
     struct Texture
     {
         uint32_t index = UINT32_MAX;
@@ -51,7 +54,9 @@ class FrameGraph
     };
 
     // Frame-local contents start undefined. Imports can carry data across frames.
-    Texture createTexture(const char* name, VkImage image);
+    Texture createTexture(const char* name, const TextureDesc& desc);
+    // Resolve a live transient texture after compile().
+    const VulkanImage& image(Texture texture) const;
     Texture importTexture(const char* name, VkImage image, Usage initial, uint32_t layer = 0);
 
     // The returned pass is valid until the next addPass().
@@ -65,20 +70,21 @@ class FrameGraph
     struct Resource
     {
         const char* name;
-        VkImage image;
-        uint32_t layer;
-        Usage initial;
-        bool imported;
+        TextureDesc desc{};
+        VkImage imported{};
+        uint32_t layer{};
+        Usage initial = Usage::Discard;
         bool written = false;
-        Usage previous = Usage::Discard;
-        VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+        uint32_t slot = UINT32_MAX;
         uint32_t first = UINT32_MAX;
         uint32_t last = UINT32_MAX;
         VkPipelineStageFlags2 sampleStages = 0;
     };
 
     Texture addTexture(Resource resource);
+    void allocateTextures();
     void buildBarriers();
+    TexturePool& pool_;
     std::vector<Resource> resources_;
     std::vector<Pass> passes_;
 };

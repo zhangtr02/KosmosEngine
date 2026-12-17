@@ -4,6 +4,7 @@
 #include "RenderQueue.h"
 #include "RenderSettings.h"
 #include "Shadow.h"
+#include "TexturePool.h"
 #include "Vulkan/VulkanContext.h"
 #include <functional>
 #include <utility>
@@ -70,7 +71,6 @@ class Renderer
     {
         VkPipeline pipeline{};
         std::array<VkDescriptorSet, 3> sets{};
-        std::array<VulkanImage, 2> images{};
     };
     struct ModelResources
     {
@@ -101,12 +101,8 @@ class Renderer
     using TopologyPipelines = std::array<VkPipeline, static_cast<size_t>(PrimitiveTopology::Count)>;
     TopologyPipelines& geometryPipelines(PipelineType type);
     void destroyPipelines(TopologyPipelines& pipelines);
-    void createRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
-    void prepareFilter(ScreenFilter& filter, PipelineType type, VkImageView source,
-                       VkSampler sampler);
-    void prepareSsao();
+    void configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
     void preparePicking(const RenderQueue& draws);
-    void preparePostprocess(bool bloom);
     void destroyRenderTargets();
     void createSwapchain();
     void destroySwapchain();
@@ -117,27 +113,31 @@ class Renderer
                     size_t materialCount);
     std::vector<RenderInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareTargets(VkRect2D& viewport, bool meterExposure);
-    void recordForward(const RenderQueue& draws, bool ssao);
+    void recordForward(const RenderQueue& draws, const VulkanImage& hdr, VkImageView depthView,
+                       VkImageView msaaView, bool ssao);
     void recordPostprocess(uint32_t imageIndex, VkRect2D region,
                            const std::function<void(VkCommandBuffer)>& overlay);
     void submitAndPresent(uint32_t imageIndex, bool suboptimal, bool meterExposure);
     void recordGeometry(std::span<const DrawItem> draws, PipelineType type, int shadowView = -1,
                         VkPipeline opaqueDepth = VK_NULL_HANDLE);
-    void recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer = 0);
-    void recordPicking(const RenderQueue& draws);
-    void recordPickCopy(VkOffset2D pixel);
-    void recordTransmissionBackground();
+    void recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer,
+                     VkImageView cameraDepth = VK_NULL_HANDLE);
+    void recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView);
+    void recordPickCopy(VkImage ids, VkOffset2D pixel);
+    void recordTransmissionBackground(VkImage hdr);
     void updateColorLut();
     void createExposureMeter();
     void updateExposure(bool enabled);
     void recordExposureMeter();
-    void recordFilter(const ScreenFilter& filter, glm::vec4 parameters);
+    void recordFilter(VkPipeline pipeline, VkDescriptorSet input, VkImageView target,
+                      glm::vec4 parameters);
     void recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D viewport, bool bloom,
                      bool meterExposure, glm::vec4 aoProjection, const ShadowUpdates& shadows,
                      const std::function<void(VkCommandBuffer)>& overlay);
 
     GLFWwindow* window_;
     VulkanContext context_;
+    TexturePool texturePool_{context_};
     VkSwapchainKHR swapchain_{};
     VkFormat format_{};
     VkExtent2D extent_{};
@@ -145,7 +145,6 @@ class Renderer
     VkFormat depthFormat_{};
     VkSampleCountFlagBits msaaSamples_ = VK_SAMPLE_COUNT_1_BIT;
     VkSampleCountFlagBits sceneSamples_ = VK_SAMPLE_COUNT_1_BIT;
-    VulkanImage depth_;
     VulkanImage shadowMap_;
     std::array<VkImageView, RenderSettings::maxShadowCascades> shadowLayers_{};
     VulkanImage pointShadowMap_;
@@ -153,7 +152,6 @@ class Renderer
     std::array<VkImageView, 6> pointShadowFaces_{};
     VkSampler shadowSampler_{};
     ShadowCache shadowCache_;
-    VulkanImage hdrColor_;
     VkPipeline meteringPipeline_{};
     VulkanBuffer exposureReadback_;
     void* exposureMapped_{};
@@ -162,14 +160,11 @@ class Renderer
     WhiteBalance lutWhiteBalance_;
     bool exposurePending_ = false;
     VulkanImage transmissionBackground_;
-    VulkanImage msaaColor_;
-    VulkanImage objectIds_;
-    VulkanImage pickingDepth_;
     VulkanBuffer pickReadback_;
     bool pickPending_ = false;
     VkExtent2D halfExtent_{};
-    VulkanImage aoDepth_;
     ScreenFilter ssao_;
+    VkDescriptorSet aoSet_{};
     ScreenFilter bloom_;
     std::vector<ModelResources> models_;
     std::mutex modelsMutex_;
@@ -200,7 +195,6 @@ class Renderer
     VkPipelineLayout filterPipelineLayout_{};
     VkDescriptorSetLayout postprocessDescriptorLayout_{};
     VkDescriptorSet postprocessSet_{};
-    VkImageView boundBloomView_{};
     VkPipelineLayout postprocessPipelineLayout_{};
     VkPipeline postprocessPipeline_{};
     std::vector<VkImage> images_;

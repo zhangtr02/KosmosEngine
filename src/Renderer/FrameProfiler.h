@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TexturePool.h"
 #include <array>
 #include <cstdint>
 #include <vulkan/vulkan.h>
@@ -21,6 +22,7 @@ struct FrameProfile
     uint32_t passCount{};
     double gpuMs{};
 
+    TexturePool::Stats textures;
     uint32_t visible{}, culled{};
     uint32_t meshDraws{};
     uint64_t triangles{};

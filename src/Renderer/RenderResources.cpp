@@ -281,7 +281,7 @@ void Renderer::createShadowResources()
     context_.endUpload(commandBuffer_);
 }
 
-void Renderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples)
+void Renderer::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples)
 {
     destroyRenderTargets();
     sceneExtent_ = size;
@@ -294,11 +294,6 @@ void Renderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits sample
         destroyPipelines(transparentPipelines_);
         sceneSamples_ = samples;
     }
-    depth_ = context_.createImage(size, depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                                  VK_IMAGE_ASPECT_DEPTH_BIT, 1, sceneSamples_);
-    if (sceneSamples_ != VK_SAMPLE_COUNT_1_BIT)
-        msaaColor_ = context_.createImage(size, hdrFormat, msaaColorUsage,
-                                          VK_IMAGE_ASPECT_COLOR_BIT, 1, sceneSamples_);
     VkFormatProperties properties;
     vkGetPhysicalDeviceFormatProperties(context_.physicalDevice, hdrFormat, &properties);
     constexpr VkFormatFeatureFlags required =
@@ -308,18 +303,6 @@ void Renderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits sample
         VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
     if ((properties.optimalTilingFeatures & required) != required)
         throw std::runtime_error("RGBA16F color blending, sampling or blitting is unsupported");
-    hdrColor_ =
-        context_.createImage(size, hdrFormat,
-                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                             VK_IMAGE_ASPECT_COLOR_BIT);
-    writeSampledImage(postprocessSet_, 0, hdrColor_.view, clampSampler_);
-    objectIds_ =
-        context_.createImage(size, objectIdFormat,
-                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                             VK_IMAGE_ASPECT_COLOR_BIT);
-    writeSampledImage(postprocessSet_, 3, objectIds_.view, VK_NULL_HANDLE);
     for (auto type : {PipelineType::Mesh, PipelineType::Standard, PipelineType::StandardMasked,
                       PipelineType::Transparent})
         if (!geometryPipelines(type).front())
@@ -411,16 +394,7 @@ void Renderer::uploadPose(std::span<const RenderInstance> instances, size_t join
 
 void Renderer::destroyRenderTargets()
 {
-    context_.destroyImage(depth_);
-    context_.destroyImage(aoDepth_);
-    for (auto& image : ssao_.images)
-        context_.destroyImage(image);
-    context_.destroyImage(hdrColor_);
+    texturePool_.clear();
     context_.destroyImage(transmissionBackground_);
-    context_.destroyImage(msaaColor_);
-    context_.destroyImage(objectIds_);
-    context_.destroyImage(pickingDepth_);
-    for (auto& image : bloom_.images)
-        context_.destroyImage(image);
-    boundBloomView_ = VK_NULL_HANDLE;
+    sceneExtent_ = {};
 }

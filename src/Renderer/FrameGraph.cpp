@@ -3,6 +3,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -57,24 +58,29 @@ ImageState imageState(Usage usage)
 }
 } // namespace
 
-FrameGraph::Texture FrameGraph::createTexture(const char* name, VkImage image)
+FrameGraph::Texture FrameGraph::createTexture(const char* name, const TextureDesc& desc)
 {
-    return addTexture({name, image, 0, Usage::Discard, false});
+    return addTexture({name, desc});
+}
+
+const VulkanImage& FrameGraph::image(Texture texture) const
+{
+    return pool_.image(resources_.at(texture.index).slot);
 }
 
 FrameGraph::Texture FrameGraph::importTexture(const char* name, VkImage image, Usage initial,
                                               uint32_t layer)
 {
-    return addTexture({name, image, layer, initial, true});
+    if (!image)
+        throw std::logic_error(std::string("Missing image: ") + name);
+    for (const auto& other : resources_)
+        if (other.imported == image && other.layer == layer)
+            throw std::logic_error(std::string("Duplicate image layer: ") + name);
+    return addTexture({name, {}, image, layer, initial});
 }
 
 FrameGraph::Texture FrameGraph::addTexture(Resource resource)
 {
-    if (!resource.image)
-        throw std::logic_error(std::string("Missing image: ") + resource.name);
-    for (const auto& other : resources_)
-        if (other.image == resource.image && other.layer == resource.layer)
-            throw std::logic_error(std::string("Duplicate image layer: ") + resource.name);
     Texture texture{static_cast<uint32_t>(resources_.size())};
     resources_.push_back(resource);
     return texture;
@@ -127,14 +133,15 @@ void FrameGraph::compile()
                 if (resource.last != UINT32_MAX)
                     throw std::logic_error(std::string("Write after use: ") + resource.name);
                 resource.written = true;
-                pass.required |= resource.imported;
+                pass.required |= resource.imported != VK_NULL_HANDLE;
             }
             else if (!resource.written && resource.initial == Usage::Discard &&
                      usage != Usage::DescriptorOnly)
                 throw std::logic_error(std::string("Read before write: ") + resource.name);
-            if (usage == Usage::DepthAttachment || resource.initial == Usage::DepthAttachment ||
-                resource.initial == Usage::ShadowSample)
-                resource.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+            if (resource.imported &&
+                (usage == Usage::DepthAttachment || resource.initial == Usage::DepthAttachment ||
+                 resource.initial == Usage::ShadowSample))
+                resource.desc.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
             resource.last = i;
         }
     }
@@ -163,40 +170,81 @@ void FrameGraph::compile()
                 resource.sampleStages |= imageState(usage).stages;
         }
     }
+    allocateTextures();
     buildBarriers();
+}
+
+void FrameGraph::allocateTextures()
+{
+    pool_.beginFrame();
+    for (uint32_t i = 0; i < passes_.size(); ++i)
+    {
+        const auto& pass = passes_[i];
+        if (!pass.active)
+            continue;
+        // Lifetimes are inclusive. All inputs and outputs must coexist during this pass.
+        for (const auto& access : pass.accesses)
+        {
+            auto& resource = resources_[access.texture.index];
+            if (!resource.imported && resource.first == i)
+                resource.slot = pool_.acquire(resource.desc);
+        }
+        for (const auto& access : pass.accesses)
+        {
+            const auto& resource = resources_[access.texture.index];
+            if (!resource.imported && resource.last == i)
+                pool_.release(resource.slot);
+        }
+    }
 }
 
 void FrameGraph::buildBarriers()
 {
-    for (uint32_t i = 0; i < passes_.size(); ++i)
+    // A new logical lifetime can still depend on reads or writes to the same physical image.
+    struct State
     {
-        auto& pass = passes_[i];
+        Usage usage = Usage::Discard;
+        VkPipelineStageFlags2 sampleStages{};
+    };
+    std::vector<State> states(pool_.size());
+    for (auto& resource : resources_)
+        if (resource.imported)
+        {
+            resource.slot = static_cast<uint32_t>(states.size());
+            states.push_back({resource.initial});
+        }
+
+    for (auto& pass : passes_)
+    {
         if (!pass.active)
             continue;
         for (const auto& [texture, usage] : pass.accesses)
         {
-            auto& resource = resources_[texture.index];
-            const auto previous = i == resource.first ? resource.initial : resource.previous;
-            resource.previous = usage;
-            const auto before = imageState(previous);
+            const auto& resource = resources_[texture.index];
+            const auto previous = states[resource.slot];
+            states[resource.slot] = {usage, resource.sampleStages};
+            const auto before = imageState(previous.usage);
             const auto after = imageState(usage);
-            if (!isWrite(previous) && !isWrite(usage) && before.layout == after.layout)
+            if (!isWrite(previous.usage) && !isWrite(usage) && before.layout == after.layout)
                 continue;
 
             VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-            barrier.srcStageMask = before.stages;
+            // The first swapchain transition must wait at the acquire semaphore's stage.
+            barrier.srcStageMask = resource.imported && previous.usage == Usage::Discard
+                                       ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
+                                       : before.stages;
             barrier.srcAccessMask = before.access;
             barrier.dstStageMask = after.stages;
             barrier.dstAccessMask = after.access;
             if (before.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                barrier.srcStageMask |= resource.sampleStages;
+                barrier.srcStageMask |= previous.sampleStages;
             if (after.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                 barrier.dstStageMask |= resource.sampleStages;
             barrier.oldLayout = before.layout;
             barrier.newLayout = after.layout;
             barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image = resource.image;
-            barrier.subresourceRange = {resource.aspect, 0, 1, resource.layer, 1};
+            barrier.image = resource.imported ? resource.imported : image(texture).handle;
+            barrier.subresourceRange = {resource.desc.aspect, 0, 1, resource.layer, 1};
             pass.barriers.push_back(barrier);
         }
     }
@@ -210,7 +258,8 @@ void FrameGraph::execute(VkCommandBuffer command, FrameProfiler& profiler) const
     {
         if (!pass.active)
             continue;
-        if (pass.record && interval)
+        // Keep adjacent filter stages in a single profiler interval.
+        if (pass.record && interval && std::string_view(interval) != pass.name)
             profiler.endPass(command, interval);
         if (!pass.barriers.empty())
         {
