@@ -31,11 +31,15 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
     const float4x4 model = instancedTransform(constants.model, instance);
     const float4x4 transform = skinnedTransform(model, constants.jointOffset, input.joints, input.weights);
     const float4 world = mul(transform, float4(input.position + delta, 1.0));
+#ifdef PICKING
+    output.position = mul(scene.viewProjection, world);
+#else
     output.position = constants.shadowView == CameraDepthView ? mul(scene.viewProjection, world) :
         constants.shadowView >= 0 ?
         mul(scene.pointViewProjections[uint(constants.shadowView)], world) :
         constants.shadowView == SpotShadowView ? mul(scene.spotViewProjection, world) :
         mul(scene.directionalViewProjections[-1 - constants.shadowView], world);
+#endif
     output.uv = transformUv(input.uv, BaseColorSlot);
     output.color = input.color;
     output.worldPosition = world.xyz;
@@ -43,12 +47,20 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
 }
 
 [shader("fragment")]
+#ifdef PICKING
+uint fragmentMain(VertexOutput input) : SV_Target0
+#else
 float fragmentMain(VertexOutput input) : SV_Depth
+#endif
 {
     if (constants.alphaCutoff >= 0.0)
         alphaTest(sampleBaseColor(input.uv, input.color).a);
+#ifdef PICKING
+    return constants.objectId;
+#else
     if (constants.shadowView < 0 && constants.shadowView != SpotShadowView)
         return input.position.z;
     const LightData light = scene.lights[uint(scene.localShadowParams.x)];
     return length(input.worldPosition - light.positionRange.xyz) / scene.localShadowProjection.z;
+#endif
 }

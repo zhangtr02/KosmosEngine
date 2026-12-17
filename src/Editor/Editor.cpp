@@ -19,33 +19,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-std::optional<float> hitBounds(const ViewportRay& ray, const ModelBounds& bounds,
-                               const glm::mat4& transform)
-{
-    const auto inverse = glm::inverse(transform);
-    const glm::vec3 origin(inverse * glm::vec4(ray.origin, 1.0f));
-    // Keep the world-space ray parameter when comparing differently scaled objects.
-    const glm::vec3 direction(inverse * glm::vec4(ray.direction, 0.0f));
-    float entry = -std::numeric_limits<float>::infinity();
-    float exit = std::numeric_limits<float>::infinity();
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        if (direction[axis] == 0.0f)
-        {
-            if (origin[axis] < bounds.minimum[axis] || origin[axis] > bounds.maximum[axis])
-                return {};
-            continue;
-        }
-        const float a = (bounds.minimum[axis] - origin[axis]) / direction[axis];
-        const float b = (bounds.maximum[axis] - origin[axis]) / direction[axis];
-        entry = std::max(entry, std::min(a, b));
-        exit = std::min(exit, std::max(a, b));
-        if (entry > exit || exit < ray.nearDistance)
-            return {};
-    }
-    return entry >= ray.nearDistance ? entry : exit;
-}
-
 bool beginPanel(const char* title, ImVec2 position, ImVec2 size)
 {
     ImGui::SetNextWindowPos(position);
@@ -347,10 +320,16 @@ void Editor::drawScene(float aspect)
             selectedObject_ = i;
             if (ImGui::MenuItem("Delete", "Del"))
                 objectToDelete = i;
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         ImGui::PopID();
     }
+    const auto space = ImGui::GetContentRegionAvail();
+    if (selectedObject_ && space.x > 0 && space.y > 0 &&
+        ImGui::InvisibleButton("##ClearSelection", space))
+        selectedObject_.reset();
     if (selectedObject_ && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
         ImGui::IsKeyPressed(ImGuiKey_Delete, false))
         objectToDelete = selectedObject_;
@@ -405,6 +384,8 @@ void Editor::drawAssets(float aspect)
         {
             if (ImGui::MenuItem("Show Metadata"))
                 metadataToShow = i;
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         ImGui::PopID();
@@ -544,24 +525,6 @@ void Editor::drawAnimation(Object& object, const ModelScene& scene)
     }
 }
 
-std::optional<size_t> Editor::pickObject(const EditorViewport& view, glm::vec2 mouse) const
-{
-    const auto ray = view.ray(mouse);
-    float nearest = std::numeric_limits<float>::infinity();
-    std::optional<size_t> picked;
-    for (size_t i = 0; i < objects_.size(); ++i)
-    {
-        const auto& object = objects_[i];
-        if (const auto distance = hitBounds(ray, boundsOf(object), object.transform());
-            distance && *distance < nearest)
-        {
-            nearest = *distance;
-            picked = i;
-        }
-    }
-    return picked;
-}
-
 void Editor::frame(float deltaTime)
 {
     syncOverlay();
@@ -613,14 +576,31 @@ void Editor::frame(float deltaTime)
                         uiScale};
     const bool gizmoInput = hovered && !wasNavigating && !camera_.navigating() && !io.AppFocusLost;
     const auto previousSelection = selectedObject_;
+    // Consume the previous frame's one-based instance ID before the scene list can change.
+    if (const auto id = renderer_.takePickResult())
+    {
+        selectedObject_.reset();
+        if (*id && *id <= objects_.size())
+            selectedObject_ = *id - 1;
+    }
+    std::optional<VkOffset2D> pickPixel;
     const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
     constexpr auto leftButton = ImGuiMouseButton_Left;
+    // A drag, text edit or popup gets the first Escape.
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !gizmo_.dragging() &&
+        !io.WantCaptureKeyboard && !ImGui::IsAnyItemActive() &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+    {
+        selectedObject_.reset();
+        pickPress_.reset();
+    }
     if (pickPress_)
     {
         const bool click = gizmoInput && !gizmo_.dragging() &&
                            glm::distance(mouse, *pickPress_) <= io.MouseDragThreshold;
         if (click && ImGui::IsMouseReleased(leftButton))
-            selectedObject_ = pickObject(view, mouse);
+            pickPixel = VkOffset2D{int32_t(mouse.x * scale.x) - viewport.offset.x,
+                                   int32_t(mouse.y * scale.y) - viewport.offset.y};
         if (!click || !ImGui::IsMouseDown(leftButton))
             pickPress_.reset();
     }
@@ -688,7 +668,7 @@ void Editor::frame(float deltaTime)
                            auto queueLock = renderer_.lockQueues();
                            ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command);
                        }
-                   });
+                   }, pickPixel);
 }
 
 void Editor::drawPerformance()

@@ -26,6 +26,7 @@
 
 namespace
 {
+constexpr VkFormat objectIdFormat = VK_FORMAT_R32_UINT;
 constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat aoFormat = VK_FORMAT_R16G16_SFLOAT; // Visibility and linear view depth.
 constexpr uint32_t meteringGroups = 512;
@@ -54,7 +55,7 @@ struct PushConstants
     glm::vec3 emissiveFactor; // Linear RGB, including material strength and the UI multiplier.
     uint32_t jointOffset;
     float alphaCutoff;
-    int32_t shadowView; // Cube faces, negative cascade indices, spotShadowView or cameraDepthView.
+    int32_t shadowViewOrObjectId; // Picking reuses the depth view slot in the 128-byte block.
     uint32_t flags;     // Surface flags in the low bits, material buffer index above them.
     uint32_t morphWeightOffset;
 };
@@ -105,7 +106,7 @@ struct SceneData
     glm::vec4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     std::array<glm::mat4, 6> pointViewProjections;
     glm::mat4 spotViewProjection;
-    glm::uvec4 renderOptions{}; // Light count, selection enabled, cascade count, SSAO enabled.
+    glm::uvec4 renderOptions{}; // Light count, selected object ID, cascade count, SSAO enabled.
     glm::mat4 worldToEnvironment{1.0f};
 };
 static_assert(sizeof(SceneData) == 1504 && offsetof(SceneData, cameraPosition) == 64 &&
@@ -1393,14 +1394,6 @@ void VulkanRenderer::createShadowResources()
     msaaSamples_ = supported & VK_SAMPLE_COUNT_4_BIT   ? VK_SAMPLE_COUNT_4_BIT
                    : supported & VK_SAMPLE_COUNT_2_BIT ? VK_SAMPLE_COUNT_2_BIT
                                                        : VK_SAMPLE_COUNT_1_BIT;
-    VkImageFormatProperties selectionProperties;
-    const auto selectionSupport = vkGetPhysicalDeviceImageFormatProperties(
-        physicalDevice_, VK_FORMAT_R8_UNORM, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-        msaaColorUsage, 0, &selectionProperties);
-    selectionFormat_ =
-        selectionSupport == VK_SUCCESS && (selectionProperties.sampleCounts & msaaSamples_)
-            ? VK_FORMAT_R8_UNORM
-            : hdrFormat;
     shadowMap_ =
         createImage(shadowExtent, depthFormat_,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -1512,6 +1505,7 @@ void VulkanRenderer::createDescriptors()
         5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     std::array postprocessBindings{bindings[0], bindings[1], bindings[2], bindings[3], bindings[4],
                                    meterOutput};
+    postprocessBindings[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     postprocessBindings[0].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
     layout.bindingCount = static_cast<uint32_t>(postprocessBindings.size());
     layout.pBindings = postprocessBindings.data();
@@ -1531,8 +1525,9 @@ void VulkanRenderer::createDescriptors()
     layout.pBindings = poseBindings.data();
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &jointLayout_),
           "Create pose layout");
-    const std::array<VkDescriptorPoolSize, 3> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12},
+    const std::array<VkDescriptorPoolSize, 4> sizes{{
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11},
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
     }};
@@ -1579,7 +1574,8 @@ void VulkanRenderer::writeSampledImage(VkDescriptorSet set, uint32_t binding, Vk
     write.dstSet = set;
     write.dstBinding = binding;
     write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.descriptorType = sampler ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                   : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     write.pImageInfo = &image;
     vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
 }
@@ -1724,7 +1720,7 @@ VulkanRenderer::TopologyPipelines& VulkanRenderer::geometryPipelines(PipelineTyp
     case PipelineType::Standard:       return standardPipelines_;
     case PipelineType::StandardMasked: return maskedPipelines_;
     case PipelineType::Transparent:    return transparentPipelines_;
-    case PipelineType::Selection:      return selectionPipelines_;
+    case PipelineType::Picking:        return pickingPipelines_;
     case PipelineType::Depth:          return depthPipelines_;
     default: throw std::logic_error("Expected a geometry pipeline");
     }
@@ -1735,9 +1731,9 @@ void VulkanRenderer::createPipeline(PipelineType type)
     const bool standard = type == PipelineType::Standard || type == PipelineType::StandardMasked;
     const bool transparent = type == PipelineType::Transparent;
     const bool mesh = type == PipelineType::Mesh || standard || transparent;
-    const bool selection = type == PipelineType::Selection;
+    const bool picking = type == PipelineType::Picking;
     const bool depthOnly = type == PipelineType::Depth;
-    const bool geometry = mesh || selection || depthOnly;
+    const bool geometry = mesh || picking || depthOnly;
     const bool ssao = type == PipelineType::Ssao;
     const bool bloom = type == PipelineType::Bloom;
     const bool filter = bloom || ssao;
@@ -1769,14 +1765,14 @@ void VulkanRenderer::createPipeline(PipelineType type)
     {
         const std::string shader = standard            ? "standard"
                                    : depthOnly          ? "shadow"
-                                   : mesh || selection ? "mesh"
+                                   : picking            ? "picking"
+                                   : mesh               ? "mesh"
                                    : ssao              ? "ssao"
                                    : bloom             ? "bloom"
                                                        : "postprocess";
         modules[0] = loadShader(device_, (shader + ".vertex.spv").c_str());
-        const std::string fragment = selection ? "selection"
-                                     : type == PipelineType::StandardMasked ? "standard_masked"
-                                                                            : shader;
+        const std::string fragment =
+            type == PipelineType::StandardMasked ? "standard_masked" : shader;
         modules[1] = loadShader(device_, (fragment + ".fragment.spv").c_str());
         std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
         for (auto& stage : stages)
@@ -1786,7 +1782,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
         stages[0].pName = "vertexMain";
         stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
         stages[1].module = modules[1];
-        stages[1].pName = selection ? "selectionMain" : "fragmentMain";
+        stages[1].pName = "fragmentMain";
 
         const VkVertexInputBindingDescription binding{0, sizeof(Vertex),
                                                       VK_VERTEX_INPUT_RATE_VERTEX};
@@ -1814,11 +1810,12 @@ void VulkanRenderer::createPipeline(PipelineType type)
         vertex.pVertexBindingDescriptions = &binding;
         // Only the extended vertex shader consumes the final advanced UV attribute.
         vertex.vertexAttributeDescriptionCount =
-            depthOnly  ? static_cast<uint32_t>(shadowAttributes.size())
+            depthOnly || picking ? static_cast<uint32_t>(shadowAttributes.size())
             : standard ? static_cast<uint32_t>(attributes.size() - 1)
             : geometry ? static_cast<uint32_t>(attributes.size())
                        : 0;
-        vertex.pVertexAttributeDescriptions = depthOnly ? shadowAttributes.data() : attributes.data();
+        vertex.pVertexAttributeDescriptions =
+            depthOnly || picking ? shadowAttributes.data() : attributes.data();
         VkPipelineInputAssemblyStateCreateInfo assembly{
             VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -1833,12 +1830,12 @@ void VulkanRenderer::createPipeline(PipelineType type)
         raster.lineWidth = 1.0f;
         VkPipelineMultisampleStateCreateInfo samples{
             VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-        samples.rasterizationSamples = mesh || selection ? sceneSamples_ : VK_SAMPLE_COUNT_1_BIT;
+        samples.rasterizationSamples = mesh ? sceneSamples_ : VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo depth{
             VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = geometry;
-        depth.depthWriteEnable = geometry && !transparent && !selection;
-        depth.depthCompareOp = selection ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_LESS;
+        depth.depthWriteEnable = geometry && !transparent;
+        depth.depthCompareOp = VK_COMPARE_OP_LESS;
         VkPipelineColorBlendAttachmentState attachment{};
         attachment.blendEnable = transparent;
         attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
@@ -1849,7 +1846,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
         attachment.alphaBlendOp = VK_BLEND_OP_ADD;
         attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                     VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        if (selection)
+        if (picking)
             attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
         VkPipelineColorBlendStateCreateInfo blend{
             VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -1864,7 +1861,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
         VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         rendering.colorAttachmentCount = depthOnly ? 0 : 1;
         rendering.pColorAttachmentFormats = postprocess ? &format_
-                                            : selection ? &selectionFormat_
+                                            : picking   ? &objectIdFormat
                                             : ssao      ? &aoFormat
                                                         : &hdrFormat;
         rendering.depthAttachmentFormat = geometry ? depthFormat_ : VK_FORMAT_UNDEFINED;
@@ -1944,7 +1941,6 @@ void VulkanRenderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits 
         destroyPipelines(standardPipelines_);
         destroyPipelines(maskedPipelines_);
         destroyPipelines(transparentPipelines_);
-        destroyPipelines(selectionPipelines_);
         sceneSamples_ = samples;
     }
     depth_ = createImage(size, depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
@@ -1966,6 +1962,11 @@ void VulkanRenderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits 
                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                             VK_IMAGE_ASPECT_COLOR_BIT);
     writeSampledImage(postprocessSet_, 0, hdrColor_.view, clampSampler_);
+    objectIds_ = createImage(size, objectIdFormat,
+                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                             VK_IMAGE_ASPECT_COLOR_BIT);
+    writeSampledImage(postprocessSet_, 3, objectIds_.view, VK_NULL_HANDLE);
     for (auto type : {PipelineType::Mesh, PipelineType::Standard, PipelineType::StandardMasked,
                       PipelineType::Transparent})
         if (!geometryPipelines(type).front())
@@ -1998,31 +1999,30 @@ void VulkanRenderer::prepareSsao()
     prepareFilter(ssao_, PipelineType::Ssao, aoDepth_.view, shadowSampler_);
 }
 
-void VulkanRenderer::preparePostprocess(bool bloom, bool selection)
+void VulkanRenderer::preparePicking(const FrameDraws& draws)
 {
-    constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    if (selection && !selectionMask_.view)
-    {
-        selectionMask_ =
-            createImage(sceneExtent_, selectionFormat_, usage, VK_IMAGE_ASPECT_COLOR_BIT);
-        if (sceneSamples_ != VK_SAMPLE_COUNT_1_BIT)
-            msaaSelectionMask_ = createImage(sceneExtent_, selectionFormat_, msaaColorUsage,
-                                             VK_IMAGE_ASPECT_COLOR_BIT, 1, sceneSamples_);
-        if (!selectionPipelines_.front())
-            createPipeline(PipelineType::Selection);
-    }
+    if (!pickingDepth_.view)
+        pickingDepth_ = createImage(sceneExtent_, depthFormat_,
+                                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                    VK_IMAGE_ASPECT_DEPTH_BIT);
+    if (!pickingPipelines_.front())
+        createPipeline(PipelineType::Picking);
+    if (draws.pickPixel && !pickReadback_.handle)
+        pickReadback_ = createBuffer(sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+}
+
+void VulkanRenderer::preparePostprocess(bool bloom)
+{
     if (bloom)
         prepareFilter(bloom_, PipelineType::Bloom, hdrColor_.view, clampSampler_);
-    const auto bind = [&](uint32_t binding, VkImageView view, VkImageView& bound)
+    const auto view = bloom ? bloom_.images[0].view : hdrColor_.view;
+    if (view != boundBloomView_)
     {
-        if (view != bound)
-        {
-            writeSampledImage(postprocessSet_, binding, view, clampSampler_);
-            bound = view;
-        }
-    };
-    bind(2, bloom ? bloom_.images[0].view : hdrColor_.view, boundBloomView_);
-    bind(3, selection ? selectionMask_.view : hdrColor_.view, boundSelectionView_);
+        writeSampledImage(postprocessSet_, 2, view, clampSampler_);
+        boundBloomView_ = view;
+    }
 }
 
 void VulkanRenderer::createSwapchain()
@@ -2256,11 +2256,11 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
 {
     FrameDraws lists;
     DrawCuller cameraCull{clip};
-    const auto selected = std::ranges::find_if(instances, [](const auto& instance)
-                                                { return instance.source->selected; });
     for (auto instance = instances.begin(); instance != instances.end(); ++instance)
     {
         const auto& source = *instance->source;
+        if (source.selected)
+            lists.selectedId = instance->objectId;
         const auto& model = models_[source.model.index];
         for (const auto& part : model.draws)
         {
@@ -2280,8 +2280,6 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
                 continue;
             }
             lists.needsTransmissionBackground |= transmission;
-            if (instance == selected && !blend)
-                lists.selection.push_back(item);
             if (blend)
             {
                 const auto center = source.nodeTransform(part.node) * glm::vec4(part.center, 1);
@@ -2365,6 +2363,10 @@ void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws, PipelineTyp
                                     pipelineLayout_, 0, 1, &descriptor, 0, nullptr);
             boundDescriptor = descriptor;
         }
+        float alphaCutoff = material.alphaMode == AlphaMode::Mask ? values.alphaCutoff : -1.0f;
+        // A blended pixel has no unique owner. Pick the nearest non-negligible layer.
+        if (type == PipelineType::Picking && material.alphaMode == AlphaMode::Blend)
+            alphaCutoff = 0.01f;
         const PushConstants constants{
             transform,
             values.baseColorFactor,
@@ -2373,8 +2375,8 @@ void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws, PipelineTyp
             values.emissiveFactor * values.emissiveStrength *
                 (settings.emissive ? settings.emissiveStrength : 0.0f),
             skinned ? instance.jointOffset + part.skin : 0,
-            material.alphaMode == AlphaMode::Mask ? values.alphaCutoff : -1.0f,
-            shadowView,
+            alphaCutoff,
+            type == PipelineType::Picking ? static_cast<int32_t>(instance.objectId) : shadowView,
             (transparent ? blendFlag : 0) | (material.unlit ? unlitFlag : 0) |
                 (part.flatMorphNormals ? flatMorphNormalsFlag : 0) |
                 (part.deriveTangent ? deriveTangentFlag : 0) |
@@ -2485,34 +2487,91 @@ void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 }
 
-void VulkanRenderer::recordSelection(std::span<const DrawItem> draws)
+void VulkanRenderer::recordPicking(const FrameDraws& draws)
 {
-    const bool multisampled = msaaSelectionMask_.view;
-    VkRenderingAttachmentInfo mask{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    mask.imageView = multisampled ? msaaSelectionMask_.view : selectionMask_.view;
-    mask.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    mask.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    mask.storeOp = multisampled ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
-    if (multisampled)
-    {
-        mask.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-        mask.resolveImageView = selectionMask_.view;
-        mask.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    }
+    // Single-sample visibility, independent of the scene's MSAA and depth buffer.
+    VkRenderingAttachmentInfo ids{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    ids.imageView = objectIds_.view;
+    ids.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    ids.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; // Zero is background.
+    ids.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    depth.imageView = depth_.view;
+    depth.imageView = pickingDepth_.view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    depth.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.clearValue.depthStencil.depth = 1.0f;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
     rendering.renderArea.extent = sceneExtent_;
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachments = &mask;
+    rendering.pColorAttachments = &ids;
     rendering.pDepthAttachment = &depth;
+    // Without an outline only the clicked pixel needs rasterization.
+    if (!draws.selectedId && draws.pickPixel)
+    {
+        rendering.renderArea = {*draws.pickPixel, {1, 1}};
+        vkCmdSetScissor(commandBuffer_, 0, 1, &rendering.renderArea);
+    }
     vkCmdBeginRendering(commandBuffer_, &rendering);
-    recordGeometry(draws, PipelineType::Selection);
+    recordGeometry(draws.opaque, PipelineType::Picking);
+    recordGeometry(draws.transmissive, PipelineType::Picking);
+    recordGeometry(draws.blended, PipelineType::Picking);
     vkCmdEndRendering(commandBuffer_);
+}
+
+void VulkanRenderer::recordPickCopy(VkOffset2D pixel)
+{
+    VkImageMemoryBarrier2 image{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    image.image = objectIds_.handle;
+    image.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    image.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    image.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    image.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    image.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    image.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+    image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &image;
+    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageOffset = {pixel.x, pixel.y, 0};
+    copy.imageExtent = {1, 1, 1};
+    vkCmdCopyImageToBuffer(commandBuffer_, objectIds_.handle, image.newLayout, pickReadback_.handle,
+                           1, &copy);
+
+    VkBufferMemoryBarrier2 buffer{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+    buffer.buffer = pickReadback_.handle;
+    buffer.size = sizeof(uint32_t);
+    buffer.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    buffer.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    buffer.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    buffer.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    buffer.srcQueueFamilyIndex = buffer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    dependency.imageMemoryBarrierCount = 0;
+    dependency.bufferMemoryBarrierCount = 1;
+    dependency.pBufferMemoryBarriers = &buffer;
+    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+}
+
+std::optional<uint32_t> VulkanRenderer::takePickResult()
+{
+    if (!std::exchange(pickPending_, false))
+        return {};
+    // The editor consumes the result before mutating the next frame's scene.
+    check(vkWaitForFences(device_, 1, &frameFence_, VK_TRUE, UINT64_MAX), "Wait for picking");
+    void* mapped;
+    check(vkMapMemory(device_, pickReadback_.memory, 0, sizeof(uint32_t), 0, &mapped),
+          "Map picking result");
+    uint32_t id;
+    std::memcpy(&id, mapped, sizeof(id));
+    vkUnmapMemory(device_, pickReadback_.memory);
+    return id;
 }
 
 void VulkanRenderer::updateColorLut()
@@ -2710,7 +2769,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
                             const std::function<void(VkCommandBuffer)>& overlay)
 {
     const bool hasTransmission = draws.needsTransmissionBackground;
-    const bool selected = !draws.selection.empty();
+    const bool picking = draws.needsPicking();
     check(vkResetCommandBuffer(commandBuffer_, 0), "Reset command buffer");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -2765,19 +2824,24 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     msaaBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     msaaBarrier.srcAccessMask =
         VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    auto selectionBarrier = barrier;
-    selectionBarrier.image = selectionMask_.handle;
-    auto msaaSelectionBarrier = msaaBarrier;
-    msaaSelectionBarrier.image = msaaSelectionMask_.handle;
-    std::array<VkImageMemoryBarrier2, 5> barriers{barrier, depthBarrier};
-    uint32_t barrierCount = 2;
+    auto idBarrier = barrier;
+    idBarrier.image = objectIds_.handle;
+    if (!picking)
+    {
+        // Keep the integer texture descriptor valid even when the outline is disabled.
+        idBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        idBarrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        idBarrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    }
+    std::array<VkImageMemoryBarrier2, 5> barriers{barrier, depthBarrier, idBarrier};
+    uint32_t barrierCount = 3;
     if (msaaColor_.handle)
         barriers[barrierCount++] = msaaBarrier;
-    if (selected)
+    if (picking)
     {
-        barriers[barrierCount++] = selectionBarrier;
-        if (msaaSelectionMask_.handle)
-            barriers[barrierCount++] = msaaSelectionBarrier;
+        auto pickDepthBarrier = depthBarrier;
+        pickDepthBarrier.image = pickingDepth_.handle;
+        barriers[barrierCount++] = pickDepthBarrier;
     }
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = barrierCount;
@@ -2802,8 +2866,8 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     depth.imageView = depth_.view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp = selected || hasTransmission ? VK_ATTACHMENT_STORE_OP_STORE
-                                                : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.storeOp = hasTransmission ? VK_ATTACHMENT_STORE_OP_STORE
+                                    : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depth.clearValue.depthStencil = {1.0f, 0};
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
     rendering.renderArea.extent = sceneExtent_;
@@ -2848,8 +2912,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
         color.loadOp = depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         if (sceneSamples_ != VK_SAMPLE_COUNT_1_BIT)
             color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        if (!selected)
-            depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         vkCmdBeginRendering(commandBuffer_, &rendering);
         vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2,
                                 1, &transmissionSets_[1], 0, nullptr);
@@ -2859,15 +2922,10 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     vkCmdEndRendering(commandBuffer_);
     profiler_.endPass(commandBuffer_, transparent ? "Transparent" : "Opaque");
 
-    if (selected)
+    if (picking)
     {
-        depthBarrier.oldLayout = depthBarrier.newLayout;
-        depthBarrier.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-        dependency.imageMemoryBarrierCount = 1;
-        dependency.pImageMemoryBarriers = &depthBarrier;
-        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-        recordSelection(draws.selection);
-        profiler_.endPass(commandBuffer_, "Selection");
+        recordPicking(draws);
+        profiler_.endPass(commandBuffer_, "Picking");
     }
 
     // Make the completed HDR scene readable, and acquire the swapchain color attachment.
@@ -2884,12 +2942,12 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     swapchainBarrier.srcAccessMask = 0;
     swapchainBarrier.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     swapchainBarrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    selectionBarrier = barrier;
-    selectionBarrier.image = selectionMask_.handle;
+    idBarrier = barrier;
+    idBarrier.image = objectIds_.handle;
     if (meterExposure)
         barrier.dstStageMask |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    const std::array postprocessBarriers{barrier, swapchainBarrier, selectionBarrier};
-    dependency.imageMemoryBarrierCount = selected ? 3 : 2;
+    const std::array postprocessBarriers{barrier, swapchainBarrier, idBarrier};
+    dependency.imageMemoryBarrierCount = picking ? 3 : 2;
     dependency.pImageMemoryBarriers = postprocessBarriers.data();
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 
@@ -2932,6 +2990,9 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     }
     vkCmdEndRendering(commandBuffer_);
 
+    if (draws.pickPixel)
+        recordPickCopy(*draws.pickPixel);
+
     barrier = swapchainBarrier;
     barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -2948,7 +3009,8 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
 
 void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::mat4& view,
                           const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
-                          const std::function<void(VkCommandBuffer)>& overlay)
+                          const std::function<void(VkCommandBuffer)>& overlay,
+                          std::optional<VkOffset2D> pickPixel)
 {
     int width, height;
     glfwGetFramebufferSize(window_, &width, &height);
@@ -3000,7 +3062,8 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             throw std::runtime_error("Too many pose values in the scene");
         if (scene.gpuMaterialCount > (UINT32_MAX >> materialIndexShift) + 1u - materialCount)
             throw std::runtime_error("Too many GPU materials in the scene");
-        drawInstances.push_back({&instance, joints.empty() ? 0 : static_cast<uint32_t>(jointCount),
+        drawInstances.push_back({&instance, static_cast<uint32_t>(drawInstances.size() + 1),
+                                 joints.empty() ? 0 : static_cast<uint32_t>(jointCount),
                                  weights.empty() ? 0 : static_cast<uint32_t>(morphCount),
                                  static_cast<uint32_t>(materialCount - 1), joints, weights,
                                  materials});
@@ -3190,7 +3253,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     {
         // The draw lists borrow models that the importer can append to on another thread.
         std::lock_guard lock(modelsMutex_);
-        const auto draws = collectDraws(drawInstances, view, scene.viewProjection, updateShadows);
+        auto draws = collectDraws(drawInstances, view, scene.viewProjection, updateShadows);
         profile.visible = static_cast<uint32_t>(draws.opaque.size() + draws.transmissive.size() +
                                                 draws.blended.size());
         profile.culled = draws.culled;
@@ -3206,15 +3269,20 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
                             -projection[3][2]};
         }
         scene.renderOptions.w = ssao;
-        const bool selected = !draws.selection.empty();
-        scene.renderOptions.y = selected;
-        preparePostprocess(bloom, selected);
+        if (pickPixel && uint32_t(pickPixel->x) < sceneExtent_.width &&
+            uint32_t(pickPixel->y) < sceneExtent_.height)
+            draws.pickPixel = pickPixel;
+        if (draws.needsPicking())
+            preparePicking(draws);
+        scene.renderOptions.y = draws.selectedId;
+        preparePostprocess(bloom);
         // The frame fence has completed; no GPU submission is reading this coherent memory.
         std::memcpy(sceneMapped_, &scene, sizeof(scene));
         recordStart = glfwGetTime();
         profile.prepareMs = (recordStart - prepareStart) * 1000.0 - profile.acquireMs;
         record(imageIndex, draws, viewport, bloom, meterExposure, aoProjection, shadowUpdates,
                overlay);
+        pickPending_ = draws.pickPixel.has_value();
     }
     const double submitStart = glfwGetTime();
     profile.recordMs = (submitStart - recordStart) * 1000.0;
@@ -3270,11 +3338,11 @@ void VulkanRenderer::destroyRenderTargets()
     destroyImage(hdrColor_);
     destroyImage(transmissionBackground_);
     destroyImage(msaaColor_);
-    destroyImage(selectionMask_);
-    destroyImage(msaaSelectionMask_);
+    destroyImage(objectIds_);
+    destroyImage(pickingDepth_);
     for (auto& image : bloom_.images)
         destroyImage(image);
-    boundBloomView_ = boundSelectionView_ = VK_NULL_HANDLE;
+    boundBloomView_ = VK_NULL_HANDLE;
 }
 
 void VulkanRenderer::destroySwapchain()
@@ -3305,7 +3373,7 @@ void VulkanRenderer::destroy()
         destroyPipelines(transparentPipelines_);
         destroyPipelines(depthPipelines_);
         vkDestroyPipeline(device_, opaqueSunDepth_, nullptr);
-        destroyPipelines(selectionPipelines_);
+        destroyPipelines(pickingPipelines_);
         vkDestroyPipeline(device_, bloom_.pipeline, nullptr);
         vkDestroyPipeline(device_, ssao_.pipeline, nullptr);
         vkDestroyPipeline(device_, postprocessPipeline_, nullptr);
@@ -3325,6 +3393,7 @@ void VulkanRenderer::destroy()
         if (exposureMapped_)
             vkUnmapMemory(device_, exposureReadback_.memory);
         destroyBuffer(exposureReadback_);
+        destroyBuffer(pickReadback_);
         destroyBuffer(jointBuffer_);
         destroyBuffer(morphWeightBuffer_);
         destroyBuffer(materialBuffer_);

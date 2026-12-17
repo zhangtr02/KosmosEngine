@@ -3,7 +3,7 @@
 
 [[vk::binding(0, 0)]] Sampler2D hdrScene;
 [[vk::binding(2, 0)]] Sampler2D bloomMap;
-[[vk::binding(3, 0)]] Sampler2D selectionMask;
+[[vk::binding(3, 0)]] Texture2D<uint> objectIds;
 [[vk::binding(4, 0)]] Sampler3D colorLut;
 
 float3 applyColorGrading(float3 exposed)
@@ -24,19 +24,19 @@ float4 fragmentMain(VertexOutput input) : SV_Target0
     if (scene.lighting.w > 0.0)
         radiance += bloomMap.Sample(input.uv).rgb * scene.lighting.w;
     float3 color = applyColorGrading(radiance * scene.lighting.y);
-    const float2 pixel = 1.5 * float2(ddx(input.uv.x), ddy(input.uv.y));
-    const float coverage = scene.renderOptions.y != 0 ? selectionMask.SampleLevel(input.uv, 0.0).r
-                                                       : 0.0;
-    if (coverage > 0.0)
+    const uint selected = scene.renderOptions.y;
+    if (selected != 0)
     {
-        const float2 x = float2(pixel.x, 0.0);
-        const float2 y = float2(0.0, pixel.y);
-        const float neighbors = min(
-            min(selectionMask.SampleLevel(input.uv - x, 0.0).r,
-                selectionMask.SampleLevel(input.uv + x, 0.0).r),
-            min(selectionMask.SampleLevel(input.uv - y, 0.0).r,
-                selectionMask.SampleLevel(input.uv + y, 0.0).r));
-        color = lerp(color, float3(1.0, 0.38, 0.045), saturate(coverage - neighbors));
+        uint width, height;
+        objectIds.GetDimensions(width, height);
+        const int2 p = int2(input.uv * float2(width, height));
+        const int2 last = int2(width, height) - 1;
+        if (objectIds.Load(int3(p, 0)) == selected &&
+            (objectIds.Load(int3(max(p - int2(1, 0), 0), 0)) != selected ||
+             objectIds.Load(int3(min(p + int2(1, 0), last), 0)) != selected ||
+             objectIds.Load(int3(max(p - int2(0, 1), 0), 0)) != selected ||
+             objectIds.Load(int3(min(p + int2(0, 1), last), 0)) != selected))
+            color = float3(1.0, 0.38, 0.045);
     }
     return float4(color, 1.0);
 }

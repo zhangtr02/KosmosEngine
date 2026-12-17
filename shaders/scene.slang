@@ -29,7 +29,7 @@ struct SceneData
     float4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     float4x4 pointViewProjections[6];
     float4x4 spotViewProjection;
-    uint4 renderOptions; // Light count, selection enabled, cascade count, SSAO enabled.
+    uint4 renderOptions; // Light count, selected object ID, cascade count, SSAO enabled.
     float4x4 worldToEnvironment;
 };
 

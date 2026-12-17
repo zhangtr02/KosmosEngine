@@ -68,7 +68,7 @@ foreach(TARGET IN ITEMS KosmosAssets KosmosRenderer KosmosEditor)
 endforeach()
 
 # Compile shaders offline; shader errors fail the build.
-foreach(SHADER IN ITEMS mesh standard standard_masked selection shadow ssao bloom postprocess metering prefilter brdf_lut)
+foreach(SHADER IN ITEMS mesh standard standard_masked picking shadow ssao bloom postprocess metering prefilter brdf_lut)
     set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${SHADER}.slang")
     set(DEFINES)
     if(SHADER STREQUAL "standard" OR SHADER STREQUAL "standard_masked")
@@ -80,9 +80,10 @@ foreach(SHADER IN ITEMS mesh standard standard_masked selection shadow ssao bloo
             list(APPEND DEFINES -DALPHA_MASK)
             set(STAGES fragment)
         endif()
-    elseif(SHADER STREQUAL "selection")
-        set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.slang")
-        set(STAGES fragment)
+    elseif(SHADER STREQUAL "picking")
+        set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.slang")
+        set(DEFINES -DPICKING)
+        set(STAGES vertex fragment)
     elseif(SHADER STREQUAL "mesh" OR SHADER STREQUAL "shadow" OR
        SHADER STREQUAL "ssao" OR SHADER STREQUAL "bloom" OR SHADER STREQUAL "postprocess")
         set(STAGES vertex fragment)
@@ -91,9 +92,6 @@ foreach(SHADER IN ITEMS mesh standard standard_masked selection shadow ssao bloo
     endif()
     foreach(STAGE IN LISTS STAGES)
         set(ENTRY "${STAGE}Main")
-        if(SHADER STREQUAL "selection")
-            set(ENTRY selectionMain)
-        endif()
         set(OUTPUT "${CMAKE_BINARY_DIR}/shaders/${SHADER}.${STAGE}.spv")
         add_custom_command(
             OUTPUT "${OUTPUT}"

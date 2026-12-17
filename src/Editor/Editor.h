@@ -61,7 +61,6 @@ class Editor
     void drawDetails();
     void drawAnimation(Object& object, const ModelScene& scene);
     void drawRenderingSettings();
-    std::optional<size_t> pickObject(const EditorViewport& view, glm::vec2 mouse) const;
 
     GLFWwindow* window_;
     VulkanRenderer& renderer_;

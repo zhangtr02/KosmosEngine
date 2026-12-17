@@ -108,7 +108,10 @@ class VulkanRenderer
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(queueMutex_); }
     void draw(std::span<const ModelInstance> scene, const glm::mat4& view,
               const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
-              const std::function<void(VkCommandBuffer)>& overlay = {});
+              const std::function<void(VkCommandBuffer)>& overlay = {},
+              std::optional<VkOffset2D> pickPixel = {});
+    // Viewport-local pixel in, one-based scene index out. Zero is background.
+    std::optional<uint32_t> takePickResult();
 
   private:
     enum class PipelineType
@@ -117,7 +120,7 @@ class VulkanRenderer
         Standard,
         StandardMasked,
         Transparent,
-        Selection,
+        Picking,
         Depth,
         Ssao,
         Bloom,
@@ -174,6 +177,7 @@ class VulkanRenderer
     struct RenderInstance
     {
         const ModelInstance* source;
+        uint32_t objectId;
         uint32_t jointOffset;
         uint32_t morphOffset;
         uint32_t materialOffset;
@@ -194,9 +198,12 @@ class VulkanRenderer
         std::vector<DrawItem> opaque;
         std::vector<DrawItem> transmissive;
         std::vector<DrawItem> blended;
-        std::vector<DrawItem> selection;
         std::vector<DrawItem> shadowCasters;
         bool needsTransmissionBackground = false;
+        uint32_t selectedId = 0;
+        std::optional<VkOffset2D> pickPixel;
+
+        bool needsPicking() const { return selectedId != 0 || pickPixel.has_value(); }
     };
     struct ShadowCaster
     {
@@ -260,7 +267,8 @@ class VulkanRenderer
     void prepareFilter(ScreenFilter& filter, PipelineType type, VkImageView source,
                        VkSampler sampler);
     void prepareSsao();
-    void preparePostprocess(bool bloom, bool selection);
+    void preparePicking(const FrameDraws& draws);
+    void preparePostprocess(bool bloom);
     void destroyRenderTargets();
     void createSwapchain();
     void destroySwapchain();
@@ -275,7 +283,8 @@ class VulkanRenderer
                         VkPipeline opaqueDepth = VK_NULL_HANDLE);
     void recordDepth(std::span<const DrawItem> draws, DepthPass type,
                      std::span<const glm::mat4> projections = {});
-    void recordSelection(std::span<const DrawItem> draws);
+    void recordPicking(const FrameDraws& draws);
+    void recordPickCopy(VkOffset2D pixel);
     void recordTransmissionBackground();
     void updateColorLut();
     void createExposureMeter();
@@ -303,7 +312,6 @@ class VulkanRenderer
     VkExtent2D extent_{};
     VkExtent2D sceneExtent_{};
     VkFormat depthFormat_{};
-    VkFormat selectionFormat_{};
     VkSampleCountFlagBits msaaSamples_ = VK_SAMPLE_COUNT_1_BIT;
     VkSampleCountFlagBits sceneSamples_ = VK_SAMPLE_COUNT_1_BIT;
     Image depth_;
@@ -327,8 +335,10 @@ class VulkanRenderer
     bool exposurePending_ = false;
     Image transmissionBackground_;
     Image msaaColor_;
-    Image selectionMask_;
-    Image msaaSelectionMask_;
+    Image objectIds_;
+    Image pickingDepth_;
+    Buffer pickReadback_;
+    bool pickPending_ = false;
     VkExtent2D halfExtent_{};
     Image aoDepth_;
     ScreenFilter ssao_;
@@ -355,7 +365,7 @@ class VulkanRenderer
     TopologyPipelines standardPipelines_{};
     TopologyPipelines maskedPipelines_{};
     TopologyPipelines transparentPipelines_{};
-    TopologyPipelines selectionPipelines_{};
+    TopologyPipelines pickingPipelines_{};
     TopologyPipelines depthPipelines_{};
     VkPipeline opaqueSunDepth_{};
     VkDescriptorSetLayout filterDescriptorLayout_{};
@@ -363,7 +373,6 @@ class VulkanRenderer
     VkDescriptorSetLayout postprocessDescriptorLayout_{};
     VkDescriptorSet postprocessSet_{};
     VkImageView boundBloomView_{};
-    VkImageView boundSelectionView_{};
     VkPipelineLayout postprocessPipelineLayout_{};
     VkPipeline postprocessPipeline_{};
     std::vector<VkImage> images_;

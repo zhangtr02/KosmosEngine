@@ -10,7 +10,6 @@ struct ViewportRay
 {
     glm::vec3 origin;
     glm::vec3 direction;
-    float nearDistance;
 };
 
 struct EditorViewport
@@ -37,7 +36,6 @@ struct EditorViewport
         const auto ndc = (mouse - origin) / size * 2.0f - 1.0f;
         const auto inverse = glm::inverse(view);
         const glm::vec3 direction(ndc.x * aspect * tanHalfFov, -ndc.y * tanHalfFov, -1.0f);
-        return {glm::vec3(inverse[3]), glm::normalize(glm::mat3(inverse) * direction),
-                nearPlane * glm::length(direction)};
+        return {glm::vec3(inverse[3]), glm::normalize(glm::mat3(inverse) * direction)};
     }
 };

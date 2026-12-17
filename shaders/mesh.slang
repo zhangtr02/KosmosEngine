@@ -250,14 +250,6 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
     return output;
 }
 
-[shader("fragment")]
-float4 selectionMain(VertexOutput input) : SV_Target0
-{
-    if (constants.alphaCutoff >= 0.0)
-        alphaTest(sampleBaseColor(input.baseUV, input.color).a);
-    return 1.0;
-}
-
 #ifndef STANDARD_MATERIAL
 float2 extraUv(VertexOutput input, uint slot)
 {

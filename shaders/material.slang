@@ -43,7 +43,11 @@ struct PushConstants
     float3 emissiveFactor; // Linear RGB, including material strength and the UI multiplier.
     uint jointOffset;
     float alphaCutoff;
+#ifdef PICKING
+    uint objectId;
+#else
     int shadowView;
+#endif
     uint flags;
     uint morphWeightOffset;
 };
