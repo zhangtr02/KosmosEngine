@@ -35,6 +35,7 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
 
 add_library(KosmosRenderer STATIC
     src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
+    src/Renderer/Exposure.cpp src/Renderer/Exposure.h
     src/Renderer/FrameProfiler.cpp src/Renderer/FrameProfiler.h
     src/Renderer/SphericalHarmonics.cpp src/Renderer/SphericalHarmonics.h
     src/Renderer/VulkanRenderer.cpp src/Renderer/VulkanRenderer.h)
@@ -67,7 +68,7 @@ foreach(TARGET IN ITEMS KosmosAssets KosmosRenderer KosmosEditor)
 endforeach()
 
 # Compile shaders offline; shader errors fail the build.
-foreach(SHADER IN ITEMS mesh standard standard_masked selection shadow ssao bloom postprocess prefilter brdf_lut)
+foreach(SHADER IN ITEMS mesh standard standard_masked selection shadow ssao bloom postprocess metering prefilter brdf_lut)
     set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${SHADER}.slang")
     set(DEFINES)
     if(SHADER STREQUAL "standard" OR SHADER STREQUAL "standard_masked")

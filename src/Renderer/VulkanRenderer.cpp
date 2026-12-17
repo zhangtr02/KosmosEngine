@@ -28,9 +28,8 @@ namespace
 {
 constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat aoFormat = VK_FORMAT_R16G16_SFLOAT; // Visibility and linear view depth.
-constexpr VkExtent2D exposureMeterExtent{32, 32};
-constexpr size_t exposureSampleCount = exposureMeterExtent.width * exposureMeterExtent.height;
-constexpr size_t exposureReadbackBytes = exposureSampleCount * sizeof(uint64_t);
+constexpr uint32_t meteringGroups = 512;
+constexpr size_t exposureReadbackBytes = meteringGroups * sizeof(glm::vec2);
 constexpr VkImageUsageFlags msaaColorUsage =
     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
 constexpr VkExtent2D shadowExtent{2048, 2048};
@@ -273,6 +272,21 @@ VkShaderModule loadShader(VkDevice device, const char* filename)
     VkShaderModule shader{};
     check(vkCreateShaderModule(device, &info, nullptr, &shader), "Create shader module");
     return shader;
+}
+
+VkPipeline createComputePipeline(VkDevice device, VkPipelineLayout layout, const char* filename)
+{
+    VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    info.stage.module = loadShader(device, filename);
+    info.stage.pName = "computeMain";
+    info.layout = layout;
+    VkPipeline pipeline{};
+    const auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+    vkDestroyShaderModule(device, info.stage.module, nullptr);
+    check(result, "Create compute pipeline");
+    return pipeline;
 }
 
 #ifndef NDEBUG
@@ -1122,12 +1136,10 @@ VulkanRenderer::Image VulkanRenderer::precomputeEnvironment(const char* shaderFi
     VkDescriptorPool pool{};
     VkPipelineLayout pipelineLayout{};
     VkPipeline pipeline{};
-    VkShaderModule shader{};
     const auto release = [&]
     {
         vkDestroyPipeline(device_, pipeline, nullptr);
         vkDestroyPipelineLayout(device_, pipelineLayout, nullptr);
-        vkDestroyShaderModule(device_, shader, nullptr);
         vkDestroyDescriptorPool(device_, pool, nullptr);
         vkDestroyDescriptorSetLayout(device_, layout, nullptr);
         for (auto view : mipViews)
@@ -1200,15 +1212,7 @@ VulkanRenderer::Image VulkanRenderer::precomputeEnvironment(const char* shaderFi
         pipelineLayoutInfo.pPushConstantRanges = &push;
         check(vkCreatePipelineLayout(device_, &pipelineLayoutInfo, nullptr, &pipelineLayout),
               "Create precompute pipeline layout");
-        shader = loadShader(device_, shaderFilename);
-        VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        info.stage.module = shader;
-        info.stage.pName = "computeMain";
-        info.layout = pipelineLayout;
-        check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline),
-              "Create precompute pipeline");
+        pipeline = createComputePipeline(device_, pipelineLayout, shaderFilename);
 
         beginUpload(commandBuffer_);
         VkImageMemoryBarrier2 source{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -1503,8 +1507,12 @@ void VulkanRenderer::createDescriptors()
     layout.pBindings = bindings.data();
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &descriptorLayout_),
           "Create descriptor layout");
-    const std::array postprocessBindings{bindings[0], bindings[1], bindings[2], bindings[3],
-                                         bindings[4]};
+    // Metering shares the HDR input with postprocessing and writes one sum per workgroup.
+    const VkDescriptorSetLayoutBinding meterOutput{
+        5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+    std::array postprocessBindings{bindings[0], bindings[1], bindings[2], bindings[3], bindings[4],
+                                   meterOutput};
+    postprocessBindings[0].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
     layout.bindingCount = static_cast<uint32_t>(postprocessBindings.size());
     layout.pBindings = postprocessBindings.data();
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &postprocessDescriptorLayout_),
@@ -1526,7 +1534,7 @@ void VulkanRenderer::createDescriptors()
     const std::array<VkDescriptorPoolSize, 3> sizes{{
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = 10; // Pose, postprocess, six filter and two transmission sets.
@@ -2524,15 +2532,21 @@ void VulkanRenderer::updateColorLut()
 
 void VulkanRenderer::createExposureMeter()
 {
-    exposureMeter_ = createImage(exposureMeterExtent, hdrFormat,
-                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                                     VK_IMAGE_USAGE_SAMPLED_BIT,
-                                 VK_IMAGE_ASPECT_COLOR_BIT);
+    meteringPipeline_ =
+        createComputePipeline(device_, postprocessPipelineLayout_, "metering.compute.spv");
     exposureReadback_ =
-        createBuffer(exposureReadbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        createBuffer(exposureReadbackBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     check(vkMapMemory(device_, exposureReadback_.memory, 0, exposureReadbackBytes, 0,
                       &exposureMapped_), "Map exposure readback");
+    const VkDescriptorBufferInfo buffer{exposureReadback_.handle, 0, exposureReadbackBytes};
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = postprocessSet_;
+    write.dstBinding = 5;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    write.pBufferInfo = &buffer;
+    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
 }
 
 void VulkanRenderer::updateExposure(bool enabled)
@@ -2540,78 +2554,38 @@ void VulkanRenderer::updateExposure(bool enabled)
     const bool sampleReady = std::exchange(exposurePending_, false);
     if (!enabled)
     {
-        colorGrading_.resetExposure();
+        exposure_.reset();
         return;
     }
     if (!sampleReady)
         return;
 
-    // The frame fence has completed. Measure linear HDR before Bloom or tone mapping.
-    std::array<uint64_t, exposureSampleCount> samples;
-    std::memcpy(samples.data(), exposureMapped_, exposureReadbackBytes);
-    colorGrading_.meter(samples, glfwGetTime());
+    // The frame fence has completed. Finish the reduction without another GPU wait.
+    std::array<glm::vec2, meteringGroups> partials;
+    std::memcpy(partials.data(), exposureMapped_, exposureReadbackBytes);
+    glm::dvec2 total(0.0);
+    for (const auto& partial : partials)
+        total += glm::dvec2(partial);
+    if (total.y > 0.0)
+        exposure_.meter(static_cast<float>(total.x / total.y), glfwGetTime());
 }
 
 void VulkanRenderer::recordExposureMeter()
 {
-    VkImageMemoryBarrier2 source{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    source.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    source.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    source.dstStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-    source.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-    source.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    source.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    source.srcQueueFamilyIndex = source.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    source.image = hdrColor_.handle;
-    source.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    auto target = source;
-    target.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
-    target.srcAccessMask = 0;
-    target.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    target.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    target.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    target.image = exposureMeter_.handle;
-    const std::array beforeBlit{source, target};
-    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    dependency.imageMemoryBarrierCount = static_cast<uint32_t>(beforeBlit.size());
-    dependency.pImageMemoryBarriers = beforeBlit.data();
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-
-    VkImageBlit region{};
-    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.srcOffsets[1] = {int32_t(sceneExtent_.width), int32_t(sceneExtent_.height), 1};
-    region.dstOffsets[1] =
-        {int32_t(exposureMeterExtent.width), int32_t(exposureMeterExtent.height), 1};
-    vkCmdBlitImage(commandBuffer_, hdrColor_.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                   exposureMeter_.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region,
-                   VK_FILTER_LINEAR);
-
-    target.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-    target.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    target.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-    target.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-    target.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    target.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &target;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-
-    VkBufferImageCopy copy{};
-    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.imageExtent = {exposureMeterExtent.width, exposureMeterExtent.height, 1};
-    vkCmdCopyImageToBuffer(commandBuffer_, exposureMeter_.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           exposureReadback_.handle, 1, &copy);
+    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, meteringPipeline_);
+    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            postprocessPipelineLayout_, 0, 1, &postprocessSet_, 0, nullptr);
+    vkCmdDispatch(commandBuffer_, meteringGroups, 1, 1);
 
     VkBufferMemoryBarrier2 readback{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
-    readback.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-    readback.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    readback.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    readback.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
     readback.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
     readback.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
     readback.srcQueueFamilyIndex = readback.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     readback.buffer = exposureReadback_.handle;
     readback.size = exposureReadbackBytes;
-    dependency.imageMemoryBarrierCount = 0;
-    dependency.pImageMemoryBarriers = nullptr;
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.bufferMemoryBarrierCount = 1;
     dependency.pBufferMemoryBarriers = &readback;
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
@@ -2913,18 +2887,17 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     selectionBarrier = barrier;
     selectionBarrier.image = selectionMask_.handle;
     if (meterExposure)
-    {
-        recordExposureMeter();
-        profiler_.endPass(commandBuffer_, "Metering");
-        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        barrier.srcStageMask |= VK_PIPELINE_STAGE_2_BLIT_BIT;
-        barrier.srcAccessMask |= VK_ACCESS_2_TRANSFER_READ_BIT;
-    }
+        barrier.dstStageMask |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     const std::array postprocessBarriers{barrier, swapchainBarrier, selectionBarrier};
     dependency.imageMemoryBarrierCount = selected ? 3 : 2;
     dependency.pImageMemoryBarriers = postprocessBarriers.data();
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 
+    if (meterExposure)
+    {
+        recordExposureMeter();
+        profiler_.endPass(commandBuffer_, "Metering");
+    }
     if (bloom)
     {
         recordFilter(bloom_, {0, 0, settings.bloomThreshold, 1});
@@ -2997,7 +2970,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
     updateColorLut();
-    const bool meterExposure = settings.autoExposure && !instances.empty();
+    const bool meterExposure = settings.exposure.automatic && !instances.empty();
     updateExposure(meterExposure);
     if (meterExposure && !exposureMapped_)
         createExposureMeter();
@@ -3072,7 +3045,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     const auto environmentToWorld = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
     scene.worldToEnvironment = glm::transpose(environmentToWorld);
     auto& count = scene.renderOptions.x;
-    constexpr float referenceExposure = ColorGrading::referenceExposure;
+    constexpr float referenceExposure = Exposure::referenceExposure;
     int localIndex = -1;
     float dominantIntensity = settings.sunIntensity;
     bool dominantCastsShadows = true;
@@ -3133,7 +3106,7 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
             localIndex = -1;
         scene.lights[count++] = dominant;
     }
-    const float exposure = colorGrading_.exposure(settings.exposure);
+    const float exposure = exposure_.multiplier(settings.exposure);
     const float environment = settings.environmentIntensity * referenceExposure;
     scene.lighting = {settings.diffuseIbl ? environment * settings.diffuseIblStrength : 0.0f,
                       exposure,
@@ -3336,6 +3309,7 @@ void VulkanRenderer::destroy()
         vkDestroyPipeline(device_, bloom_.pipeline, nullptr);
         vkDestroyPipeline(device_, ssao_.pipeline, nullptr);
         vkDestroyPipeline(device_, postprocessPipeline_, nullptr);
+        vkDestroyPipeline(device_, meteringPipeline_, nullptr);
         vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
         vkDestroyPipelineLayout(device_, filterPipelineLayout_, nullptr);
         vkDestroyPipelineLayout(device_, postprocessPipelineLayout_, nullptr);
@@ -3351,7 +3325,6 @@ void VulkanRenderer::destroy()
         if (exposureMapped_)
             vkUnmapMemory(device_, exposureReadback_.memory);
         destroyBuffer(exposureReadback_);
-        destroyImage(exposureMeter_);
         destroyBuffer(jointBuffer_);
         destroyBuffer(morphWeightBuffer_);
         destroyBuffer(materialBuffer_);

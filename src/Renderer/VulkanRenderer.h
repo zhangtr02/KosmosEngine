@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ColorGrading.h"
+#include "Exposure.h"
 #include "FrameProfiler.h"
 #include "Model.h"
 #include <array>
@@ -62,9 +63,9 @@ struct RenderSettings
     static constexpr int maxShadowCascades = 4;
 
     float verticalFovDegrees = 45.0f;
+    ExposureSettings exposure;
     glm::vec3 sunDirection{0.65f, -1.0f, 0.15f}; // Light rays in environment space.
     glm::vec3 sunColor{0.955f, 0.828f, 0.768f};
-    float exposure = 1.0f; // Manual exposure or multiplier on the metered exposure.
     WhiteBalance whiteBalance;
     float bloomStrength = 0.05f;
     float bloomThreshold = 1.0f;
@@ -80,7 +81,6 @@ struct RenderSettings
     float environmentIntensity = 6000.0f; // Lux for an HDR sample of 1.
     float environmentRotationDegrees = 0.0f; // Yaw around world +Y.
     float shadowFilterRadius = 1.0f; // Approximate shadow-map texels.
-    bool autoExposure = true;
     bool bloom = true;
     bool diffuseIbl = true;
     bool specularIbl = true;
@@ -318,10 +318,10 @@ class VulkanRenderer
     std::array<std::vector<glm::vec4>, RenderSettings::maxShadowCascades> sunCasterPlanes_;
     std::optional<LocalShadowKey> cachedLocalShadow_;
     Image hdrColor_;
-    Image exposureMeter_;
+    VkPipeline meteringPipeline_{};
     Buffer exposureReadback_;
     void* exposureMapped_{};
-    ColorGrading colorGrading_;
+    Exposure exposure_;
     Image colorLut_;
     WhiteBalance lutWhiteBalance_;
     bool exposurePending_ = false;

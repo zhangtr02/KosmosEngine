@@ -166,34 +166,3 @@ std::vector<uint64_t> ColorGrading::makeLut(WhiteBalance balance)
             }
     return pixels;
 }
-
-void ColorGrading::meter(std::span<const uint64_t> linearRgba16f, double now)
-{
-    constexpr glm::vec3 luminanceWeights(0.2126f, 0.7152f, 0.0722f);
-    float logLuminanceSum = 0.0f;
-    uint32_t count = 0;
-    for (uint64_t packed : linearRgba16f)
-    {
-        const glm::vec3 rgb(glm::unpackHalf4x16(packed));
-        const float luminance = glm::dot(rgb, luminanceWeights);
-        // Ignore the cleared background.
-        if (luminance <= 0.0f || !std::isfinite(luminance))
-            continue;
-        logLuminanceSum += std::log2(luminance);
-        ++count;
-    }
-    if (count == 0)
-        return;
-
-    const float target = std::clamp(std::log2(middleGray) - logLuminanceSum / float(count),
-                                    -16.0f, 16.0f);
-    const float delta = static_cast<float>(std::clamp(now - sampleTime_, 0.0, 0.25));
-    sampleTime_ = now;
-    const float weight = 1.0f - std::exp(-4.0f * delta);
-    meteredStops_ = glm::mix(meteredStops_.value_or(target), target, weight);
-}
-
-float ColorGrading::exposure(float multiplier) const
-{
-    return multiplier * std::exp2(meteredStops_.value_or(0.0f));
-}

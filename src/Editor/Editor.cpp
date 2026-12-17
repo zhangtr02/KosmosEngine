@@ -771,14 +771,29 @@ void Editor::drawPerformance()
 void Editor::drawRenderingSettings()
 {
     auto& settings = renderer_.settings;
-    drawPropertyCheckbox({"Auto exposure", "Adapt to the scene's brightness."},
-                         settings.autoExposure);
-    float exposureStops = std::log2(settings.exposure);
-    if (drawNumber({{"Exposure", settings.autoExposure ? "Compensation in stops."
-                                                      : "In stops. +1 doubles exposure."},
-                    -16.0f, settings.autoExposure ? 3.0f : 16.0f, 0.1f, "%+.1f"}, exposureStops))
-        settings.exposure = std::exp2(exposureStops);
+    auto& exposure = settings.exposure;
+    ImGui::SeparatorText("Camera");
+    drawNumber({{"FOV", "Vertical field of view."}, 10.0f, 120.0f, 0.5f, "%.1f deg"},
+               settings.verticalFovDegrees);
+    drawPropertyCheckbox({"Auto exposure", "Adapt to the scene's brightness."}, exposure.automatic);
+    if (exposure.automatic)
+    {
+        drawNumber({{"Compensation", "Adjust metered exposure. +1 EV doubles brightness."},
+                    -16.0f, 3.0f, 0.1f, "%+.1f EV"}, exposure.compensation);
+    }
+    else
+    {
+        drawNumber({{"Aperture", "Lower f-numbers let in more light."},
+                    1.0f, 32.0f, 0.1f, "f/%.1f"}, exposure.aperture);
+        int shutter = static_cast<int>(std::round(1.0f / exposure.shutterSeconds));
+        if (drawNumber({{"Shutter speed", "Enter 125 for 1/125 second."},
+                        1, 1000, 1.0f, "1/%d s"}, shutter))
+            exposure.shutterSeconds = 1.0f / float(shutter);
+        drawNumber({{"ISO", "Higher sensitivity increases exposure."},
+                    25.0f, 6400.0f, 5.0f, "%.0f"}, exposure.iso);
+    }
 
+    ImGui::Separator();
     // Commit once when editing ends so dragging does not rebuild the CPU LUT every frame.
     int temperature = pendingTemperature_.value_or(
         static_cast<int>(std::round(settings.whiteBalance.temperature * 100.0f)));
