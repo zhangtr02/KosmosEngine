@@ -1835,7 +1835,8 @@ void VulkanRenderer::createPipeline(PipelineType type)
             VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = geometry;
         depth.depthWriteEnable = geometry && !transparent;
-        depth.depthCompareOp = VK_COMPARE_OP_LESS;
+        // Camera passes use reversed Z. The shared depth pipeline also renders forward-Z shadows.
+        depth.depthCompareOp = VK_COMPARE_OP_GREATER;
         VkPipelineColorBlendAttachmentState attachment{};
         attachment.blendEnable = transparent;
         attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
@@ -1853,10 +1854,11 @@ void VulkanRenderer::createPipeline(PipelineType type)
         blend.attachmentCount = depthOnly ? 0 : 1;
         blend.pAttachments = &attachment;
         const std::array states{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
-                                VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE};
+                                VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE,
+                                VK_DYNAMIC_STATE_DEPTH_COMPARE_OP};
         VkPipelineDynamicStateCreateInfo dynamic{
             VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-        dynamic.dynamicStateCount = geometry ? 4 : 2;
+        dynamic.dynamicStateCount = depthOnly ? 5 : geometry ? 4 : 2;
         dynamic.pDynamicStates = states.data();
         VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         rendering.colorAttachmentCount = depthOnly ? 0 : 1;
@@ -2280,20 +2282,26 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
                 continue;
             }
             lists.needsTransmissionBackground |= transmission;
-            if (blend)
+            if (!blend && transmission)
             {
-                const auto center = source.nodeTransform(part.node) * glm::vec4(part.center, 1);
-                const float depth = (view * center).z;
-                item.viewDepth = std::isfinite(depth) ? depth : 0.0f;
-                lists.blended.push_back(item);
-            }
-            else if (transmission)
                 lists.transmissive.push_back(item);
-            else
-                lists.opaque.push_back(item);
+                continue;
+            }
+            const auto center = source.nodeTransform(part.node) * glm::vec4(part.center, 1);
+            const float depth = (view * center).z;
+            item.viewDepth = std::isfinite(depth) ? depth : 0.0f;
+            (blend ? lists.blended : lists.opaque).push_back(item);
         }
     }
-    // Visible view-space Z is negative, so ascending order draws farthest first.
+    // Front to back, preserving submission order within each bucket. The top 10 float bits
+    // retain the exponent and one mantissa bit, giving two buckets per doubling of distance.
+    const auto zBucket = [](const DrawItem& item)
+    {
+        const float distance = std::max(0.0f, -item.viewDepth);
+        return std::bit_cast<uint32_t>(distance) >> 22;
+    };
+    std::ranges::stable_sort(lists.opaque, {}, zBucket);
+    // Blending still needs the full view-space Z, farthest (most negative) first.
     std::ranges::stable_sort(lists.blended, {}, &DrawItem::viewDepth);
     return lists;
 }
@@ -2439,7 +2447,7 @@ void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    depth.clearValue.depthStencil = {1.0f, 0};
+    depth.clearValue.depthStencil = {camera ? 0.0f : 1.0f, 0};
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
     rendering.renderArea.extent = extent;
     rendering.layerCount = 1;
@@ -2448,6 +2456,7 @@ void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type
     const VkRect2D scissor{{0, 0}, extent};
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
+    vkCmdSetDepthCompareOp(commandBuffer_, camera ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS);
     std::vector<DrawItem> visibleCasters;
     for (uint32_t layer = 0; layer < layers; ++layer)
     {
@@ -2499,7 +2508,7 @@ void VulkanRenderer::recordPicking(const FrameDraws& draws)
     depth.imageView = pickingDepth_.view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.clearValue.depthStencil.depth = 1.0f;
+    depth.clearValue.depthStencil.depth = 0.0f;
     depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
     rendering.renderArea.extent = sceneExtent_;
@@ -2868,7 +2877,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depth.storeOp = hasTransmission ? VK_ATTACHMENT_STORE_OP_STORE
                                     : VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    depth.clearValue.depthStencil = {1.0f, 0};
+    depth.clearValue.depthStencil = {0.0f, 0};
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
     rendering.renderArea.extent = sceneExtent_;
     rendering.layerCount = 1;
@@ -3097,10 +3106,11 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
     const float boundsRadius = std::max(glm::length(boundsExtent), 0.001f);
     const float cameraFar =
         glm::distance(cameraPosition, boundsCenter) + 2.0f * boundsRadius + 10.0f;
+    // Swap the perspective limits to map the near plane to 1 and the far plane to 0.
     auto projection =
         glm::perspective(glm::radians(settings.verticalFovDegrees),
-                         float(viewport.extent.width) / float(viewport.extent.height), nearPlane,
-                         cameraFar);
+                         float(viewport.extent.width) / float(viewport.extent.height), cameraFar,
+                         nearPlane);
     projection[1][1] *= -1.0f;
     SceneData scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
     // Rotate the Sun into the world, and rotate lookup directions back into the environment.
@@ -3265,8 +3275,8 @@ void VulkanRenderer::draw(std::span<const ModelInstance> instances, const glm::m
         {
             prepareSsao();
             // Inverse focal lengths and the two coefficients for linearizing Vulkan depth.
-            aoProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], -projection[2][2],
-                            -projection[3][2]};
+            aoProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
+                            projection[3][2]};
         }
         scene.renderOptions.w = ssao;
         if (pickPixel && uint32_t(pickPixel->x) < sceneExtent_.width &&

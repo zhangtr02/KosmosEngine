@@ -13,7 +13,8 @@ float3 viewPosition(float2 uv)
 {
     const float4 p = parameters.filter;
     const float depth = source.SampleLevel(uv, 0.0).r;
-    const float z = depth < 1.0 ? p.w / max(p.z - depth, 1e-8) : 0.0;
+    // Reversed Z stores p.w / viewDistance - p.z. Zero is the cleared background.
+    const float z = depth > 0.0 ? p.w / (depth + p.z) : 0.0;
     return float3((2.0 * uv - 1.0) * p.xy, 1.0) * z;
 }
 

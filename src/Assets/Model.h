@@ -134,7 +134,7 @@ struct Draw
     uint32_t indexCount{};
     int32_t vertexOffset{};
     uint32_t materialIndex{};
-    glm::vec3 center{}; // Mesh-local center for transparency sorting.
+    glm::vec3 center{}; // Mesh-local center for opaque and transparent sorting.
     uint32_t node{};
     uint32_t skin = noSkin;                // First joint of this skin in the scene palette.
     uint32_t morphCount{};
