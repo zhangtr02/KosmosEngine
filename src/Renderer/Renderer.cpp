@@ -196,8 +196,6 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     GpuScene scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
     const auto lights =
         prepareLights(scene, instances, settings, exposure_.multiplier(settings.exposure));
-    const auto shadowUpdates = shadowCache_.update(scene, instances, camera, settings, lights);
-    const bool updateShadows = !shadowUpdates.sun.empty() || !shadowUpdates.local.empty();
     const bool bloom = scene.lighting.w > 0.0f;
     double recordStart;
     {
@@ -209,12 +207,18 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
             instance.parts = model.draws;
             instance.definitions = model.materials;
         }
-        auto draws = buildRenderQueue(drawInstances, view, scene.viewProjection, updateShadows);
+        auto renderables = prepareRenderables(drawInstances, scene.viewProjection);
+        const auto shadowUpdates =
+            shadowCache_.update(scene, renderables, camera, settings, lights);
+        auto draws = buildRenderQueue(renderables, view);
+        for (const auto& instance : drawInstances)
+            if (instance.source->selected)
+                draws.selectedId = instance.objectId;
         profile.visible = static_cast<uint32_t>(draws.opaque.size() + draws.transmissive.size() +
                                                 draws.blended.size());
         profile.culled = draws.culled;
         const bool ssao = settings.ssao && !draws.opaque.empty();
-        if ((updateShadows || ssao) && !depthPipelines_.front())
+        if ((!shadowUpdates.empty() || ssao) && !depthPipelines_.front())
             createPipeline(PipelineType::Depth);
         glm::vec4 aoProjection(0.0f);
         if (ssao)

@@ -18,36 +18,51 @@ struct RenderInstance
     std::span<const Draw> parts{};
     std::span<const Material> definitions{};
 };
-struct DrawItem
+
+// Frame-local data shared by camera, picking and shadow draws. Bit 0 is the camera,
+// the remaining bits identify individual shadow views.
+struct Renderable
 {
+    static constexpr uint32_t cameraBit = 1;
     const RenderInstance* instance;
     const Draw* part;
+    const Aabb* bounds;
+    glm::mat4 transform;
+    bool mirrored;
+    bool doubleSided;
+    bool blend;
+    bool transmission;
+    uint32_t visibility = 0;
+
+    // Material groups on a rigid node share its local bounds and transform.
+    bool sharesBounds(const Renderable& other) const
+    {
+        return instance == other.instance && bounds == other.bounds;
+    }
+    bool intersects(const glm::mat4& clip, std::span<const Plane> planes = {}) const;
+    bool castsShadow() const { return !blend && !transmission; }
+};
+
+struct DrawItem
+{
+    const Renderable* renderable;
     float viewDepth{};
 };
+
 struct RenderQueue
 {
     uint32_t culled = 0;
     std::vector<DrawItem> opaque;
     std::vector<DrawItem> transmissive;
     std::vector<DrawItem> blended;
-    std::vector<DrawItem> shadowCasters;
     bool needsTransmissionBackground = false;
     uint32_t selectedId = 0;
     std::optional<glm::ivec2> pickPixel;
 
     bool needsPicking() const { return selectedId != 0 || pickPixel.has_value(); }
 };
-struct DrawCuller
-{
-    const glm::mat4& clip;
-    std::span<const Plane> casterPlanes{};
-    const ModelInstance* testedInstance{};
-    uint32_t testedNode{};
-    bool nodeOutside{};
 
-    bool visible(const ModelInstance& instance, const Draw& part);
-};
-
-// Items borrow the instance and its model data through command recording.
-RenderQueue buildRenderQueue(std::span<const RenderInstance> instances, const glm::mat4& view,
-                             const glm::mat4& clip, bool collectShadowCasters);
+// Keep both the instances and renderables alive through command recording.
+std::vector<Renderable> prepareRenderables(std::span<const RenderInstance> instances,
+                                           const glm::mat4& clip);
+RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm::mat4& view);

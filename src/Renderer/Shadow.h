@@ -1,10 +1,7 @@
 #pragma once
 
-#include "Math/Plane.h"
+#include "RenderQueue.h"
 #include "RenderSettings.h"
-#include "RenderTypes.h"
-#include <array>
-#include <optional>
 #include <vector>
 
 struct GpuScene;
@@ -25,41 +22,55 @@ struct ShadowLights
     int local;
 };
 
+struct ShadowPass
+{
+    DepthPass type;
+    uint32_t layer;
+    std::vector<DrawItem> draws;
+};
+
 struct ShadowUpdates
 {
-    std::span<const glm::mat4> sun;
-    DepthPass localType{};
-    std::span<const glm::mat4> local;
+    std::vector<ShadowPass> sun;
+    std::vector<ShadowPass> local;
+    bool empty() const { return sun.empty() && local.empty(); }
 };
 
 class ShadowCache
 {
   public:
-    // Returned projections borrow scene and contain only maps that need redrawing.
-    ShadowUpdates update(GpuScene& scene, std::span<const ModelInstance> instances,
+    ShadowUpdates update(GpuScene& scene, std::span<Renderable> renderables,
                          const RenderView& camera, const RenderSettings& settings,
                          ShadowLights lights);
-    std::span<const Plane> casterPlanes(size_t layer) const { return sunCasterPlanes_[layer]; }
 
   private:
-    struct ShadowCaster
-    {
-        size_t model;
-        glm::mat4 transform;
-        uint32_t variant;
-        uint64_t poseRevision;
-        bool operator==(const ShadowCaster&) const = default;
-    };
-    struct LocalShadowKey
+    struct View
     {
         DepthPass type;
-        glm::vec4 positionFar;
-        glm::mat4 spotProjection;
-        bool operator==(const LocalShadowKey&) const = default;
+        uint32_t layer;
+        glm::mat4 clip;
+        std::vector<Plane> planes;
+        glm::vec4 positionFar{}; // Local lights write normalized radial distance.
+        bool operator==(const View&) const = default;
     };
-    void updateShadowCasters(std::span<const ModelInstance> scene);
-    std::vector<ShadowCaster> shadowCasters_;
-    std::vector<glm::mat4> cachedSunShadows_;
-    std::array<std::vector<Plane>, RenderSettings::maxShadowCascades> sunCasterPlanes_;
-    std::optional<LocalShadowKey> cachedLocalShadow_;
+    struct Caster
+    {
+        size_t model;
+        size_t part;
+        glm::mat4 transform;
+        uint64_t poseRevision;
+        float alpha;
+        float cutoff;
+        bool doubleSided;
+        bool operator==(const Caster&) const = default;
+    };
+    struct CachedCaster
+    {
+        Caster state;
+        uint32_t visibility{};
+    };
+    static Caster casterState(const Renderable& item);
+    uint32_t updateVisibility(std::span<Renderable> renderables, uint32_t changedViews);
+    std::vector<View> views_;
+    std::vector<CachedCaster> casters_;
 };

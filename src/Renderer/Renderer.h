@@ -124,8 +124,7 @@ class Renderer
     void submitAndPresent(uint32_t imageIndex, bool suboptimal, bool meterExposure);
     void recordGeometry(std::span<const DrawItem> draws, PipelineType type, int shadowView = -1,
                         VkPipeline opaqueDepth = VK_NULL_HANDLE);
-    void recordDepth(std::span<const DrawItem> draws, DepthPass type,
-                     std::span<const glm::mat4> projections = {});
+    void recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer = 0);
     void recordPicking(const RenderQueue& draws);
     void recordPickCopy(VkOffset2D pixel);
     void recordTransmissionBackground();

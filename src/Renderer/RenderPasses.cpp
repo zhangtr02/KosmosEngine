@@ -2,7 +2,7 @@
 #include "ShaderTypes.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
-#include <cmath>
+#include <bit>
 #include <cstring>
 
 namespace
@@ -79,18 +79,15 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
     VkFrontFace boundWinding = VK_FRONT_FACE_MAX_ENUM;
     for (const auto& item : draws)
     {
-        const auto& instance = *item.instance;
-        const auto& part = *item.part;
+        const auto& renderable = *item.renderable;
+        const auto& instance = *renderable.instance;
+        const auto& part = *renderable.part;
         const auto& source = *instance.source;
         const auto& model = models_[source.model.index];
         const auto& material = model.materials[part.materialIndex];
         const auto& values = instance.materials[part.materialIndex];
         const auto materialIndex = values.gpuIndex ? instance.materialOffset + values.gpuIndex : 0;
         const bool skinned = part.skin != noSkin;
-        const auto transform = skinned ? source.transform : source.nodeTransform(part.node);
-        const float determinant = glm::determinant(glm::mat3(transform));
-        if (!std::isfinite(determinant))
-            continue;
         const bool depthOnly = opaqueDepth && material.alphaMode == AlphaMode::Opaque &&
                                part.topology == PrimitiveTopology::Triangles;
         const auto topology = static_cast<size_t>(part.topology);
@@ -105,7 +102,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             boundPipeline = pipeline;
         }
         // Cube projections omit the screen Y flip. A mirrored node also reverses winding.
-        const bool clockwise = (shadowView >= 0) != (determinant < 0.0f);
+        const bool clockwise = (shadowView >= 0) != renderable.mirrored;
         if (&model != boundModel)
         {
             const VkDeviceSize offset = 0;
@@ -113,9 +110,8 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             vkCmdBindIndexBuffer(commandBuffer_, model.indices.handle, 0, VK_INDEX_TYPE_UINT32);
             boundModel = &model;
         }
-        const VkCullModeFlags cull = material.doubleSided && values.advanced.transmission.y == 0.0f
-                                         ? VK_CULL_MODE_NONE
-                                         : VK_CULL_MODE_BACK_BIT;
+        const VkCullModeFlags cull =
+            renderable.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
         if (cull != boundCull)
         {
             vkCmdSetCullMode(commandBuffer_, cull);
@@ -133,7 +129,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         if (type == PipelineType::Picking && material.alphaMode == AlphaMode::Blend)
             alphaCutoff = 0.01f;
         const DrawConstants constants{
-            transform,
+            renderable.transform,
             values.baseColorFactor,
             glm::vec4(values.normalScale, values.metallicFactor, values.roughnessFactor,
                       settings.ambientOcclusion ? values.occlusionStrength : 0.0f),
@@ -173,14 +169,12 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
     }
 }
 
-void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type,
-                           std::span<const glm::mat4> projections)
+void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer)
 {
     const bool camera = type == DepthPass::Camera;
     const bool sun = type == DepthPass::Directional;
     const bool point = type == DepthPass::Point, spot = type == DepthPass::Spot;
     const auto extent = camera ? halfExtent_ : (point || spot) ? pointShadowExtent : shadowExtent;
-    const uint32_t layers = camera ? 1u : static_cast<uint32_t>(projections.size());
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     barrier.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     barrier.srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
@@ -195,7 +189,8 @@ void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type,
                     : spot  ? spotShadowMap_.handle
                     : point ? pointShadowMap_.handle
                             : shadowMap_.handle;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, layers};
+    // Discard only the layer we are about to clear. Other layers can be cache hits.
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, layer, 1};
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &barrier;
@@ -215,33 +210,17 @@ void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type,
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
     vkCmdSetDepthCompareOp(commandBuffer_, camera ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS);
-    std::vector<DrawItem> visibleCasters;
-    for (uint32_t layer = 0; layer < layers; ++layer)
-    {
-        // The opaque list is already camera-culled. Shadows need per-light culling.
-        auto visible = draws;
-        int depthView = cameraDepthView;
-        depth.imageView = aoDepth_.view;
-        if (!camera)
-        {
-            visibleCasters.clear();
-            DrawCuller lightCull{projections[layer]};
-            if (sun)
-                lightCull.casterPlanes = shadowCache_.casterPlanes(layer);
-            for (const auto& caster : draws)
-                if (lightCull.visible(*caster.instance->source, *caster.part))
-                    visibleCasters.push_back(caster);
-            visible = visibleCasters;
-            depth.imageView = spot    ? spotShadowMap_.view
-                              : point ? pointShadowFaces_[layer]
-                                      : shadowLayers_[layer];
-            depthView = spot ? spotShadowView : point ? int(layer) : -1 - int(layer);
-        }
-        vkCmdBeginRendering(commandBuffer_, &rendering);
-        recordGeometry(visible, PipelineType::Depth, depthView,
-                       sun ? opaqueSunDepth_ : VK_NULL_HANDLE);
-        vkCmdEndRendering(commandBuffer_);
-    }
+    depth.imageView = camera  ? aoDepth_.view
+                      : spot  ? spotShadowMap_.view
+                      : point ? pointShadowFaces_[layer]
+                              : shadowLayers_[layer];
+    const int depthView = camera  ? cameraDepthView
+                          : spot  ? spotShadowView
+                          : point ? int(layer)
+                                  : -1 - int(layer);
+    vkCmdBeginRendering(commandBuffer_, &rendering);
+    recordGeometry(draws, PipelineType::Depth, depthView, sun ? opaqueSunDepth_ : VK_NULL_HANDLE);
+    vkCmdEndRendering(commandBuffer_);
 
     barrier.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     barrier.newLayout = camera ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
@@ -765,12 +744,14 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
 
     if (!shadows.sun.empty())
     {
-        recordDepth(draws.shadowCasters, DepthPass::Directional, shadows.sun);
+        for (const auto& pass : shadows.sun)
+            recordDepth(pass.draws, pass.type, pass.layer);
         profiler_.endPass(commandBuffer_, "Sun shadows");
     }
     if (!shadows.local.empty())
     {
-        recordDepth(draws.shadowCasters, shadows.localType, shadows.local);
+        for (const auto& pass : shadows.local)
+            recordDepth(pass.draws, pass.type, pass.layer);
         profiler_.endPass(commandBuffer_, "Local shadows");
     }
     // A zero projection disables both the depth and filter passes.

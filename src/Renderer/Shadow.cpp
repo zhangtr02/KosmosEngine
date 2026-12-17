@@ -5,8 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
-#include <iterator>
-#include <limits>
+#include <utility>
 
 namespace
 {
@@ -115,99 +114,173 @@ auto fitDirectionalCascades(GpuScene& scene, const RenderView& camera,
     }
     return planes;
 }
-} // namespace
 
-void ShadowCache::updateShadowCasters(std::span<const ModelInstance> scene)
+DepthPass fitLocalShadow(GpuScene& scene, const RenderView& camera, int shadowIndex)
 {
-    const auto caster = [](const ModelInstance& instance)
+    const auto& light = scene.lights[shadowIndex];
+    const glm::vec3 position(light.positionRange);
+    const float range = light.positionRange.w;
+    // Unlimited lights still need a finite shadow volume that covers the scene.
+    const float shadowRange = range > 0.0f ? range
+                                           : glm::distance(position, camera.bounds.center()) +
+                                                 std::max(camera.bounds.radius(), 0.001f);
+    const float far = std::max(shadowRange, 0.01f);
+    const float near = std::min(0.05f, far * 0.01f);
+    // Wide spot cones use the cube map to avoid a nearly singular perspective projection.
+    const bool spot = light.directionType.w == static_cast<float>(PunctualLightType::Spot) &&
+                      light.cone.y >= glm::cos(glm::radians(maxSpotShadowAngle));
+    const float angle = spot ? std::max(glm::acos(light.cone.y), glm::radians(0.1f)) : 0.0f;
+    scene.localShadowProjection = {spot ? 1.0f : 0.0f, glm::tan(angle), far, 0.0f};
+    if (spot)
     {
-        return ShadowCaster{instance.model.index, instance.transform, instance.materialVariant,
-                            instance.pose ? instance.pose->revision : 0};
-    };
-    if (std::ranges::equal(scene, shadowCasters_, {}, caster))
-        return;
-    cachedSunShadows_.clear();
-    cachedLocalShadow_.reset();
-    shadowCasters_.clear();
-    std::ranges::transform(scene, std::back_inserter(shadowCasters_), caster);
+        auto clip = glm::perspective(2.0f * angle, 1.0f, near, far);
+        clip[1][1] *= -1.0f;
+        const glm::vec3 direction(light.directionType);
+        const glm::vec3 up =
+            std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+        scene.spotViewProjection = clip * glm::lookAt(position, position + direction, up);
+    }
+    else
+    {
+        // Vulkan cube face order: +X, -X, +Y, -Y, +Z, -Z. Keep projection Y as-is.
+        const auto clip = glm::perspective(glm::radians(90.0f), 1.0f, near, far);
+        const std::array<glm::vec3, 6> directions{
+            {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
+        const std::array<glm::vec3, 6> up{
+            {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}}};
+        for (size_t face = 0; face < directions.size(); ++face)
+            scene.pointViewProjections[face] =
+                clip * glm::lookAt(position, position + directions[face], up[face]);
+    }
+    return spot ? DepthPass::Spot : DepthPass::Point;
 }
 
-ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<const ModelInstance> instances,
+// Bit zero belongs to the camera. All cascades and cube faces fit in one mask.
+static_assert(1 + RenderSettings::maxShadowCascades + 6 <= 32);
+uint32_t shadowBit(size_t view) { return 2u << view; }
+} // namespace
+
+ShadowCache::Caster ShadowCache::casterState(const Renderable& item)
+{
+    const auto& instance = *item.instance;
+    const auto& source = *instance.source;
+    const auto& part = *item.part;
+    const auto& material = instance.definitions[part.materialIndex];
+    const auto& values = instance.materials[part.materialIndex];
+    const bool masked = material.alphaMode == AlphaMode::Mask;
+    // For rigid geometry, the matrix captures motion without invalidating unrelated nodes.
+    const bool animated = part.skin != noSkin || part.morphCount || (masked && values.animatedUv);
+    return {source.model.index,
+            size_t(&part - instance.parts.data()),
+            item.transform,
+            animated && source.pose ? source.pose->revision : 0,
+            masked ? values.baseColorFactor.a : 1.0f,
+            masked ? values.alphaCutoff : -1.0f,
+            item.doubleSided};
+}
+
+ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> renderables,
                                   const RenderView& camera, const RenderSettings& settings,
                                   ShadowLights lights)
 {
-    const int directionalIndex = lights.directional;
-    const int localIndex = lights.local;
-    ShadowUpdates shadowUpdates;
-    const bool directionalShadow = settings.shadows && directionalIndex >= 0 && !instances.empty();
-    const int shadowIndex = settings.shadows ? localIndex : -1;
-    scene.shadowParams = {directionalShadow ? float(directionalIndex) : -1.0f,
-                          settings.shadowNormalBias,
+    std::vector<View> views;
+    const int sun = settings.shadows && !renderables.empty() ? lights.directional : -1;
+    const int local = settings.shadows ? lights.local : -1;
+    scene.shadowParams = {float(sun), settings.shadowNormalBias,
                           settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
-    if (directionalShadow || shadowIndex >= 0)
-        updateShadowCasters(instances);
-    if (directionalShadow)
+    if (sun >= 0)
     {
-        auto planes = fitDirectionalCascades(scene, camera, settings, directionalIndex);
-        const auto cascades = std::span<const glm::mat4>(scene.directionalViewProjections)
-                                  .first(scene.renderOptions.z);
-        // The camera silhouette can move even when the snapped projection stays unchanged.
-        if (!std::ranges::equal(cachedSunShadows_, cascades) || sunCasterPlanes_ != planes)
-        {
-            cachedSunShadows_.assign(cascades.begin(), cascades.end());
-            sunCasterPlanes_ = std::move(planes);
-            shadowUpdates.sun = cascades;
-        }
+        auto planes = fitDirectionalCascades(scene, camera, settings, sun);
+        for (uint32_t i = 0; i < scene.renderOptions.z; ++i)
+            views.push_back({DepthPass::Directional, i, scene.directionalViewProjections[i],
+                             std::move(planes[i])});
     }
-    scene.localShadowParams = {float(shadowIndex), settings.shadowBias, 0.0f, 0.0f};
-    if (shadowIndex >= 0)
+    scene.localShadowParams = {float(local), settings.shadowBias, 0.0f, 0.0f};
+    if (local >= 0)
     {
-        const auto& light = scene.lights[shadowIndex];
-        const glm::vec3 position(light.positionRange);
-        const float range = light.positionRange.w;
-        // Unlimited lights still need a finite shadow volume that covers the scene.
-        const float shadowRange = range > 0.0f ? range
-                                               : glm::distance(position, camera.bounds.center()) +
-                                                     std::max(camera.bounds.radius(), 0.001f);
-        const float far = std::max(shadowRange, 0.01f);
-        const float near = std::min(0.05f, far * 0.01f);
-        // Wide spot cones use the cube map to avoid a nearly singular perspective projection.
-        const bool spot = light.directionType.w == static_cast<float>(PunctualLightType::Spot) &&
-                          light.cone.y >= glm::cos(glm::radians(maxSpotShadowAngle));
-        const float angle = spot ? std::max(glm::acos(light.cone.y), glm::radians(0.1f)) : 0.0f;
-        scene.localShadowProjection = {spot ? 1.0f : 0.0f, glm::tan(angle), far, 0.0f};
-        if (spot)
+        const auto type = fitLocalShadow(scene, camera, local);
+        const glm::vec4 positionFar(glm::vec3(scene.lights[local].positionRange),
+                                    scene.localShadowProjection.z);
+        if (type == DepthPass::Spot)
+            views.push_back({type, 0, scene.spotViewProjection, {}, positionFar});
+        else
+            for (uint32_t i = 0; i < scene.pointViewProjections.size(); ++i)
+                views.push_back({type, i, scene.pointViewProjections[i], {}, positionFar});
+    }
+
+    uint32_t changedViews = 0;
+    // A snapped projection can stay fixed while its caster silhouette changes.
+    for (size_t i = 0; i < views.size(); ++i)
+        if (i >= views_.size() || views[i] != views_[i])
+            changedViews |= shadowBit(i);
+    views_ = std::move(views);
+    if (views_.empty())
+    {
+        casters_.clear();
+        return {};
+    }
+
+    const auto dirty = updateVisibility(renderables, changedViews);
+    ShadowUpdates updates;
+    for (size_t i = 0; i < views_.size(); ++i)
+    {
+        if (!(dirty & shadowBit(i)))
+            continue;
+        const auto& view = views_[i];
+        auto& passes = view.type == DepthPass::Directional ? updates.sun : updates.local;
+        // Even an empty dirty layer needs a depth clear.
+        auto& pass = passes.emplace_back(ShadowPass{view.type, view.layer, {}});
+        for (const auto& item : renderables)
+            if (item.visibility & shadowBit(i))
+                pass.draws.push_back({&item});
+    }
+    return updates;
+}
+
+uint32_t ShadowCache::updateVisibility(std::span<Renderable> renderables, uint32_t changedViews)
+{
+    // Cache only values, never pointers into the previous frame. Reordering can cause
+    // extra redraws, but cannot reuse the wrong caster.
+    uint32_t dirty = changedViews;
+    size_t index = 0;
+    const Renderable* lastCaster = nullptr;
+    for (auto& item : renderables)
+    {
+        if (!item.castsShadow())
+            continue;
+        const auto state = casterState(item);
+        const bool added = index == casters_.size();
+        if (added)
+            casters_.emplace_back();
+        auto& cached = casters_[index++];
+        const bool changed = added || state != cached.state;
+        if (changed || changedViews)
         {
-            auto clip = glm::perspective(2.0f * angle, 1.0f, near, far);
-            clip[1][1] *= -1.0f;
-            const glm::vec3 direction(light.directionType);
-            const glm::vec3 up =
-                std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-            scene.spotViewProjection = clip * glm::lookAt(position, position + direction, up);
-        }
-        const auto type = spot ? DepthPass::Spot : DepthPass::Point;
-        const LocalShadowKey key{type, glm::vec4(position, far),
-                                 spot ? scene.spotViewProjection : glm::mat4(1.0f)};
-        if (cachedLocalShadow_ != key)
-        {
-            cachedLocalShadow_ = key;
-            shadowUpdates.localType = type;
-            if (spot)
-                shadowUpdates.local = {&scene.spotViewProjection, 1};
+            uint32_t visible = 0;
+            if (lastCaster && item.sharesBounds(*lastCaster))
+                visible = lastCaster->visibility & ~Renderable::cameraBit;
             else
             {
-                // Vulkan cube face order: +X, -X, +Y, -Y, +Z, -Z. Keep projection Y as-is.
-                const auto clip = glm::perspective(glm::radians(90.0f), 1.0f, near, far);
-                const std::array<glm::vec3, 6> directions{
-                    {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
-                const std::array<glm::vec3, 6> up{
-                    {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}}};
-                for (size_t face = 0; face < directions.size(); ++face)
-                    scene.pointViewProjections[face] =
-                        clip * glm::lookAt(position, position + directions[face], up[face]);
-                shadowUpdates.local = scene.pointViewProjections;
+                for (size_t i = 0; i < views_.size(); ++i)
+                {
+                    const auto bit = shadowBit(i);
+                    const auto& view = views_[i];
+                    if (!changed && !(changedViews & bit))
+                        visible |= cached.visibility & bit;
+                    else if (item.intersects(view.clip, view.planes))
+                        visible |= bit;
+                }
             }
+            // Clear old shadows too when a caster leaves a layer.
+            if (changed)
+                dirty |= cached.visibility | visible;
+            cached = {state, visible};
         }
+        item.visibility |= cached.visibility;
+        lastCaster = &item;
     }
-    return shadowUpdates;
+    for (size_t i = index; i < casters_.size(); ++i)
+        dirty |= casters_[i].visibility;
+    casters_.resize(index);
+    return dirty;
 }
