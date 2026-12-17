@@ -134,6 +134,7 @@ struct SkinJoint
     uint32_t node;
     glm::mat4 inverseBind{1.0f};
     std::optional<ModelBounds> meshBounds;
+    uint32_t morphNode = noParentNode;
 };
 
 enum class AnimationTarget

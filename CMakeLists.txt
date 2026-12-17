@@ -16,10 +16,11 @@ find_program(SLANGC_EXECUTABLE NAMES slangc
     HINTS "$ENV{VULKAN_SDK}/Bin" REQUIRED)
 
 add_library(KosmosAssets STATIC
-    src/Assets/Model.h
+    src/Assets/Model.cpp src/Assets/Model.h
     src/Assets/Scene.cpp src/Assets/Scene.h
     src/Assets/ImportFiles.cpp src/Assets/ImportFiles.h
     src/Assets/GltfImporter.cpp src/Assets/GltfImporter.h
+    src/Assets/GltfData.cpp src/Assets/GltfData.h
     src/Assets/FbxImporter.cpp src/Assets/FbxImporter.h
     src/Assets/TextureImporter.cpp src/Assets/TextureImporter.h
     src/Assets/Tangents.cpp src/Assets/Tangents.h

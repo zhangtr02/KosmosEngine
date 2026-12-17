@@ -25,6 +25,9 @@ struct Vertex
     glm::vec4 weights{0.0f};
     std::array<uint32_t, 2> morph{}; // First delta and target count.
     uint32_t advancedUv{};           // First packed UV pair plus one.
+
+    void addInfluence(uint16_t joint, float weight);
+    bool normalizeWeights();
 };
 
 struct MorphDelta
@@ -46,7 +49,8 @@ enum class TextureEncoding
     Standard,
     BasisKtx2,
     WebP,
-    Dds
+    Dds,
+    Rgba8
 };
 
 struct TextureSource
@@ -56,11 +60,13 @@ struct TextureSource
     TextureEncoding encoding = TextureEncoding::Standard;
     bool srgb = true;
     bool flatNormal = false; // Fallback: flat normal when true, otherwise white.
+    glm::uvec2 extent{};     // Only for raw RGBA pixels packed during import.
     bool hasImage() const { return !path.empty() || embedded.data; }
     bool operator==(const TextureSource& other) const
     {
         return path == other.path && embedded == other.embedded && encoding == other.encoding &&
-               srgb == other.srgb && (hasImage() || flatNormal == other.flatNormal);
+               srgb == other.srgb && extent == other.extent &&
+               (hasImage() || flatNormal == other.flatNormal);
     }
 };
 
@@ -176,6 +182,10 @@ struct Model
     ModelBounds bounds{};
     glm::vec3 center{};
     float radius{};
+
+    uint32_t addTexture(TextureSource texture);
+    glm::vec3 restPosition(const Draw& draw, const Vertex& vertex) const;
+    void includeJointBounds(const Draw& draw, const Vertex& vertex);
 };
 
 enum class ImportStage

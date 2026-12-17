@@ -166,6 +166,15 @@ DecodedTexture decodeTexture(const TextureSource& source, uint32_t maxDimension)
     {
         if (source.encoding == TextureEncoding::Standard)
             return decodeStandard(source, maxDimension);
+        if (source.encoding == TextureEncoding::Rgba8)
+        {
+            const auto size = source.extent;
+            checkDimensions(size.x, size.y, maxDimension);
+            if (!source.embedded.data ||
+                source.embedded.size != size_t(size.x) * size.y * rgbaBytes)
+                throw std::runtime_error("Invalid packed texture");
+            return {size.x, size.y, source.embedded.data, source.embedded.size, {}};
+        }
 
         auto data = source.embedded.data;
         size_t size = source.embedded.size;
@@ -241,7 +250,7 @@ bool hasDdsCutout(const TextureSource& source)
                 return true;
         }
     }
-    // Some Bistro color textures have an unused alpha channel filled with zeros.
+    // A uniformly zero channel can be unused padding in legacy DDS color maps.
     return false;
 }
 

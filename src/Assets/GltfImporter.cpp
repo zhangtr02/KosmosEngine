@@ -1,6 +1,7 @@
 #include "GltfImporter.h"
-#include "Tangents.h"
 #include "../../3rdparty/cgltf_json.h"
+#include "GltfData.h"
+#include "Tangents.h"
 
 #include <algorithm>
 #include <bit>
@@ -8,12 +9,10 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
-#include <draco/compression/decode.h>
 #include <fstream>
 #include <glm/gtc/type_ptr.hpp>
 #include <limits>
 #include <memory>
-#include <meshoptimizer.h>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -21,6 +20,9 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+
+using gltf::PrimitiveData;
+using gltf::readAccessor;
 
 namespace
 {
@@ -75,106 +77,6 @@ EncodedImage decodeDataImage(const cgltf_options& options, std::string_view uri)
         cgltf_load_buffer_base64(&options, size, payload.data(), &bytes) != cgltf_result_success)
         return {};
     return {std::shared_ptr<const uint8_t>(static_cast<uint8_t*>(bytes), std::free), size};
-}
-
-bool decodeMeshoptView(cgltf_data& data, cgltf_buffer_view& view)
-{
-    const auto& compressed = view.meshopt_compression;
-    if (!compressed.buffer || !compressed.buffer->data || !compressed.size || !compressed.count ||
-        !compressed.stride || view.size % compressed.stride != 0 ||
-        view.size / compressed.stride != compressed.count ||
-        compressed.offset > compressed.buffer->size ||
-        compressed.size > compressed.buffer->size - compressed.offset)
-        return false;
-
-    const auto* bytes = static_cast<const uint8_t*>(compressed.buffer->data) + compressed.offset;
-    // cgltf owns this override and releases it with the rest of the model buffers.
-    auto* decoded = data.memory.alloc_func(data.memory.user_data, view.size);
-    if (!decoded)
-        throw std::bad_alloc();
-    view.data = decoded;
-    const auto count = compressed.count, stride = compressed.stride;
-    int result;
-    switch (compressed.mode)
-    {
-    case cgltf_meshopt_compression_mode_attributes:
-        result = meshopt_decodeVertexBuffer(decoded, count, stride, bytes, compressed.size);
-        break;
-    case cgltf_meshopt_compression_mode_triangles:
-        result = meshopt_decodeIndexBuffer(decoded, count, stride, bytes, compressed.size);
-        break;
-    case cgltf_meshopt_compression_mode_indices:
-        result = meshopt_decodeIndexSequence(decoded, count, stride, bytes, compressed.size);
-        break;
-    default:
-        return false;
-    }
-    if (result != 0)
-        return false;
-
-    switch (compressed.filter)
-    {
-    case cgltf_meshopt_compression_filter_none:
-        break;
-    case cgltf_meshopt_compression_filter_octahedral:
-        meshopt_decodeFilterOct(decoded, count, stride);
-        break;
-    case cgltf_meshopt_compression_filter_quaternion:
-        meshopt_decodeFilterQuat(decoded, count, stride);
-        break;
-    case cgltf_meshopt_compression_filter_exponential:
-        meshopt_decodeFilterExp(decoded, count, stride);
-        break;
-    case cgltf_meshopt_compression_filter_color:
-        meshopt_decodeFilterColor(decoded, count, stride);
-        break;
-    default:
-        return false;
-    }
-    return true;
-}
-
-template <typename Apply> bool applySparse(const cgltf_accessor& accessor, Apply apply)
-{
-    if (!accessor.is_sparse)
-        return true;
-
-    const auto& sparse = accessor.sparse;
-    cgltf_accessor keys{};
-    keys.type = cgltf_type_scalar;
-    keys.component_type = sparse.indices_component_type;
-    keys.count = sparse.count;
-    keys.offset = sparse.indices_byte_offset;
-    keys.buffer_view = sparse.indices_buffer_view;
-    keys.stride = cgltf_component_size(keys.component_type);
-
-    // Sparse replacement values are packed even when the base accessor is interleaved.
-    auto values = accessor;
-    values.is_sparse = false;
-    values.count = sparse.count;
-    values.offset = sparse.values_byte_offset;
-    values.buffer_view = sparse.values_buffer_view;
-    values.stride = cgltf_calc_size(values.type, values.component_type);
-
-    const auto hasData = [](const cgltf_accessor& packed)
-    {
-        const auto* view = packed.buffer_view;
-        return view && packed.stride && packed.offset <= view->size &&
-               packed.count <= (view->size - packed.offset) / packed.stride &&
-               cgltf_buffer_view_data(view);
-    };
-    if (!hasData(keys) || !hasData(values))
-        return false;
-
-    size_t previous = 0;
-    for (size_t i = 0; i < sparse.count; ++i)
-    {
-        const auto target = cgltf_accessor_read_index(&keys, i);
-        if (target >= accessor.count || (i != 0 && target <= previous) || !apply(values, i, target))
-            return false;
-        previous = target;
-    }
-    return true;
 }
 
 std::pair<PrimitiveTopology, uint64_t> primitiveLayout(cgltf_primitive_type type, uint64_t count)
@@ -233,22 +135,6 @@ void expandPrimitiveIndices(cgltf_primitive_type type, size_t count, std::span<u
     }
 }
 
-template <typename ComponentPointer>
-bool readAccessor(const cgltf_accessor& accessor, size_t count, ComponentPointer output)
-{
-    auto base = accessor;
-    base.is_sparse = false;
-    const auto components = cgltf_num_components(accessor.type);
-    const auto read = [&](const cgltf_accessor& values, size_t row, size_t target)
-    {
-        return cgltf_accessor_read_float(&values, row, output(target), components) != 0;
-    };
-    for (size_t i = 0; i < count; ++i)
-        if (!read(base, i, i))
-            return false;
-    return applySparse(accessor, read);
-}
-
 bool readInstanceTransforms(const cgltf_mesh_gpu_instancing& source, std::span<glm::mat4> matrices)
 {
     std::vector<NodeTransform> transforms(matrices.size());
@@ -257,7 +143,12 @@ bool readInstanceTransforms(const cgltf_mesh_gpu_instancing& source, std::span<g
     {
         const std::string_view name(attribute.name);
         const auto& accessor = *attribute.data;
-        if (accessor.component_type != cgltf_component_type_r_32f)
+        if (name.starts_with('_'))
+            continue;
+        const bool normalizedRotation = name == "ROTATION" && accessor.normalized &&
+                                        (accessor.component_type == cgltf_component_type_r_8 ||
+                                         accessor.component_type == cgltf_component_type_r_16);
+        if (accessor.component_type != cgltf_component_type_r_32f && !normalizedRotation)
             return false;
         if (name == "ROTATION")
         {
@@ -456,9 +347,13 @@ bool readAnimationTrack(const cgltf_animation_sampler& sampler, AnimationTrack& 
     const bool cubic = track.interpolation == AnimationInterpolation::CubicSpline;
     const size_t stride = cubic ? 3 : 1;
     const auto component = output.component_type;
-    const bool normalized = output.normalized &&
-                            ((rotation && component == cgltf_component_type_r_16) ||
-                             (weights && component == cgltf_component_type_r_8u));
+    const bool normalized =
+        output.normalized &&
+        ((rotation &&
+          (component == cgltf_component_type_r_8 || component == cgltf_component_type_r_16)) ||
+         (weights &&
+          (component == cgltf_component_type_r_8 || component == cgltf_component_type_r_8u ||
+           component == cgltf_component_type_r_16 || component == cgltf_component_type_r_16u)));
     const bool componentValid =
         target == Visibility
             ? component == cgltf_component_type_r_8u &&
@@ -514,8 +409,6 @@ bool readAnimationTrack(const cgltf_animation_sampler& sampler, AnimationTrack& 
     for (size_t i = 0; i < track.values.size(); ++i)
     {
         auto& value = track.values[i];
-        if (normalized)
-            value = glm::max(value, glm::vec4(-1.0f));
         for (glm::length_t c = 0; c < static_cast<glm::length_t>(cgltf_num_components(type)); ++c)
             if (!std::isfinite(value[c]))
                 return false;
@@ -530,175 +423,53 @@ bool readAnimationTrack(const cgltf_animation_sampler& sampler, AnimationTrack& 
     return true;
 }
 
-draco::DataType dracoDataType(cgltf_component_type type)
-{
-    switch (type)
-    {
-    case cgltf_component_type_r_16u:
-        return draco::DT_UINT16;
-    case cgltf_component_type_r_32f:
-        return draco::DT_FLOAT32;
-    default:
-        return draco::DT_INVALID;
-    }
-}
-
-struct PrimitiveData
-{
-    const cgltf_primitive& source;
-    std::unique_ptr<draco::Mesh> mesh;
-
-    bool decode(size_t vertexCount, size_t indexCount)
-    {
-        if (!source.has_draco_mesh_compression)
-            return true;
-        const auto* view = source.draco_mesh_compression.buffer_view;
-        if (!view || !view->buffer || view->offset > view->buffer->size || !view->size ||
-            view->size > view->buffer->size - view->offset)
-            return false;
-        const auto* bytes = cgltf_buffer_view_data(view);
-        if (!bytes)
-            return false;
-        draco::DecoderBuffer buffer;
-        buffer.Init(reinterpret_cast<const char*>(bytes), view->size);
-        auto decoded = draco::Decoder().DecodeMeshFromBuffer(&buffer);
-        if (!decoded.ok())
-            return false;
-        mesh = std::move(decoded).value();
-        return mesh && mesh->num_points() == vertexCount && mesh->num_faces() == indexCount / 3;
-    }
-
-    bool readIndices(std::span<uint32_t> indices) const
-    {
-        const auto* accessor = source.indices;
-        if (!mesh)
-        {
-            if (accessor)
-                return cgltf_accessor_unpack_indices(accessor, indices.data(), sizeof(uint32_t),
-                                                     indices.size()) == indices.size();
-            std::iota(indices.begin(), indices.end(), 0u);
-            return true;
-        }
-        if (!accessor || (accessor->component_type != cgltf_component_type_r_16u &&
-                          accessor->component_type != cgltf_component_type_r_32u))
-            return false;
-        const auto limit = accessor->component_type == cgltf_component_type_r_16u ? UINT16_MAX
-                                                                                 : UINT32_MAX;
-        for (uint32_t i = 0; i < mesh->num_faces(); ++i)
-        {
-            const auto& face = mesh->face(draco::FaceIndex(i));
-            for (size_t corner = 0; corner < 3; ++corner)
-            {
-                const auto index = face[corner].value();
-                if (index > limit)
-                    return false;
-                indices[static_cast<size_t>(i) * 3 + corner] = index;
-            }
-        }
-        return true;
-    }
-
-    template <typename ComponentPointer>
-    bool read(const cgltf_accessor& accessor, cgltf_attribute_type type, int set,
-              ComponentPointer output) const
-    {
-        const auto components = cgltf_num_components(accessor.type);
-        const bool signedNormalized =
-            accessor.normalized && (accessor.component_type == cgltf_component_type_r_8 ||
-                                    accessor.component_type == cgltf_component_type_r_16);
-        const auto& extension = source.draco_mesh_compression;
-        const auto mappings = std::span(extension.attributes, extension.attributes_count);
-        const auto mapping =
-            std::ranges::find_if(mappings,
-                                 [&](const cgltf_attribute& attribute)
-                                 {
-                                     return attribute.type == type && attribute.index == set;
-                                 });
-        if (mesh && mapping != mappings.end())
-        {
-            const auto* attribute = mesh->GetAttributeByUniqueId(mapping->draco_id);
-            if (!attribute || attribute->num_components() != components ||
-                attribute->data_type() != dracoDataType(accessor.component_type))
-                return false;
-            draco::GeometryAttribute values = *attribute;
-            values.set_normalized(accessor.normalized != 0);
-            for (uint32_t i = 0; i < accessor.count; ++i)
-            {
-                const auto index = attribute->mapped_index(draco::PointIndex(i));
-                if (index.value() >= attribute->size() ||
-                    !values.ConvertValue(index, static_cast<int8_t>(components), output(i)))
-                    return false;
-            }
-        }
-        else if (!readAccessor(accessor, accessor.count, output))
-            return false;
-
-        if (signedNormalized)
-            for (size_t i = 0; i < accessor.count; ++i)
-                for (auto& value : std::span(output(i), components))
-                    value = std::max(value, -1.0f);
-        return true;
-    }
-
-    template <typename Vector>
-    bool read(const cgltf_accessor* accessor, cgltf_attribute_type type, std::span<Vertex> vertices,
-              Vector Vertex::* member) const
-    {
-        return !accessor || read(*accessor, type, 0,
-                                 [&](size_t i)
-                                 {
-                                     return glm::value_ptr(vertices[i].*member);
-                                 });
-    }
-};
-
 bool readSkinInfluences(const PrimitiveData& geometry, std::span<Vertex> vertices,
                         size_t jointCount)
 {
-    const auto* joints = cgltf_find_accessor(&geometry.source, cgltf_attribute_type_joints, 0);
-    const auto* weights = cgltf_find_accessor(&geometry.source, cgltf_attribute_type_weights, 0);
-    if (!joints || !weights || joints->type != cgltf_type_vec4 ||
-        weights->type != cgltf_type_vec4 || joints->normalized ||
-        (joints->component_type != cgltf_component_type_r_8u &&
-         joints->component_type != cgltf_component_type_r_16u))
+    std::vector<glm::vec4> indices(vertices.size()), weights(vertices.size());
+    int sets = 0;
+    for (const auto& attr : std::span(geometry.source.attributes, geometry.source.attributes_count))
+        if (attr.type == cgltf_attribute_type_joints || attr.type == cgltf_attribute_type_weights)
+            ++sets;
+    if (!sets || sets % 2)
         return false;
-    if (weights->component_type != cgltf_component_type_r_32f &&
-        !(weights->normalized && (weights->component_type == cgltf_component_type_r_8u ||
-                                  weights->component_type == cgltf_component_type_r_16u)))
-        return false;
-
-    std::vector<glm::vec4> indices(vertices.size());
-    if (!geometry.read(*joints, cgltf_attribute_type_joints, 0,
-                       [&](size_t i)
-                       {
-                           return glm::value_ptr(indices[i]);
-                       }) ||
-        !geometry.read(weights, cgltf_attribute_type_weights, vertices, &Vertex::weights))
-        return false;
-    for (size_t i = 0; i < vertices.size(); ++i)
+    for (int set = 0; set < sets / 2; ++set)
     {
-        auto& vertex = vertices[i];
-        for (int c = 0; c < 4; ++c)
-        {
-            const auto index = static_cast<uint16_t>(indices[i][c]);
-            const float weight = vertex.weights[c];
-            if (index >= jointCount || !std::isfinite(weight) || weight < 0.0f || weight > 1.0f)
-                return false;
-            vertex.joints[c] = index;
-        }
-        const float sum = glm::dot(vertex.weights, glm::vec4(1.0f));
-        if (sum <= 0.0f)
+        const auto* j = cgltf_find_accessor(&geometry.source, cgltf_attribute_type_joints, set);
+        const auto* w = cgltf_find_accessor(&geometry.source, cgltf_attribute_type_weights, set);
+        if (!j || !w || j->type != cgltf_type_vec4 || w->type != cgltf_type_vec4 || j->normalized ||
+            (j->component_type != cgltf_component_type_r_8u &&
+             j->component_type != cgltf_component_type_r_16u))
             return false;
-        vertex.weights /= sum;
+        if (w->component_type != cgltf_component_type_r_32f &&
+            !(w->normalized && (w->component_type == cgltf_component_type_r_8u ||
+                                w->component_type == cgltf_component_type_r_16u)))
+            return false;
+        if (!geometry.read(*j, cgltf_attribute_type_joints, set,
+                           [&](size_t i)
+                           {
+                               return glm::value_ptr(indices[i]);
+                           }) ||
+            !geometry.read(*w, cgltf_attribute_type_weights, set,
+                           [&](size_t i)
+                           {
+                               return glm::value_ptr(weights[i]);
+                           }))
+            return false;
+        for (size_t i = 0; i < vertices.size(); ++i)
+            for (int c = 0; c < 4; ++c)
+            {
+                const auto joint = static_cast<uint16_t>(indices[i][c]);
+                const float weight = weights[i][c];
+                if (joint >= jointCount || !std::isfinite(weight) || weight < 0 || weight > 1)
+                    return false;
+                vertices[i].addInfluence(joint, weight);
+            }
     }
+    for (auto& vertex : vertices)
+        if (!vertex.normalizeWeights())
+            return false;
     return true;
-}
-
-template <typename Visit> void forEachInfluence(const Vertex& vertex, Visit visit)
-{
-    for (int c = 0; c < 4; ++c)
-        if (const auto weight = vertex.weights[c]; weight > 0.0f)
-            visit(vertex.joints[c], weight);
 }
 
 bool readMorphTargets(const cgltf_primitive& primitive, std::span<Vertex> vertices,
@@ -751,8 +522,6 @@ bool readMorphTargets(const cgltf_primitive& primitive, std::span<Vertex> vertic
                 {
                     if (!std::isfinite(delta[axis]))
                         return false;
-                    if (accessor.normalized)
-                        delta[axis] = std::max(delta[axis], -1.0f);
                 }
             }
         }
@@ -764,26 +533,6 @@ bool readMorphTargets(const cgltf_primitive& primitive, std::span<Vertex> vertic
         }
     }
     return true;
-}
-
-glm::vec3 restPosition(const Model& model, const Draw& draw, const Vertex& vertex)
-{
-    const auto& scene = model.scene;
-    const auto offset = scene.nodes[draw.node].morphOffset;
-    glm::vec4 position(vertex.position, 1.0f);
-    for (uint32_t target = 0; target < vertex.morph[1]; ++target)
-        position += model.morphDeltas[vertex.morph[0] + target].position *
-                    scene.restWeights[offset + target];
-    if (draw.skin == noSkin)
-        return glm::vec3(scene.restWorld[draw.node] * position);
-    glm::vec3 result(0.0f);
-    forEachInfluence(vertex,
-                     [&](uint16_t joint, float weight)
-                     {
-                         result +=
-                             weight * glm::vec3(scene.restJoints[draw.skin + joint] * position);
-                     });
-    return result;
 }
 
 TextureSampler readSampler(const cgltf_sampler* source)
@@ -1015,10 +764,14 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
     if (progress)
         progress(ImportStage::BuildingMeshes);
     bool pointerRequired = false;
+    bool meshoptRequired = false, dracoRequired = false;
     for (cgltf_size i = 0; i < data->extensions_required_count; ++i)
     {
         const std::string_view extension = data->extensions_required[i];
         pointerRequired |= extension == "KHR_animation_pointer";
+        meshoptRequired |=
+            extension == "KHR_meshopt_compression" || extension == "EXT_meshopt_compression";
+        dracoRequired |= extension == "KHR_draco_mesh_compression";
         if (extension != "KHR_materials_emissive_strength" &&
             extension != "KHR_texture_transform" && extension != "KHR_materials_unlit" &&
             extension != "KHR_mesh_quantization" && extension != "KHR_draco_mesh_compression" &&
@@ -1041,13 +794,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                                      data->extensions_required[i]);
     }
 
-    for (auto& view : std::span(data->buffer_views, data->buffer_views_count))
-        if (view.has_meshopt_compression)
-        {
-            if (progress)
-                progress(ImportStage::BuildingMeshes);
-            require(decodeMeshoptView(*data, view), "invalid Meshopt buffer view");
-        }
+    require(gltf::decodeMeshopt(*data, meshoptRequired, progress), "invalid Meshopt buffer view");
 
     std::unordered_map<const cgltf_animation_channel*, AnimationBinding> pointerTargets;
     std::vector<uint32_t> animatedUvSlots(data->materials_count);
@@ -1164,11 +911,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             }
             source = imageSource(image, source);
         }
-        const auto found = std::find(model.textures.begin(), model.textures.end(), source);
-        const auto index = static_cast<uint32_t>(found - model.textures.begin());
-        if (found == model.textures.end())
-            model.textures.push_back(source);
-        return index;
+        return model.addTexture(std::move(source));
     };
     std::vector<const cgltf_material*> materialSources;
     std::vector<std::array<cgltf_texture_view, MaterialTextureCount>> materialViews;
@@ -1432,11 +1175,13 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
     }
 
     std::vector<uint32_t> skinOffsets(data->skins_count, noSkin);
-    const auto getSkin = [&](const cgltf_skin* skin)
+    const auto getSkin = [&](const cgltf_skin* skin, bool hasMorphs)
     {
         if (!skin)
             return noSkin;
-        auto& offset = skinOffsets[cgltf_skin_index(data.get(), skin)];
+        // Morph weights belong to a node. Its joint bounds must use that node's displacements.
+        uint32_t unique = noSkin;
+        auto& offset = hasMorphs ? unique : skinOffsets[cgltf_skin_index(data.get(), skin)];
         if (offset != noSkin)
             return offset;
         require(skin->joints_count > 0 &&
@@ -1444,17 +1189,21 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                 "invalid skin size");
         offset = static_cast<uint32_t>(model.scene.joints.size());
         const auto* accessor = skin->inverse_bind_matrices;
-        require(accessor && accessor->type == cgltf_type_mat4 &&
-                    accessor->component_type == cgltf_component_type_r_32f &&
-                    accessor->count >= skin->joints_count,
-                "invalid or missing inverse bind accessor");
-        std::vector<glm::mat4> matrices(accessor->count);
-        require(readAccessor(*accessor, accessor->count,
-                             [&](size_t i)
-                             {
-                                 return glm::value_ptr(matrices[i]);
-                             }),
-                "cannot read inverse bind matrices");
+        std::vector<glm::mat4> matrices(skin->joints_count, glm::mat4(1.0f));
+        if (accessor)
+        {
+            require(accessor->type == cgltf_type_mat4 &&
+                        accessor->component_type == cgltf_component_type_r_32f &&
+                        accessor->count >= skin->joints_count,
+                    "invalid inverse bind accessor");
+            matrices.resize(accessor->count);
+            require(readAccessor(*accessor, accessor->count,
+                                 [&](size_t i)
+                                 {
+                                     return glm::value_ptr(matrices[i]);
+                                 }),
+                    "cannot read inverse bind matrices");
+        }
         for (size_t i = 0; i < skin->joints_count; ++i)
         {
             const auto joint = sceneIndices[cgltf_node_index(data.get(), skin->joints[i])];
@@ -1486,7 +1235,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             node->mesh->primitives_count ? node->mesh->primitives[0].targets_count : 0;
         require(!instanced || (!node->skin && !morphCount),
                 "instancing with skinning or morph targets is unsupported");
-        const auto skin = getSkin(node->skin);
+        const auto skin = getSkin(node->skin, morphCount != 0);
         std::span<glm::mat4> transforms;
         uint32_t firstInstance = 0, instanceCount = 1;
         if (instanced)
@@ -1504,7 +1253,6 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
         }
         if (morphCount)
         {
-            require(skin == noSkin, "combining skinning and morph targets is unsupported");
             const auto* weights = node->weights ? node->weights : node->mesh->weights;
             const auto weightCount =
                 node->weights ? node->weights_count : node->mesh->weights_count;
@@ -1529,8 +1277,6 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             const auto* positions =
                 cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
             require(positions, "POSITION is required");
-            require(!primitive.indices || !primitive.indices->is_sparse,
-                    "sparse index accessors are unsupported");
             const auto sourceCount = primitive.indices ? primitive.indices->count : positions->count;
             require(sourceCount <= UINT32_MAX, "too many source indices");
             const auto [topology, indexCount] = primitiveLayout(primitive.type, sourceCount);
@@ -1563,8 +1309,8 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             require(positions->count > 0 && positions->count <= INT32_MAX - model.vertices.size() &&
                         indexCount > 0 && indexCount <= UINT32_MAX - model.indices.size(),
                     "invalid mesh size");
-            PrimitiveData geometry{primitive, {}};
-            require(geometry.decode(positions->count, sourceCount),
+            PrimitiveData geometry(primitive);
+            require(geometry.decode(positions->count, sourceCount, dracoRequired),
                     "Draco mesh decode failed or does not match its accessors");
             Draw draw{static_cast<uint32_t>(model.indices.size()),
                       static_cast<uint32_t>(indexCount),
@@ -1601,14 +1347,6 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                         "vertex read failed");
                 if (skin != noSkin)
                 {
-                    for (size_t i = 0; i < primitive.attributes_count; ++i)
-                    {
-                        const auto& attribute = primitive.attributes[i];
-                        require((attribute.type != cgltf_attribute_type_joints &&
-                                 attribute.type != cgltf_attribute_type_weights) ||
-                                    attribute.index == 0,
-                                "more than four skin influences are unsupported");
-                    }
                     require(readSkinInfluences(geometry, vertices, node->skin->joints_count),
                             "invalid skin joint indices or weights");
                 }
@@ -1676,7 +1414,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             }
             if (triangles && !normals)
                 require(generateFlatNormals(model.vertices, draw.vertexOffset, indices,
-                                            primitive.indices || geometry.mesh ||
+                                            primitive.indices || geometry.compressed() ||
                                                 primitive.type != cgltf_primitive_type_triangles),
                         "flat normals exceed the vertex limit");
             const auto vertices = std::span(model.vertices).subspan(draw.vertexOffset);
@@ -1727,7 +1465,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                 }
                 if (!instanced)
                 {
-                    const auto position = restPosition(model, draw, vertex);
+                    const auto position = model.restPosition(draw, vertex);
                     for (int axis = 0; axis < 3; ++axis)
                         require(std::isfinite(position[axis]), "invalid vertex position");
                     minimum = glm::min(minimum, position);
@@ -1736,35 +1474,18 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                 localBounds.minimum = glm::min(localBounds.minimum, vertex.position);
                 localBounds.maximum = glm::max(localBounds.maximum, vertex.position);
                 if (skin != noSkin)
-                    forEachInfluence(vertex,
-                                     [&](uint16_t joint, float)
-                                     {
-                                         auto& bounds = model.scene.joints[skin + joint].meshBounds;
-                                         if (!bounds)
-                                             bounds = ModelBounds{vertex.position, vertex.position};
-                                         else
-                                         {
-                                             bounds->minimum =
-                                                 glm::min(bounds->minimum, vertex.position);
-                                             bounds->maximum =
-                                                 glm::max(bounds->maximum, vertex.position);
-                                         }
-                                     });
+                    model.includeJointBounds(draw, vertex);
             }
-            if (model.materials[materialIndex].alphaMode == AlphaMode::Blend)
+            // Opaque Z buckets and transparent sorting both need a primitive-local center.
+            glm::vec3 partMinimum(std::numeric_limits<float>::max());
+            glm::vec3 partMaximum(std::numeric_limits<float>::lowest());
+            for (const auto index : indices)
             {
-                require(skin == noSkin && !morphCount,
-                        "alpha blending is unsupported on skinned or morphed meshes");
-                glm::vec3 partMinimum(std::numeric_limits<float>::max());
-                glm::vec3 partMaximum(std::numeric_limits<float>::lowest());
-                for (const auto index : indices)
-                {
-                    const auto& position = model.vertices[draw.vertexOffset + index].position;
-                    partMinimum = glm::min(partMinimum, position);
-                    partMaximum = glm::max(partMaximum, position);
-                }
-                draw.center = (partMinimum + partMaximum) * 0.5f;
+                const auto& position = model.vertices[draw.vertexOffset + index].position;
+                partMinimum = glm::min(partMinimum, position);
+                partMaximum = glm::max(partMaximum, position);
             }
+            draw.center = (partMinimum + partMaximum) * 0.5f;
             model.draws.push_back(std::move(draw));
         };
         for (const auto& primitive :
@@ -1802,7 +1523,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             }
             sceneNode.meshBounds = instancedBounds;
         }
-        else if ((skin == noSkin || morphCount) && node->mesh->primitives_count)
+        else if (skin == noSkin && node->mesh->primitives_count)
             sceneNode.meshBounds = localBounds;
     }
     require(!model.draws.empty(), "no drawable meshes");
@@ -1827,7 +1548,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             i + 1 < model.draws.size() ? model.draws[i + 1].vertexOffset : model.vertices.size();
         for (size_t j = draw.vertexOffset; j < end; ++j)
         {
-            const auto position = restPosition(model, draw, model.vertices[j]);
+            const auto position = model.restPosition(draw, model.vertices[j]);
             model.radius = std::max(model.radius, glm::length(position - model.center));
         }
     }

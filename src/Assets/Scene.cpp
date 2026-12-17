@@ -148,32 +148,9 @@ void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time
 
     const glm::vec3 limit(std::numeric_limits<float>::max());
     pose.bounds = {limit, -limit};
-    for (size_t i = 0; i < scene.nodes.size(); ++i)
+    // Morph displacements are applied in mesh space, before skinning.
+    const auto morphBounds = [&](ModelBounds bounds, const SceneNode& node)
     {
-        const auto& node = scene.nodes[i];
-        const auto local = node.matrix ? *node.matrix : pose.local[i].matrix();
-        auto& world = pose.world[i];
-        world = node.parent == noParentNode ? local : pose.world[node.parent] * local;
-        if (node.parent != noParentNode)
-            pose.visibility[i] &= pose.visibility[node.parent];
-        if (node.meshBounds && node.morphBounds.empty())
-            includeBounds(pose.bounds, *node.meshBounds, world);
-    }
-    pose.joints.resize(scene.joints.size());
-    for (size_t i = 0; i < scene.joints.size(); ++i)
-    {
-        const auto& joint = scene.joints[i];
-        pose.joints[i] = pose.world[joint.node] * joint.inverseBind;
-        // The weighted position lies inside the union of its joint-transformed bounds.
-        if (joint.meshBounds)
-            includeBounds(pose.bounds, *joint.meshBounds, pose.joints[i]);
-    }
-    for (size_t i = 0; i < scene.nodes.size(); ++i)
-    {
-        const auto& node = scene.nodes[i];
-        if (node.morphBounds.empty())
-            continue;
-        auto bounds = *node.meshBounds;
         for (size_t target = 0; target < node.morphBounds.size(); ++target)
         {
             const float weight = pose.morphWeights[node.morphOffset + target];
@@ -182,7 +159,31 @@ void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time
             bounds.minimum += glm::min(a, b);
             bounds.maximum += glm::max(a, b);
         }
-        includeBounds(pose.bounds, bounds, pose.world[i]);
+        return bounds;
+    };
+    for (size_t i = 0; i < scene.nodes.size(); ++i)
+    {
+        const auto& node = scene.nodes[i];
+        const auto local = node.matrix ? *node.matrix : pose.local[i].matrix();
+        auto& world = pose.world[i];
+        world = node.parent == noParentNode ? local : pose.world[node.parent] * local;
+        if (node.parent != noParentNode)
+            pose.visibility[i] &= pose.visibility[node.parent];
+        if (node.meshBounds)
+            includeBounds(pose.bounds, morphBounds(*node.meshBounds, node), world);
+    }
+    pose.joints.resize(scene.joints.size());
+    for (size_t i = 0; i < scene.joints.size(); ++i)
+    {
+        const auto& joint = scene.joints[i];
+        pose.joints[i] = pose.world[joint.node] * joint.inverseBind;
+        // The weighted position lies inside the union of its joint-transformed bounds.
+        if (!joint.meshBounds)
+            continue;
+        auto bounds = *joint.meshBounds;
+        if (joint.morphNode != noParentNode)
+            bounds = morphBounds(bounds, scene.nodes[joint.morphNode]);
+        includeBounds(pose.bounds, bounds, pose.joints[i]);
     }
 
     // Distinguish different instances of the same model, even after an object is replaced.
