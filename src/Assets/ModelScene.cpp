@@ -1,22 +1,9 @@
-#include "Scene.h"
+#include "ModelScene.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
-#include <limits>
-
-void includeBounds(ModelBounds& result, const ModelBounds& bounds, const glm::mat4& transform)
-{
-    const auto center = (bounds.minimum + bounds.maximum) * 0.5f;
-    const auto extent = (bounds.maximum - bounds.minimum) * 0.5f;
-    const auto transformedCenter = glm::vec3(transform * glm::vec4(center, 1.0f));
-    const auto transformedExtent = glm::abs(glm::vec3(transform[0])) * extent.x +
-                                   glm::abs(glm::vec3(transform[1])) * extent.y +
-                                   glm::abs(glm::vec3(transform[2])) * extent.z;
-    result.minimum = glm::min(result.minimum, transformedCenter - transformedExtent);
-    result.maximum = glm::max(result.maximum, transformedCenter + transformedExtent);
-}
 
 namespace
 {
@@ -146,10 +133,9 @@ void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time
         }
     }
 
-    const glm::vec3 limit(std::numeric_limits<float>::max());
-    pose.bounds = {limit, -limit};
+    pose.bounds = {};
     // Morph displacements are applied in mesh space, before skinning.
-    const auto morphBounds = [&](ModelBounds bounds, const SceneNode& node)
+    const auto morphBounds = [&](Aabb bounds, const SceneNode& node)
     {
         for (size_t target = 0; target < node.morphBounds.size(); ++target)
         {
@@ -170,7 +156,7 @@ void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time
         if (node.parent != noParentNode)
             pose.visibility[i] &= pose.visibility[node.parent];
         if (node.meshBounds)
-            includeBounds(pose.bounds, morphBounds(*node.meshBounds, node), world);
+            pose.bounds.expand(morphBounds(*node.meshBounds, node).transformed(world));
     }
     pose.joints.resize(scene.joints.size());
     for (size_t i = 0; i < scene.joints.size(); ++i)
@@ -183,7 +169,7 @@ void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time
         auto bounds = *joint.meshBounds;
         if (joint.morphNode != noParentNode)
             bounds = morphBounds(bounds, scene.nodes[joint.morphNode]);
-        includeBounds(pose.bounds, bounds, pose.joints[i]);
+        pose.bounds.expand(bounds.transformed(pose.joints[i]));
     }
 
     // Distinguish different instances of the same model, even after an object is replaced.

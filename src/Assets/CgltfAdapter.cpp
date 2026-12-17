@@ -1,7 +1,7 @@
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
 
-#include "cgltf_json.h"
+#include "CgltfAdapter.h"
 #include <string>
 #include <vector>
 

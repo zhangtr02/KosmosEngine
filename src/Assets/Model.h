@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Scene.h"
+#include "ModelScene.h"
 
 #include <algorithm>
 #include <array>
@@ -79,51 +79,6 @@ struct EnvironmentSource
     std::vector<std::array<TextureSource, 6>> mips;
 };
 
-enum class AlphaMode
-{
-    Opaque,
-    Mask,
-    Blend
-};
-
-enum class TextureWrap
-{
-    Repeat,
-    MirroredRepeat,
-    ClampToEdge
-};
-
-enum class MipFilter
-{
-    None,
-    Nearest,
-    Linear
-};
-
-struct TextureSampler
-{
-    TextureWrap wrapU = TextureWrap::Repeat;
-    TextureWrap wrapV = TextureWrap::Repeat;
-    MipFilter mip = MipFilter::Linear;
-    bool nearestMin = false;
-    bool nearestMag = false;
-    bool operator==(const TextureSampler&) const = default;
-};
-
-struct MaterialTexture
-{
-    uint32_t image{};
-    TextureSampler sampler;
-};
-
-struct Material : MaterialValues
-{
-    std::array<MaterialTexture, MaterialTextureCount> textures;
-    AlphaMode alphaMode = AlphaMode::Opaque;
-    bool doubleSided = false;
-    bool unlit = false;
-};
-
 inline constexpr uint32_t noSkin = UINT32_MAX;
 
 enum class PrimitiveTopology
@@ -142,7 +97,7 @@ struct Draw
     uint32_t materialIndex{};
     glm::vec3 center{}; // Mesh-local center for opaque and transparent sorting.
     uint32_t node{};
-    uint32_t skin = noSkin;                // First joint of this skin in the scene palette.
+    uint32_t skin = noSkin; // First joint of this skin in the scene palette.
     uint32_t morphCount{};
     uint32_t firstInstance{}; // One-based matrix index, zero for an ordinary draw.
     uint32_t instanceCount = 1;
@@ -179,9 +134,7 @@ struct Model
     std::optional<EnvironmentSource> environment;
     std::optional<XmpMetadata> xmp;
     ModelScene scene;
-    ModelBounds bounds{};
-    glm::vec3 center{};
-    float radius{};
+    Aabb bounds{};
 
     uint32_t addTexture(TextureSource texture);
     glm::vec3 restPosition(const Draw& draw, const Vertex& vertex) const;
@@ -190,7 +143,6 @@ struct Model
 
 enum class ImportStage
 {
-    Copying,
     Reading,
     BuildingMeshes,
     GeneratingTangents,
@@ -201,9 +153,3 @@ enum class ImportStage
 };
 
 using ImportProgress = std::function<void(ImportStage)>;
-
-inline std::string pathUtf8(const std::filesystem::path& path)
-{
-    const auto utf8 = path.u8string();
-    return {utf8.begin(), utf8.end()};
-}

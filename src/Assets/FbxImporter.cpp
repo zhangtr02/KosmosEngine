@@ -1,12 +1,14 @@
 #include "FbxImporter.h"
-#include "Tangents.h"
-#include "TextureImporter.h"
+#include "AssetPath.h"
+#include "TangentGenerator.h"
+#include "TextureDecoder.h"
 
 #include <cmath>
 #include <cstring>
 #include <exception>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <ufbx.h>
 #include <unordered_map>
@@ -25,12 +27,6 @@ glm::mat4 matrix(const ufbx_matrix& source)
     for (int column = 0; column < 4; ++column)
         result[column] = glm::vec4(vec3(source.cols[column]), column == 3 ? 1.0f : 0.0f);
     return result;
-}
-
-ModelBounds emptyBounds()
-{
-    const glm::vec3 limit(std::numeric_limits<float>::max());
-    return {limit, -limit};
 }
 
 void appendLight(ModelScene& scene, const ufbx_node& node)
@@ -220,7 +216,7 @@ uint32_t appendDeformers(ModelScene& scene, const ufbx_node& node, const ufbx_me
                 if (scene.restWeights.size() >= UINT32_MAX)
                     throw std::runtime_error("Too many FBX morph targets");
                 scene.restWeights.push_back(float(key.effective_weight));
-                target.morphBounds.push_back(emptyBounds());
+                target.morphBounds.push_back(Aabb{});
             }
 
     if (!mesh.skin_deformers.count)
@@ -289,8 +285,7 @@ void appendMorphs(Model& model, const ufbx_mesh& mesh, const Draw& draw, Vertex&
                         delta.normal = keyValue(shape.normal_offsets[index]) * mask;
                 }
                 const auto d = glm::vec3(delta.position);
-                bounds[target].minimum = glm::min(bounds[target].minimum, d);
-                bounds[target].maximum = glm::max(bounds[target].maximum, d);
+                bounds[target].expand(d);
                 ++target;
             }
 }
@@ -306,14 +301,13 @@ struct FbxMaterial
     bool glossiness{};
 };
 
-// Resolve files while reading the scene. Decode and combine channels only after staging.
+// Collect texture bindings first, then pack material channels once per material.
 class MaterialTable
 {
   public:
-    explicit MaterialTable(const fs::path& source) : directory_(source.parent_path()) {}
+    explicit MaterialTable(const fs::path& source) : directory_(assetDirectory(source)) {}
     const FbxMaterial& get(Model& model, const ufbx_material* source);
-    void finish(Model& model, const fs::path& directory, const ImportProgress& progress);
-    std::vector<fs::path> dependencies;
+    void finish(Model& model, const ImportProgress& progress);
 
   private:
     const ufbx_texture* resolve(const ufbx_material_map& map);
@@ -418,20 +412,12 @@ const ufbx_texture* MaterialTable::resolve(const ufbx_material_map& map)
     else
     {
         // Exporters often leave the author's absolute path in the relative filename field.
-        // Only stage files inside the model directory. StagedModel also checks canonical paths.
         for (const auto& candidate :
              {name, name.filename(), fs::path("textures") / name.filename()})
         {
-            if (candidate.empty() || candidate.has_root_path() || *candidate.begin() == ".." ||
-                pathUtf8(candidate).find(':') != std::string::npos)
-                continue;
-            std::error_code error;
-            if (fs::is_regular_file(directory_ / candidate, error))
-            {
-                image.path = candidate;
-                dependencies.push_back(candidate);
+            image.path = resolveAssetFile(directory_, candidate);
+            if (!image.path.empty())
                 break;
-            }
         }
         if (image.path.empty())
         {
@@ -506,18 +492,16 @@ const FbxMaterial& MaterialTable::get(Model& model, const ufbx_material* source)
     return result;
 }
 
-void MaterialTable::finish(Model& model, const fs::path& directory, const ImportProgress& progress)
+void MaterialTable::finish(Model& model, const ImportProgress& progress)
 {
-    for (auto& [texture, image] : images_)
-        if (!image.path.empty())
-            image.path = directory / image.path;
-
     const auto imageOf = [&](const ufbx_texture* texture)
     {
         return texture ? images_.at(texture) : TextureSource{};
     };
     for (const auto& maps : materials_)
     {
+        if (progress)
+            progress(ImportStage::Reading);
         auto& material = model.materials[maps.index];
         for (size_t slot = 0; slot < MaterialTextureCount; ++slot)
         {
@@ -568,7 +552,7 @@ void MaterialTable::finish(Model& model, const fs::path& directory, const Import
 }
 
 void appendMeshPart(Model& model, uint32_t node, const ufbx_mesh& mesh, const ufbx_mesh_part& part,
-                    const FbxMaterial& material, uint32_t skin, ModelBounds& meshBounds,
+                    const FbxMaterial& material, uint32_t skin, Aabb& meshBounds,
                     const ImportProgress& progress)
 {
     const auto morphCount = static_cast<uint32_t>(model.scene.nodes[node].morphBounds.size());
@@ -589,7 +573,7 @@ void appendMeshPart(Model& model, uint32_t node, const ufbx_mesh& mesh, const uf
                 }
 
     std::vector<Vertex> vertices;
-    auto partBounds = emptyBounds();
+    auto partBounds = Aabb{};
     vertices.reserve(count);
     std::vector<uint32_t> corners(mesh.max_face_triangles * 3);
     for (uint32_t faceIndex : part.face_indices)
@@ -635,8 +619,7 @@ void appendMeshPart(Model& model, uint32_t node, const ufbx_mesh& mesh, const uf
                     }
                     vertex.uv[slot] = {float(uv.x), 1.0f - float(uv.y)};
                 }
-            partBounds.minimum = glm::min(partBounds.minimum, vertex.position);
-            partBounds.maximum = glm::max(partBounds.maximum, vertex.position);
+            partBounds.expand(vertex.position);
             vertices.push_back(vertex);
         }
     }
@@ -649,7 +632,7 @@ void appendMeshPart(Model& model, uint32_t node, const ufbx_mesh& mesh, const uf
     draw.skin = skin;
     draw.morphCount = morphCount;
     draw.deriveTangent = morphCount && material.textures[NormalSlot];
-    draw.center = (partBounds.minimum + partBounds.maximum) * 0.5f;
+    draw.center = partBounds.center();
     model.indices.resize(model.indices.size() + vertices.size());
     auto indices = std::span(model.indices).subspan(draw.firstIndex, draw.indexCount);
     const ufbx_vertex_stream stream{vertices.data(), vertices.size(), sizeof(Vertex)};
@@ -666,8 +649,7 @@ void appendMeshPart(Model& model, uint32_t node, const ufbx_mesh& mesh, const uf
             if (skin != noSkin)
                 model.includeJointBounds(draw, vertex);
             const auto position = model.restPosition(draw, vertex);
-            model.bounds.minimum = glm::min(model.bounds.minimum, position);
-            model.bounds.maximum = glm::max(model.bounds.maximum, position);
+            model.bounds.expand(position);
         }
     if (material.textures[NormalSlot])
     {
@@ -676,15 +658,13 @@ void appendMeshPart(Model& model, uint32_t node, const ufbx_mesh& mesh, const uf
         if (!generateTangents(model.vertices, draw.vertexOffset, indices))
             throw std::runtime_error("Cannot generate FBX tangents");
     }
-    meshBounds.minimum = glm::min(meshBounds.minimum, partBounds.minimum);
-    meshBounds.maximum = glm::max(meshBounds.maximum, partBounds.maximum);
+    meshBounds.expand(partBounds);
     model.draws.push_back(std::move(draw));
 }
 
 } // namespace
 
-ImportedModel importFbx(const std::filesystem::path& source, const std::filesystem::path& directory,
-                        const ImportProgress& progress)
+Model importFbx(const std::filesystem::path& source, const ImportProgress& progress)
 {
     if (progress)
         progress(ImportStage::Reading);
@@ -734,7 +714,6 @@ ImportedModel importFbx(const std::filesystem::path& source, const std::filesyst
     }
 
     Model model;
-    model.bounds = emptyBounds();
     MaterialTable materials(source);
     // ufbx orders parents before children. Keep its typed IDs for meshes, lights and tracks.
     model.scene.nodes.resize(scene->nodes.count);
@@ -765,7 +744,7 @@ ImportedModel importFbx(const std::filesystem::path& source, const std::filesyst
         }
         if (progress)
             progress(ImportStage::BuildingMeshes);
-        auto bounds = emptyBounds();
+        auto bounds = Aabb{};
         const auto drawStart = model.draws.size();
         const auto skin = appendDeformers(model.scene, *node, *mesh);
         for (const auto& part : mesh->material_parts)
@@ -783,18 +762,13 @@ ImportedModel importFbx(const std::filesystem::path& source, const std::filesyst
         if (skin == noSkin)
             modelNode.meshBounds = bounds;
         if (skin == noSkin && modelNode.morphBounds.empty())
-            includeBounds(model.bounds, bounds, model.scene.restWorld[nodeIndex]);
+            model.bounds.expand(bounds.transformed(model.scene.restWorld[nodeIndex]));
     }
-    model.center = (model.bounds.minimum + model.bounds.maximum) * 0.5f;
-    model.radius = glm::length(model.bounds.maximum - model.bounds.minimum) * 0.5f;
-    if (!model.radius && !model.draws.empty())
-        model.radius = 1.0f;
-    if (model.draws.empty() || !std::isfinite(model.radius))
+    if (model.draws.empty() || !std::isfinite(model.bounds.radius()))
         throw std::runtime_error("FBX has no drawable triangles with finite bounds");
 
     appendAnimations(model.scene, *scene, progress);
 
-    StagedModel staged(source, directory, materials.dependencies, progress);
-    materials.finish(model, staged.file().parent_path(), progress);
-    return staged.finish(std::move(model));
+    materials.finish(model, progress);
+    return model;
 }

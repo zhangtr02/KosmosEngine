@@ -1,0 +1,41 @@
+find_program(SLANGC_EXECUTABLE NAMES slangc HINTS "$ENV{VULKAN_SDK}/Bin" REQUIRED)
+
+# Each variant has its own preprocessor defines, entry points and include dependencies.
+function(add_shader name source)
+    cmake_parse_arguments(SHADER "" "" "STAGES;DEFINES" ${ARGN})
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${source}.slang")
+    set(defines ${SHADER_DEFINES})
+    list(TRANSFORM defines PREPEND "-D")
+    foreach(stage IN LISTS SHADER_STAGES)
+        set(output "${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.${stage}.spv")
+        add_custom_command(
+            OUTPUT "${output}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+            COMMAND "${SLANGC_EXECUTABLE}" "${input}" ${defines}
+                -entry "${stage}Main" -stage "${stage}" -target spirv -profile spirv_1_6
+                -matrix-layout-column-major -fvk-use-entrypoint-name
+                -depfile "${output}.d" -o "${output}"
+            DEPENDS "${input}" "${SLANGC_EXECUTABLE}"
+            DEPFILE "${output}.d"
+            COMMENT "Compiling Slang ${name} ${stage}"
+            VERBATIM)
+        list(APPEND outputs "${output}")
+    endforeach()
+    set(SHADER_OUTPUTS ${SHADER_OUTPUTS} ${outputs} PARENT_SCOPE)
+endfunction()
+
+add_shader(forward forward STAGES vertex fragment)
+add_shader(standard forward STAGES vertex fragment DEFINES STANDARD_MATERIAL)
+# Masked materials share the standard vertex shader.
+add_shader(standard_masked forward STAGES fragment DEFINES STANDARD_MATERIAL ALPHA_MASK)
+add_shader(depth depth STAGES vertex fragment)
+add_shader(picking depth STAGES vertex fragment DEFINES PICKING)
+add_shader(ssao ssao STAGES vertex fragment)
+add_shader(bloom bloom STAGES vertex fragment)
+add_shader(postprocess postprocess STAGES vertex fragment)
+add_shader(exposure_metering exposure_metering STAGES compute)
+add_shader(ibl_prefilter ibl_prefilter STAGES compute)
+add_shader(brdf_lut brdf_lut STAGES compute)
+
+add_custom_target(KosmosShaders DEPENDS ${SHADER_OUTPUTS})
+add_dependencies(KosmosRenderer KosmosShaders)

@@ -35,7 +35,7 @@ static const uint DiffuseTransmissionSlot = 17;
 static const uint DiffuseTransmissionColorSlot = 18;
 static const uint RetroreflectionSlot = 19;
 
-struct PushConstants
+struct DrawConstants
 {
     float4x4 model;
     float4 baseColorFactor;
@@ -52,10 +52,10 @@ struct PushConstants
     uint morphWeightOffset;
 };
 
-[[vk::push_constant]] ConstantBuffer<PushConstants> constants;
+[[vk::push_constant]] ConstantBuffer<DrawConstants> constants;
 [[vk::binding(0, 0)]] Sampler2D albedo;
 
-struct UvTransform
+struct GpuUvTransform
 {
     float4 axes;
     float4 offset;
@@ -77,7 +77,7 @@ struct AdvancedMaterial
 
 struct GpuMaterial
 {
-    UvTransform uv[MaterialTextureCount];
+    GpuUvTransform uv[MaterialTextureCount];
     AdvancedMaterial advanced;
 };
 
@@ -102,7 +102,7 @@ float2 transformUv(float2 uv, uint slot)
 #else
     if ((constants.flags & AnimatedUvFlag) == 0)
         return uv;
-    const UvTransform transform = materials[constants.flags >> MaterialIndexShift].uv[slot];
+    const GpuUvTransform transform = materials[constants.flags >> MaterialIndexShift].uv[slot];
     return transform.offset.xy + transform.axes.xy * uv.x + transform.axes.zw * uv.y;
 #endif
 }

@@ -5,7 +5,7 @@ static const int CameraDepthView = SpotShadowView - 1;
 static const float SpotLight = 1.0;
 static const float DirectionalLight = 2.0;
 
-struct LightData
+struct GpuLight
 {
     float4 positionRange;
     float4 colorIntensity;
@@ -13,7 +13,7 @@ struct LightData
     float4 cone; // Inner/outer cosine, distance decay exponent, unused W.
 };
 
-struct SceneData
+struct GpuScene
 {
     float4x4 viewProjection;
     float4 cameraPosition;
@@ -24,7 +24,7 @@ struct SceneData
     float4 cascadeBias;
     float4 cascadeTexelSize;
     float4 shadowParams; // Directional shadow index, normal bias, PCF radius, shadow far.
-    LightData lights[MaxPunctualLights];
+    GpuLight lights[MaxPunctualLights];
     float4 localShadowParams; // Light index (-1 disables), world-space bias, unused ZW.
     float4 localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     float4x4 pointViewProjections[6];
@@ -33,4 +33,4 @@ struct SceneData
     float4x4 worldToEnvironment;
 };
 
-[[vk::binding(1, 0)]] ConstantBuffer<SceneData> scene;
+[[vk::binding(1, 0)]] ConstantBuffer<GpuScene> scene;

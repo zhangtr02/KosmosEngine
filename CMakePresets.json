@@ -3,27 +3,19 @@
   "cmakeMinimumRequired": { "major": 4, "minor": 2, "patch": 0 },
   "configurePresets": [
     {
-      "name": "Debug",
+      "name": "base",
+      "hidden": true,
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
-        "CMAKE_CONFIGURATION_TYPES": "Debug"
+        "CMAKE_CONFIGURATION_TYPES": "${presetName}"
       }
     },
-    {
-      "name": "Release",
-      "generator": "Visual Studio 18 2026",
-      "architecture": "x64",
-      "binaryDir": "${sourceDir}/build/${presetName}",
-      "cacheVariables": {
-        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-        "VCPKG_TARGET_TRIPLET": "x64-windows-static",
-        "CMAKE_CONFIGURATION_TYPES": "Release"
-      }
-    }
+    { "name": "Debug", "inherits": "base" },
+    { "name": "Release", "inherits": "base" }
   ],
   "buildPresets": [
     { "name": "Debug", "configurePreset": "Debug", "configuration": "Debug" },

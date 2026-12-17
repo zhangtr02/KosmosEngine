@@ -1,8 +1,9 @@
+#include "AssetPath.h"
 #include "Editor.h"
-#include "FbxImporter.h"
-#include "GltfImporter.h"
+#include "ModelImporter.h"
 
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <chrono>
 #include <imgui.h>
 #include <iterator>
@@ -28,8 +29,6 @@ const char* importStageLabel(ImportStage stage)
 {
     switch (stage)
     {
-    case ImportStage::Copying:
-        return "Copying source files";
     case ImportStage::Reading:
         return "Reading model data";
     case ImportStage::BuildingMeshes:
@@ -46,19 +45,6 @@ const char* importStageLabel(ImportStage stage)
         return "Finalizing asset";
     }
     return "Working";
-}
-
-fs::path createImportDirectory()
-{
-    const auto temp = fs::temp_directory_path();
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto prefix = "KosmosEditor-" + std::to_string(stamp) + '-';
-    for (unsigned suffix = 0;; ++suffix)
-    {
-        auto path = temp / (prefix + std::to_string(suffix));
-        if (fs::create_directory(path))
-            return path;
-    }
 }
 
 fs::path chooseModel(GLFWwindow* window)
@@ -86,7 +72,7 @@ fs::path chooseModel(GLFWwindow* window)
 
 } // namespace
 
-void Editor::importModel()
+void Editor::importAsset()
 {
     if (importJob_.valid())
         return;
@@ -96,45 +82,30 @@ void Editor::importModel()
         source = chooseModel(window_);
         if (source.empty())
             return;
-        importName_ = pathUtf8(source.stem());
-        if (importDirectory_.empty())
-            importDirectory_ = createImportDirectory();
+        const auto stem = pathUtf8(source.stem());
+        importName_ = stem;
+        for (int suffix = 2; std::ranges::find(assets_, importName_, &Asset::name) != assets_.end();
+             ++suffix)
+            importName_ = stem + "-" + std::to_string(suffix);
         assets_.reserve(assets_.size() + 1);
         error_.clear();
         stopImport_.store(false, std::memory_order_relaxed);
-        importStage_.store(ImportStage::Copying, std::memory_order_relaxed);
+        importStage_.store(ImportStage::Reading, std::memory_order_relaxed);
         importNoticeUntil_ = 0.0;
-        importJob_ = std::async(
-            std::launch::async,
-            [this, source, directory = importDirectory_]
+        auto load = [this, source, name = importName_]() mutable
+        {
+            const auto report = [this](ImportStage stage)
             {
-                const auto report = [&](ImportStage stage)
-                {
-                    if (stopImport_.load(std::memory_order_relaxed))
-                        throw ImportCanceled{};
-                    importStage_.store(stage, std::memory_order_relaxed);
-                };
-                fs::path imported;
-                try
-                {
-                    const auto extension = fileExtension(source);
-                    if (extension != ".gltf" && extension != ".glb" && extension != ".fbx")
-                        throw std::runtime_error("Choose a .gltf, .glb, or .fbx model.");
-                    auto asset = extension == ".fbx" ? importFbx(source, directory, report)
-                                                     : importGltf(source, directory, report);
-                    imported = std::move(asset.file);
-                    auto name = pathUtf8(imported.parent_path().filename());
-                    auto& model = asset.model;
-                    auto xmp = std::move(model.xmp);
-                    return Asset{std::move(name), renderer_.uploadModel(std::move(model), report),
-                                 std::move(xmp)};
-                }
-                catch (...)
-                {
-                    removeStagedModel(imported);
-                    throw;
-                }
-            });
+                if (stopImport_.load(std::memory_order_relaxed))
+                    throw ImportCanceled{};
+                importStage_.store(stage, std::memory_order_relaxed);
+            };
+            auto model = importModel(source, report);
+            auto xmp = std::move(model.xmp);
+            return Asset{std::move(name), renderer_.uploadModel(std::move(model), report),
+                         std::move(xmp)};
+        };
+        importJob_ = std::async(std::launch::async, std::move(load));
     }
     catch (const std::exception& error)
     {

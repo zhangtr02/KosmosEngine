@@ -1,4 +1,4 @@
-#include "Camera.h"
+#include "EditorCamera.h"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -16,26 +16,27 @@ constexpr float flightDamping = 15.0f;
 constexpr float boostMultiplier = 10.0f;
 } // namespace
 
-Camera::Camera()
+EditorCamera::EditorCamera()
 {
     const auto direction = glm::normalize(-position_);
     yaw_ = glm::degrees(glm::atan(direction.z, direction.x));
     pitch_ = glm::degrees(glm::asin(direction.y));
 }
 
-glm::vec3 Camera::forward() const
+glm::vec3 EditorCamera::forward() const
 {
     const float yaw = glm::radians(yaw_);
     const float pitch = glm::radians(pitch_);
     return {glm::cos(pitch) * glm::cos(yaw), glm::sin(pitch), glm::cos(pitch) * glm::sin(yaw)};
 }
 
-void Camera::frameModel(glm::vec3 center, float radius, float aspect, float verticalFovDegrees)
+void EditorCamera::frameModel(glm::vec3 center, float radius, float aspect,
+                              float verticalFovDegrees)
 {
     // Fit the model's bounding sphere to the narrower field of view.
     const float tangent = glm::tan(glm::radians(verticalFovDegrees * 0.5f));
     const float halfFov = glm::atan(tangent * std::min(aspect, 1.0f));
-    const Camera initial;
+    const EditorCamera initial;
     yaw_ = initial.yaw_;
     pitch_ = initial.pitch_;
     const float distance = 1.15f * radius / glm::sin(halfFov);
@@ -44,13 +45,13 @@ void Camera::frameModel(glm::vec3 center, float radius, float aspect, float vert
     velocity_ = glm::vec3(0.0f);
 }
 
-glm::mat4 Camera::view() const
+glm::mat4 EditorCamera::view() const
 {
     return glm::lookAt(position_, position_ + forward(), glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
-void Camera::update(GLFWwindow* window, float deltaTime, float navigationDistance,
-                    float panPixelScale, float wheel, bool captureMouse, bool captureKeyboard)
+void EditorCamera::update(GLFWwindow* window, float deltaTime, float navigationDistance,
+                          float panPixelScale, float wheel, bool captureMouse, bool captureKeyboard)
 {
     const float cruiseSpeed = std::min(0.5f * navigationDistance, maxCruiseSpeed);
     const bool focused =

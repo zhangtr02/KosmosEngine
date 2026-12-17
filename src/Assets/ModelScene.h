@@ -1,6 +1,7 @@
 #pragma once
 
-#include <array>
+#include "Material.h"
+#include "Math/Aabb.h"
 #include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
@@ -10,14 +11,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-
-struct ModelBounds
-{
-    glm::vec3 minimum;
-    glm::vec3 maximum;
-};
-
-void includeBounds(ModelBounds& result, const ModelBounds& bounds, const glm::mat4& transform);
 
 struct NodeTransform
 {
@@ -31,81 +24,15 @@ struct NodeTransform
 inline constexpr uint32_t noParentNode = UINT32_MAX;
 inline constexpr uint32_t defaultMaterialVariant = UINT32_MAX;
 
-enum MaterialTextureSlot
-{
-    BaseColorSlot,
-    NormalSlot,
-    MetallicRoughnessSlot,
-    OcclusionSlot,
-    EmissiveSlot,
-    BaseTextureCount,
-    SpecularSlot = BaseTextureCount,
-    SpecularColorSlot,
-    ClearcoatSlot,
-    ClearcoatRoughnessSlot,
-    ClearcoatNormalSlot,
-    SheenColorSlot,
-    SheenRoughnessSlot,
-    AnisotropySlot,
-    IridescenceSlot,
-    IridescenceThicknessSlot,
-    TransmissionSlot,
-    ThicknessSlot,
-    DiffuseTransmissionSlot,
-    DiffuseTransmissionColorSlot,
-    RetroreflectionSlot,
-    MaterialTextureCount
-};
-
-inline constexpr size_t advancedUvPairs = (MaterialTextureCount - BaseTextureCount + 1) / 2;
-
-struct TextureTransform
-{
-    glm::vec2 offset{0.0f};
-    glm::vec2 scale{1.0f};
-    float rotation = 0.0f;
-};
-
-struct AdvancedMaterial
-{
-    glm::vec4 specular{1.0f};                          // RGB color, strength.
-    glm::vec4 clearcoat{0.0f};                         // Strength, roughness, normal scale, unused.
-    glm::vec4 sheen{0.0f};                             // RGB color, roughness.
-    glm::vec4 anisotropy{0.0f, 1.0f, 0.0f, 0.0f};      // Strength, cos, sin, has texture.
-    glm::vec4 iridescence{0.0f, 1.3f, 100.0f, 400.0f}; // Strength, IOR, min/max nm.
-    glm::vec4 workflow{1.5f, 1.0f, 0.0f,
-                       0.0f};     // IOR, glossiness, legacy workflow, retroreflection.
-    glm::vec4 transmission{0.0f}; // Factor, local thickness, dispersion, unused.
-    glm::vec4 attenuation{1.0f, 1.0f, 1.0f, 0.0f}; // RGB, world distance (zero means infinity).
-    glm::vec4 diffuseTransmission{1, 1, 1, 0};     // RGB transmission color, factor.
-    glm::vec4 scattering{0.0f};                    // RGB scattering albedo, unused.
-};
-
-struct MaterialValues
-{
-    glm::vec4 baseColorFactor{1.0f};
-    glm::vec3 emissiveFactor{0.0f};
-    float emissiveStrength = 1.0f;
-    float normalScale = 0.0f;
-    float metallicFactor = 1.0f;
-    float roughnessFactor = 1.0f;
-    float occlusionStrength = 1.0f;
-    float alphaCutoff = 0.5f;
-    std::array<TextureTransform, MaterialTextureCount> uv;
-    AdvancedMaterial advanced;
-    uint32_t gpuIndex = 0;
-    bool animatedUv = false;
-};
-
 struct SceneNode
 {
     uint32_t parent = noParentNode;
     NodeTransform transform;
     std::optional<glm::mat4> matrix;
-    std::optional<ModelBounds> meshBounds;
+    std::optional<Aabb> meshBounds;
     bool visible = true;
     uint32_t morphOffset{};
-    std::vector<ModelBounds> morphBounds;
+    std::vector<Aabb> morphBounds;
 };
 
 enum class PunctualLightType
@@ -133,7 +60,7 @@ struct SkinJoint
 {
     uint32_t node;
     glm::mat4 inverseBind{1.0f};
-    std::optional<ModelBounds> meshBounds;
+    std::optional<Aabb> meshBounds;
     uint32_t morphNode = noParentNode;
 };
 
@@ -203,7 +130,7 @@ struct ModelPose
     std::vector<glm::mat4> joints;
     std::vector<float> morphWeights;
     std::vector<MaterialValues> materials;
-    ModelBounds bounds{};
+    Aabb bounds{};
     uint64_t revision = 0; // Changes on evaluation, stays constant while paused.
 };
 

@@ -1,17 +1,11 @@
 # IDE state and per-machine settings
 /.vs/
 /.vscode/
+/CMakeUserPresets.json
 *.vcxproj.user
-
-# Agent temporary files
 /.agent/
 
 # Build output and downloaded dependencies
 /build/
 /out/
 /vcpkg_installed/
-
-# Original empty Visual Studio project; CMake is the build source
-/KosmosEngine.slnx
-/KosmosEngine.vcxproj
-/KosmosEngine.vcxproj.filters

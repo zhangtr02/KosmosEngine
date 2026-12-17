@@ -1,11 +1,10 @@
 #pragma once
 
-#include "Camera.h"
+#include "EditorCamera.h"
+#include "Renderer.h"
 #include "TransformGizmo.h"
-#include "VulkanRenderer.h"
 
 #include <atomic>
-#include <filesystem>
 #include <future>
 #include <optional>
 #include <string>
@@ -16,7 +15,7 @@ struct GLFWwindow;
 class Editor
 {
   public:
-    Editor(GLFWwindow* window, VulkanRenderer& renderer);
+    Editor(GLFWwindow* window, Renderer& renderer);
     ~Editor();
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
@@ -44,15 +43,18 @@ class Editor
         glm::mat4 transform() const;
     };
 
+    std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
+    void updateAnimations(float deltaTime);
+    void renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel);
     void syncOverlay();
     void destroyOverlay();
     float updateStyle();
-    void importModel();
+    void importAsset();
     void pollImport();
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
     bool addObject(size_t asset);
-    const ModelBounds& boundsOf(const Object& object) const;
+    const Aabb& boundsOf(const Object& object) const;
     float navigationDistance() const;
     void frameObject(size_t object, float aspect);
     void drawScene(float aspect);
@@ -63,12 +65,11 @@ class Editor
     void drawRenderingSettings();
 
     GLFWwindow* window_;
-    VulkanRenderer& renderer_;
-    Camera camera_;
+    Renderer& renderer_;
+    EditorCamera camera_;
     TransformGizmo gizmo_;
     OverlayTarget overlay_{};
-    std::filesystem::path importDirectory_;
-    std::atomic<ImportStage> importStage_{ImportStage::Copying};
+    std::atomic<ImportStage> importStage_{ImportStage::Reading};
     std::atomic<bool> stopImport_{false};
     std::future<Asset> importJob_;
     std::string importName_;

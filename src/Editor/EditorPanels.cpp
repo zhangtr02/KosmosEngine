@@ -1,0 +1,506 @@
+#include "Editor.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <imgui.h>
+#include <limits>
+#include <type_traits>
+
+namespace
+{
+struct Property
+{
+    const char* label;
+    const char* description;
+};
+
+template <typename T> struct NumericProperty
+{
+    Property text;
+    T minimum;
+    T maximum;
+    float dragSpeed;
+    const char* format;
+    const char* zeroLabel = nullptr;
+};
+
+void drawPropertyTooltip(const Property& property, bool numeric = false)
+{
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled) &&
+        ImGui::BeginTooltip())
+    {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+        ImGui::TextUnformatted(property.description);
+        if (numeric)
+            ImGui::TextDisabled("Drag or Ctrl-click to edit.");
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+}
+
+void drawPropertyLabel(const Property& property, float fieldWidth, bool numeric = false)
+{
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    const bool fitsOnOneLine = ImGui::CalcTextSize(property.label).x + gap + fieldWidth <=
+                               ImGui::GetContentRegionAvail().x;
+    if (fitsOnOneLine)
+        ImGui::AlignTextToFramePadding();
+    ImGui::TextWrapped("%s", property.label);
+    drawPropertyTooltip(property, numeric);
+    if (fitsOnOneLine)
+        ImGui::SameLine(0.0f, gap);
+    ImGui::SetNextItemWidth(-1.0f);
+}
+
+template <typename T>
+bool drawNumber(const NumericProperty<T>& property, T& value, int components = 1)
+{
+    static_assert(std::is_same_v<T, float> || std::is_same_v<T, int>);
+    constexpr auto type = std::is_same_v<T, float> ? ImGuiDataType_Float : ImGuiDataType_S32;
+    drawPropertyLabel(property.text, ImGui::GetFontSize() * 5.5f * float(components), true);
+    ImGui::PushID(property.text.label);
+    const char* format = property.zeroLabel && value == T{} ? property.zeroLabel : property.format;
+    const bool changed = ImGui::DragScalarN("##Value", type, &value, components, property.dragSpeed,
+                                            &property.minimum, &property.maximum, format,
+                                            ImGuiSliderFlags_ClampOnInput);
+    drawPropertyTooltip(property.text, true);
+    ImGui::PopID();
+    return changed;
+}
+
+void drawPropertyCheckbox(const Property& property, bool& value)
+{
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    ImGui::PushID(property.label);
+    ImGui::Checkbox("##Enabled", &value);
+    drawPropertyTooltip(property);
+    ImGui::SameLine(0.0f, gap);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextWrapped("%s", property.label);
+    if (ImGui::IsItemClicked())
+        value = !value;
+    drawPropertyTooltip(property);
+    ImGui::PopID();
+}
+
+bool beginPropertyCombo(const Property& property, const char* id, const char* preview)
+{
+    drawPropertyLabel(property, ImGui::GetFontSize() * 6.0f);
+    const bool open = ImGui::BeginCombo(id, preview);
+    if (!open)
+        drawPropertyTooltip(property);
+    return open;
+}
+
+bool drawPropertyButton(const Property& property)
+{
+    const bool clicked = ImGui::Button(property.label);
+    drawPropertyTooltip(property);
+    return clicked;
+}
+} // namespace
+
+void Editor::drawScene(float aspect)
+{
+    std::optional<size_t> objectToDelete;
+    if (objects_.empty())
+        ImGui::TextDisabled("No scene objects");
+    for (size_t i = 0; i < objects_.size(); ++i)
+    {
+        ImGui::PushID(static_cast<int>(i));
+        if (ImGui::Selectable(assets_[objects_[i].asset].name.c_str(), selectedObject_ == i,
+                              ImGuiSelectableFlags_AllowDoubleClick))
+        {
+            selectedObject_ = i;
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                frameObject(i, aspect);
+        }
+        if (ImGui::BeginPopupContextItem())
+        {
+            selectedObject_ = i;
+            if (ImGui::MenuItem("Delete", "Del"))
+                objectToDelete = i;
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
+    const auto space = ImGui::GetContentRegionAvail();
+    if (selectedObject_ && space.x > 0 && space.y > 0 &&
+        ImGui::InvisibleButton("##ClearSelection", space))
+        selectedObject_.reset();
+    if (selectedObject_ && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
+        ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+        objectToDelete = selectedObject_;
+    if (objectToDelete)
+    {
+        objects_.erase(objects_.begin() + *objectToDelete);
+        selectedObject_.reset();
+    }
+}
+
+void Editor::drawAssets(float aspect)
+{
+    const auto& style = ImGui::GetStyle();
+    const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    ImGui::BeginDisabled(importJob_.valid());
+    if (ImGui::Button("Import"))
+        importAsset();
+    ImGui::EndDisabled();
+    const float addWidth = ImGui::CalcTextSize("Add to Scene").x + style.FramePadding.x * 2.0f;
+    if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + addWidth)
+        ImGui::SameLine();
+    ImGui::BeginDisabled(!selectedAsset_);
+    if (ImGui::Button("Add to Scene"))
+    {
+        const bool firstObject = objects_.empty();
+        if (addObject(*selectedAsset_) && firstObject)
+            frameObject(objects_.size() - 1, aspect);
+    }
+    ImGui::EndDisabled();
+    const float filterWidth = ImGui::CalcTextSize("Search assets").x + style.FramePadding.x * 4.0f;
+    if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + filterWidth)
+        ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##filter", "Search assets", filter_, sizeof(filter_));
+    if (!error_.empty())
+        ImGui::TextWrapped("%s", error_.c_str());
+    ImGui::Separator();
+
+    ImGui::BeginChild("Asset list");
+    bool any = false;
+    std::optional<size_t> metadataToShow;
+    for (size_t i = 0; i < assets_.size(); ++i)
+    {
+        const auto& asset = assets_[i];
+        if (asset.name.find(filter_) == std::string::npos)
+            continue;
+        any = true;
+        ImGui::PushID(static_cast<int>(i));
+        if (ImGui::Selectable(asset.name.c_str(), selectedAsset_ == i))
+            selectedAsset_ = i;
+        if (asset.xmp && ImGui::BeginPopupContextItem())
+        {
+            if (ImGui::MenuItem("Show Metadata"))
+                metadataToShow = i;
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
+    if (!any && !assets_.empty())
+        ImGui::TextDisabled("No matching assets");
+    ImGui::EndChild();
+
+    if (metadataToShow)
+    {
+        metadataAsset_ = *metadataToShow;
+        ImGui::OpenPopup("Asset Metadata");
+        const auto viewport = ImGui::GetMainViewport()->WorkSize;
+        const float fontSize = ImGui::GetFontSize();
+        ImGui::SetNextWindowSize(
+            {std::min(32.0f * fontSize, viewport.x), std::min(20.0f * fontSize, viewport.y)},
+            ImGuiCond_Appearing);
+    }
+    if (ImGui::BeginPopupModal("Asset Metadata", nullptr, ImGuiWindowFlags_NoSavedSettings))
+    {
+        const auto& asset = assets_[metadataAsset_];
+        const auto& metadata = *asset.xmp;
+        ImGui::TextUnformatted(asset.name.c_str());
+        ImGui::Separator();
+        ImGui::BeginChild("Metadata fields", {0.0f, -ImGui::GetFrameHeightWithSpacing()});
+        const std::pair<const char*, const std::string&> fields[]{
+            {"Title", metadata.title},
+            {"Author", metadata.author},
+            {"Description", metadata.description}};
+        for (const auto& [label, value] : fields)
+            if (!value.empty())
+            {
+                ImGui::TextDisabled("%s", label);
+                ImGui::TextWrapped("%s", value.c_str());
+            }
+        ImGui::EndChild();
+        if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+void Editor::drawDetails()
+{
+    if (selectedObject_)
+    {
+        auto& object = objects_[*selectedObject_];
+        const auto& asset = assets_[object.asset];
+        ImGui::TextWrapped("%s", asset.name.c_str());
+        ImGui::SeparatorText("Transform");
+        const float moveStep = std::clamp(asset.model.bounds.radius() * 0.03f, 0.0001f, 0.2f);
+        drawNumber({{"Position", "XYZ in scene units."}, 0.0f, 0.0f, moveStep, "%.4f"},
+                   object.position.x, 3);
+        drawNumber({{"Rotation", "XYZ angles in degrees."}, 0.0f, 0.0f, 0.5f, "%.1f"},
+                   object.rotation.x, 3);
+        drawNumber({{"Scale", "Size multiplier along local axes."}, 0.001f, 1000.0f, 0.01f, "%.3f"},
+                   object.scale.x, 3);
+        const auto& variants = asset.model.scene->materialVariants;
+        if (!variants.empty())
+        {
+            const auto variant = object.materialVariant;
+            const char* name = variant < variants.size() ? variants[variant].c_str() : "Default";
+            if (beginPropertyCombo({"Material variant", "Material sets from the model."},
+                                   "##MaterialVariant", name))
+            {
+                if (ImGui::Selectable("Default", variant == defaultMaterialVariant))
+                    object.materialVariant = defaultMaterialVariant;
+                for (uint32_t i = 0; i < variants.size(); ++i)
+                {
+                    ImGui::PushID(i);
+                    if (ImGui::Selectable(variants[i].c_str(), variant == i))
+                        object.materialVariant = i;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
+        if (!asset.model.scene->clips.empty())
+            drawAnimation(object, *asset.model.scene);
+    }
+    else
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("Select a scene object");
+        ImGui::PopStyleColor();
+    }
+    constexpr Property rendering{"Rendering", "Lighting and post-processing."};
+    const bool showRendering = ImGui::CollapsingHeader(rendering.label);
+    drawPropertyTooltip(rendering);
+    if (showRendering)
+        drawRenderingSettings();
+}
+
+void Editor::drawAnimation(Object& object, const ModelScene& scene)
+{
+    ImGui::SeparatorText("Animation");
+    if (beginPropertyCombo({"Clip", "Play from the start."}, "##AnimationClip",
+                           scene.clips[object.clip].name.c_str()))
+    {
+        for (size_t i = 0; i < scene.clips.size(); ++i)
+        {
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Selectable(scene.clips[i].name.c_str(), object.clip == i))
+            {
+                object.clip = i;
+                object.animationTime = 0.0f;
+                object.playing = scene.clips[i].duration > 0.0f;
+                evaluatePose(scene, scene.clips[i], object.animationTime, object.pose);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+
+    const auto& clip = scene.clips[object.clip];
+    if (drawPropertyButton(object.playing ? Property{"Pause", "Hold the current pose."}
+                                          : Property{"Play", "Loop the clip."}))
+    {
+        object.playing = !object.playing && clip.duration > 0.0f;
+        if (object.playing && object.animationTime >= clip.duration)
+            object.animationTime = 0.0f;
+        evaluatePose(scene, clip, object.animationTime, object.pose);
+    }
+    ImGui::SameLine();
+    if (drawPropertyButton({"Reset", "Stop and restore the rest pose."}))
+    {
+        object.playing = false;
+        object.animationTime = 0.0f;
+        object.pose.world.clear();
+    }
+    if (clip.duration <= 0.0f)
+        return;
+    if (drawNumber({{"Time", "Scrubbing pauses playback."},
+                    0.0f,
+                    clip.duration,
+                    clip.duration / 200.0f,
+                    "%.2f s"},
+                   object.animationTime))
+    {
+        object.playing = false;
+        evaluatePose(scene, clip, object.animationTime, object.pose);
+    }
+}
+
+void Editor::drawPerformance()
+{
+    // Keep a single completed frame on screen long enough to read its breakdown.
+    if (ImGui::GetTime() >= nextProfileUpdate_ || profile_.cpuMs() == 0.0)
+    {
+        profile_ = renderer_.lastFrame();
+        nextProfileUpdate_ = ImGui::GetTime() + 0.25;
+    }
+    const float width = ImGui::GetWindowWidth() / appliedScale_;
+    ImGui::PushFont(nullptr, std::clamp(width / 13.5f, 12.0f, 15.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * appliedScale_, 2 * appliedScale_));
+    const bool compact = width < 150.0f;
+    const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+    const auto value = [right](const std::string& text)
+    {
+        const float x = right - ImGui::CalcTextSize(text.c_str()).x;
+        ImGui::SameLine();
+        if (ImGui::GetCursorPosX() > x)
+            ImGui::NewLine();
+        ImGui::SetCursorPosX(x);
+        ImGui::TextUnformatted(text.c_str());
+    };
+    const auto row = [&](const char* label, double ms)
+    {
+        ImGui::TextDisabled("%s", label);
+        value(std::format("{:.2f}", ms));
+    };
+    const auto total = [compact](double ms)
+    {
+        return compact ? std::format("{:.1f}", ms) : std::format("{:.2f} ms", ms);
+    };
+    const float fps = std::max(ImGui::GetIO().Framerate, 0.001f);
+    ImGui::Text("%.0f FPS", fps);
+    value(compact ? std::format("{:.0f} ms", 1000.0f / fps) : total(1000.0f / fps));
+    drawPropertyTooltip({"Frame", "Average frame time. Timings below sample one frame at 4 Hz."});
+    ImGui::Separator();
+    constexpr auto flags = ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanLabelWidth;
+    const bool cpu = ImGui::TreeNodeEx("CPU", flags);
+    drawPropertyTooltip({"CPU", "Render work only. Excludes editor updates, fence wait, "
+                                "acquire and present."});
+    value(total(profile_.cpuMs()));
+    if (cpu)
+    {
+        row("Prepare", profile_.prepareMs);
+        row("Record", profile_.recordMs);
+        row("Submit", profile_.submitMs);
+        ImGui::Separator();
+        row("Fence wait", profile_.fenceMs);
+        row("Acquire", profile_.acquireMs);
+        row("Present", profile_.presentMs);
+    }
+    const bool gpu = ImGui::TreeNodeEx("GPU", flags | ImGuiTreeNodeFlags_DefaultOpen);
+    drawPropertyTooltip({"GPU", "Executed passes only. Cached shadows skip rendering."});
+    value(profile_.passCount ? total(profile_.gpuMs) : "N/A");
+    if (gpu)
+        for (uint32_t i = 0; i < profile_.passCount; ++i)
+            row(profile_.passes[i].name, profile_.passes[i].ms);
+
+    const bool geometry = ImGui::TreeNodeEx("Geometry", flags);
+    drawPropertyTooltip({"Geometry",
+                         "Visibility counts camera draws. Mesh draws and triangles "
+                         "include repeated passes, excluding fullscreen and UI draws."});
+    if (geometry)
+    {
+        const auto count = [&](const char* label, uint64_t n)
+        {
+            ImGui::TextDisabled("%s", label);
+            value(std::to_string(n));
+        };
+        count("Visible", profile_.visible);
+        count("Culled", profile_.culled);
+        count("Mesh draws", profile_.meshDraws);
+        count("Triangles", profile_.triangles);
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+}
+
+void Editor::drawRenderingSettings()
+{
+    auto& settings = renderer_.settings;
+    auto& exposure = settings.exposure;
+    ImGui::SeparatorText("Camera");
+    drawNumber({{"FOV", "Vertical field of view."}, 10.0f, 120.0f, 0.5f, "%.1f deg"},
+               settings.verticalFovDegrees);
+    drawPropertyCheckbox({"Auto exposure", "Adapt to the scene's brightness."}, exposure.automatic);
+    if (exposure.automatic)
+    {
+        drawNumber({{"Compensation", "Adjust metered exposure. +1 EV doubles brightness."},
+                    -16.0f,
+                    3.0f,
+                    0.1f,
+                    "%+.1f EV"},
+                   exposure.compensation);
+    }
+    else
+    {
+        drawNumber(
+            {{"Aperture", "Lower f-numbers let in more light."}, 1.0f, 32.0f, 0.1f, "f/%.1f"},
+            exposure.aperture);
+        int shutter = static_cast<int>(std::round(1.0f / exposure.shutterSeconds));
+        if (drawNumber({{"Shutter speed", "Enter 125 for 1/125 second."}, 1, 1000, 1.0f, "1/%d s"},
+                       shutter))
+            exposure.shutterSeconds = 1.0f / float(shutter);
+        drawNumber(
+            {{"ISO", "Higher sensitivity increases exposure."}, 25.0f, 6400.0f, 5.0f, "%.0f"},
+            exposure.iso);
+    }
+
+    ImGui::Separator();
+    // Commit once when editing ends so dragging does not rebuild the CPU LUT every frame.
+    int temperature = pendingTemperature_.value_or(
+        static_cast<int>(std::round(settings.whiteBalance.temperature * 100.0f)));
+    if (drawNumber(
+            {{"Temperature", "Cooler to warmer. Applies on release."}, -100, 100, 1.0f, "%+d"},
+            temperature))
+        pendingTemperature_ = temperature;
+    if (pendingTemperature_ && !ImGui::IsItemActive())
+    {
+        settings.whiteBalance.temperature = float(*pendingTemperature_) / 100.0f;
+        pendingTemperature_.reset();
+    }
+
+    ImGui::Separator();
+    float sunKlux = settings.sunIntensity / 1000.0f;
+    if (drawNumber({{"Sun", "Editor sun in kilolux. The strongest directional light wins."},
+                    0.0f,
+                    150.0f,
+                    0.5f,
+                    "%.1f klx"},
+                   sunKlux))
+        settings.sunIntensity = sunKlux * 1000.0f;
+    float environmentKlux = settings.environmentIntensity / 1000.0f;
+    if (drawNumber({{"Environment", "Diffuse and specular IBL in kilolux."},
+                    0.0f,
+                    100.0f,
+                    0.25f,
+                    "%.2f klx"},
+                   environmentKlux))
+        settings.environmentIntensity = environmentKlux * 1000.0f;
+    drawNumber({{"IBL rotation", "Rotate the environment and Sun around the Y axis."},
+                -360.0f,
+                360.0f,
+                0.5f,
+                "%.1f deg"},
+               settings.environmentRotationDegrees);
+    drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
+                         settings.ssao);
+    drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
+    if (settings.shadows)
+    {
+        ImGui::Indent();
+        drawNumber({{"Cascades", "Number of directional shadow maps."},
+                    1,
+                    RenderSettings::maxShadowCascades,
+                    0.1f,
+                    "%d"},
+                   settings.shadowCascades);
+        drawNumber({{"Max distance", "Directional shadow range. 0 for Auto."},
+                    0.0f,
+                    std::numeric_limits<float>::max(),
+                    0.1f,
+                    "%.2f",
+                    "Auto"},
+                   settings.shadowDistance);
+        ImGui::Unindent();
+    }
+
+    ImGui::Separator();
+    drawPropertyCheckbox({"Bloom", "Glow around bright pixels."}, settings.bloom);
+    if (drawPropertyButton({"Reset##Rendering", "Restore rendering defaults."}))
+        renderer_.resetSettings();
+}

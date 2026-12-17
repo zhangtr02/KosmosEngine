@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Viewport.h"
+#include "EditorViewport.h"
 
 class TransformGizmo
 {

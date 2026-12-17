@@ -1,4 +1,4 @@
-#include "Tangents.h"
+#include "TangentGenerator.h"
 #include "Model.h"
 
 #include <glm/gtc/type_ptr.hpp>

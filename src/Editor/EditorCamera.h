@@ -5,10 +5,10 @@
 
 struct GLFWwindow;
 
-class Camera
+class EditorCamera
 {
   public:
-    Camera();
+    EditorCamera();
     void frameModel(glm::vec3 center, float radius, float aspect, float verticalFovDegrees);
     void update(GLFWwindow* window, float deltaTime, float navigationDistance, float panPixelScale,
                 float wheel, bool captureMouse, bool captureKeyboard);

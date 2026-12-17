@@ -58,13 +58,8 @@ void Model::includeJointBounds(const Draw& draw, const Vertex& vertex)
         auto& joint = scene.joints[draw.skin + vertex.joints[i]];
         if (draw.morphCount)
             joint.morphNode = draw.node;
-        auto& jointBounds = joint.meshBounds;
-        if (!jointBounds)
-            jointBounds = ModelBounds{vertex.position, vertex.position};
-        else
-        {
-            jointBounds->minimum = glm::min(jointBounds->minimum, vertex.position);
-            jointBounds->maximum = glm::max(jointBounds->maximum, vertex.position);
-        }
+        if (!joint.meshBounds)
+            joint.meshBounds.emplace();
+        joint.meshBounds->expand(vertex.position);
     }
 }

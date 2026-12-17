@@ -1,0 +1,97 @@
+#pragma once
+
+#include "Model.h"
+#include "RenderSettings.h"
+#include <array>
+#include <cstddef>
+
+// Keep these layouts in sync with the Slang uniform and storage buffers.
+inline constexpr int spotShadowView = -1 - RenderSettings::maxShadowCascades;
+inline constexpr int cameraDepthView = spotShadowView - 1;
+inline constexpr size_t maxPunctualLights = 8;
+inline constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4,
+                          deriveTangentFlag = 8, animatedUvFlag = 16, nonTriangleFlag = 32,
+                          noNormalsFlag = 64, bc5NormalFlag = 128, authoredIblFlag = 256,
+                          materialIndexShift = 9;
+inline constexpr uint32_t advancedTextureBase = 14;
+inline constexpr uint32_t materialBindingCount =
+    advancedTextureBase + MaterialTextureCount - BaseTextureCount;
+inline constexpr uint32_t materialSamplerCount =
+    materialBindingCount - 3; // Scene, SH and geometry buffers.
+
+struct DrawConstants
+{
+    glm::mat4 model;
+    glm::vec4 baseColorFactor;
+    glm::vec4 materialParams; // Normal scale, metallic factor, roughness factor, AO strength.
+    glm::vec3 emissiveFactor; // Linear RGB, including material strength and the UI multiplier.
+    uint32_t jointOffset;
+    float alphaCutoff;
+    int32_t shadowViewOrObjectId; // Picking reuses the depth view slot in the 128-byte block.
+    uint32_t flags; // Surface flags in the low bits, material buffer index above them.
+    uint32_t morphWeightOffset;
+};
+static_assert(sizeof(DrawConstants) == 128 && offsetof(DrawConstants, baseColorFactor) == 64 &&
+              offsetof(DrawConstants, materialParams) == 80 &&
+              offsetof(DrawConstants, emissiveFactor) == 96 &&
+              offsetof(DrawConstants, jointOffset) == 108 &&
+              offsetof(DrawConstants, alphaCutoff) == 112 &&
+              offsetof(DrawConstants, morphWeightOffset) == 124);
+static_assert(sizeof(MorphDelta) == 48);
+
+struct GpuUvTransform
+{
+    glm::vec4 axes;
+    glm::vec4 offset;
+};
+struct GpuMaterial
+{
+    std::array<GpuUvTransform, MaterialTextureCount> uv;
+    AdvancedMaterial advanced;
+};
+static_assert(sizeof(GpuUvTransform) == 32 && sizeof(AdvancedMaterial) == 160 &&
+              sizeof(GpuMaterial) == 800);
+
+struct GpuLight
+{
+    glm::vec4 positionRange;
+    glm::vec4 colorIntensity{0.0f};
+    glm::vec4 directionType;
+    glm::vec4 cone; // Inner/outer cosine, distance decay exponent, unused W.
+};
+static_assert(sizeof(GpuLight) == 64 && offsetof(GpuLight, colorIntensity) == 16 &&
+              offsetof(GpuLight, directionType) == 32 && offsetof(GpuLight, cone) == 48);
+
+struct GpuScene
+{
+    glm::mat4 viewProjection;
+    glm::vec4 cameraPosition;
+    glm::vec4 lighting{}; // Diffuse IBL, exposure, specular IBL, Bloom; set from RenderSettings.
+    std::array<glm::mat4, RenderSettings::maxShadowCascades> directionalViewProjections{};
+    glm::vec4 cameraDepth{};      // Dot with world position to get positive view-space depth.
+    glm::vec4 cascadeEnds{};      // Far edge of each cascade in view-space units.
+    glm::vec4 cascadeBias{};      // World-space bias converted to each cascade's depth units.
+    glm::vec4 cascadeTexelSize{}; // World-space texel size for receiver normal bias.
+    glm::vec4 shadowParams;       // Directional shadow index, normal bias, PCF radius, shadow far.
+    std::array<GpuLight, maxPunctualLights> lights{};
+    glm::vec4 localShadowParams; // Light index (-1 disables), world-space bias, unused ZW.
+    glm::vec4
+        localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
+    std::array<glm::mat4, 6> pointViewProjections;
+    glm::mat4 spotViewProjection;
+    glm::uvec4 renderOptions{}; // Light count, selected object ID, cascade count, SSAO enabled.
+    glm::mat4 worldToEnvironment{1.0f};
+};
+static_assert(sizeof(GpuScene) == 1504 && offsetof(GpuScene, cameraPosition) == 64 &&
+              offsetof(GpuScene, lighting) == 80 &&
+              offsetof(GpuScene, directionalViewProjections) == 96 &&
+              offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
+              offsetof(GpuScene, cascadeBias) == 384 &&
+              offsetof(GpuScene, cascadeTexelSize) == 400 &&
+              offsetof(GpuScene, shadowParams) == 416 && offsetof(GpuScene, lights) == 432 &&
+              offsetof(GpuScene, localShadowParams) == 944 &&
+              offsetof(GpuScene, localShadowProjection) == 960 &&
+              offsetof(GpuScene, pointViewProjections) == 976 &&
+              offsetof(GpuScene, spotViewProjection) == 1360 &&
+              offsetof(GpuScene, renderOptions) == 1424 &&
+              offsetof(GpuScene, worldToEnvironment) == 1440);

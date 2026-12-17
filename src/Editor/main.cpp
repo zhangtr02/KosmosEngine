@@ -1,5 +1,5 @@
 #include "Editor.h"
-#include "VulkanRenderer.h"
+#include "Renderer.h"
 
 #include <GLFW/glfw3.h>
 #include <glm/vec2.hpp>
@@ -42,7 +42,7 @@ int main()
     int result = EXIT_SUCCESS;
     try
     {
-        VulkanRenderer renderer(window);
+        Renderer renderer(window);
         Editor editor(window, renderer);
         double previousTime = glfwGetTime();
         while (!glfwWindowShouldClose(window))

@@ -1,4 +1,5 @@
-#include "TextureImporter.h"
+#include "TextureDecoder.h"
+#include "AssetPath.h"
 
 #include "Model.h"
 
@@ -148,7 +149,10 @@ DecodedTexture readDds(const std::shared_ptr<const uint8_t>& data, size_t size,
     const uint32_t blockBytes = format == TextureFormat::Bc1 ? 8 : 16;
     for (uint32_t level = 0; level < mipCount; ++level)
     {
-        const auto blocks = [](uint32_t extent) { return (uint64_t(extent) + 3) / 4; };
+        const auto blocks = [](uint32_t extent)
+        {
+            return (uint64_t(extent) + 3) / 4;
+        };
         const auto mipBytes = blocks(std::max(1u, width >> level)) *
                               blocks(std::max(1u, height >> level)) * blockBytes;
         if (mipBytes > size - headerSize - texture.bytes)
@@ -258,8 +262,7 @@ HdrPanorama decodeHdrPanorama(const std::filesystem::path& path, uint32_t maxDim
 {
     const auto filename = pathUtf8(path);
     int width = 0, height = 0;
-    if (!stbi_is_hdr(filename.c_str()) ||
-        !stbi_info(filename.c_str(), &width, &height, nullptr))
+    if (!stbi_is_hdr(filename.c_str()) || !stbi_info(filename.c_str(), &width, &height, nullptr))
         throw std::runtime_error("Cannot read a Radiance HDR image");
     checkDimensions(static_cast<uint32_t>(width), static_cast<uint32_t>(height), maxDimension);
     if (width % 2 != 0 || width / 2 != height)

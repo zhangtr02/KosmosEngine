@@ -1,7 +1,5 @@
 #pragma once
 
-#include "ImportFiles.h"
+#include "Model.h"
 
-ImportedModel importGltf(const std::filesystem::path& source,
-                         const std::filesystem::path& directory,
-                         const ImportProgress& progress = {});
+Model importGltf(const std::filesystem::path& source, const ImportProgress& progress = {});

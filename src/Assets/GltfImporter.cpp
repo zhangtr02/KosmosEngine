@@ -1,7 +1,8 @@
 #include "GltfImporter.h"
-#include "../../3rdparty/cgltf_json.h"
+#include "AssetPath.h"
+#include "CgltfAdapter.h"
 #include "GltfData.h"
-#include "Tangents.h"
+#include "TangentGenerator.h"
 
 #include <algorithm>
 #include <bit>
@@ -119,7 +120,8 @@ void expandPrimitiveIndices(cgltf_primitive_type type, size_t count, std::span<u
             indices[2 * (i - 1) + 1] = b;
         }
     }
-    else if (type == cgltf_primitive_type_triangle_strip || type == cgltf_primitive_type_triangle_fan)
+    else if (type == cgltf_primitive_type_triangle_strip ||
+             type == cgltf_primitive_type_triangle_fan)
     {
         const bool fan = type == cgltf_primitive_type_triangle_fan;
         for (size_t i = count - 2; i > 0; --i)
@@ -153,10 +155,11 @@ bool readInstanceTransforms(const cgltf_mesh_gpu_instancing& source, std::span<g
         if (name == "ROTATION")
         {
             if (accessor.type != cgltf_type_vec4 ||
-                !readAccessor(accessor, matrices.size(), [&](size_t i)
-                {
-                    return glm::value_ptr(rotations[i]);
-                }))
+                !readAccessor(accessor, matrices.size(),
+                              [&](size_t i)
+                              {
+                                  return glm::value_ptr(rotations[i]);
+                              }))
                 return false;
         }
         else
@@ -165,10 +168,11 @@ bool readInstanceTransforms(const cgltf_mesh_gpu_instancing& source, std::span<g
                 return false;
             const auto member =
                 name == "TRANSLATION" ? &NodeTransform::translation : &NodeTransform::scale;
-            if (!readAccessor(accessor, matrices.size(), [&](size_t i)
-                {
-                    return glm::value_ptr(transforms[i].*member);
-                }))
+            if (!readAccessor(accessor, matrices.size(),
+                              [&](size_t i)
+                              {
+                                  return glm::value_ptr(transforms[i].*member);
+                              }))
                 return false;
         }
     }
@@ -182,7 +186,10 @@ bool readInstanceTransforms(const cgltf_mesh_gpu_instancing& source, std::span<g
         transforms[i].rotation = glm::quat(q.w, q.x, q.y, q.z) / length;
         matrices[i] = transforms[i].matrix();
         if (!std::ranges::all_of(std::span(glm::value_ptr(matrices[i]), 16),
-                                 [](float value) { return std::isfinite(value); }))
+                                 [](float value)
+                                 {
+                                     return std::isfinite(value);
+                                 }))
             return false;
     }
     return true;
@@ -354,11 +361,10 @@ bool readAnimationTrack(const cgltf_animation_sampler& sampler, AnimationTrack& 
          (weights &&
           (component == cgltf_component_type_r_8 || component == cgltf_component_type_r_8u ||
            component == cgltf_component_type_r_16 || component == cgltf_component_type_r_16u)));
-    const bool componentValid =
-        target == Visibility
-            ? component == cgltf_component_type_r_8u &&
-                  track.interpolation == AnimationInterpolation::Step
-            : component == cgltf_component_type_r_32f || normalized;
+    const bool componentValid = target == Visibility
+                                    ? component == cgltf_component_type_r_8u &&
+                                          track.interpolation == AnimationInterpolation::Step
+                                    : component == cgltf_component_type_r_32f || normalized;
     auto type = cgltf_type_scalar;
     if (rotation || target == BaseColor)
         type = cgltf_type_vec4;
@@ -397,7 +403,10 @@ bool readAnimationTrack(const cgltf_animation_sampler& sampler, AnimationTrack& 
                           }))
             return false;
         return std::ranges::all_of(track.weightValues,
-                                   [](float value) { return std::isfinite(value); });
+                                   [](float value)
+                                   {
+                                       return std::isfinite(value);
+                                   });
     }
     track.values.resize(output.count, glm::vec4(0.0f));
     if (!readAccessor(output, output.count,
@@ -473,7 +482,7 @@ bool readSkinInfluences(const PrimitiveData& geometry, std::span<Vertex> vertice
 }
 
 bool readMorphTargets(const cgltf_primitive& primitive, std::span<Vertex> vertices,
-                      std::vector<MorphDelta>& deltas, std::span<ModelBounds> bounds)
+                      std::vector<MorphDelta>& deltas, std::span<Aabb> bounds)
 {
     const auto count = bounds.size();
     if (primitive.targets_count != count)
@@ -528,8 +537,7 @@ bool readMorphTargets(const cgltf_primitive& primitive, std::span<Vertex> vertic
         for (size_t vertex = 0; vertex < vertices.size(); ++vertex)
         {
             const glm::vec3 delta(deltas[first + vertex * count + target].position);
-            bounds[target].minimum = glm::min(bounds[target].minimum, delta);
-            bounds[target].maximum = glm::max(bounds[target].maximum, delta);
+            bounds[target].expand(delta);
         }
     }
     return true;
@@ -742,62 +750,157 @@ bool generateFlatNormals(std::vector<Vertex>& vertices, size_t base, std::span<u
     return true;
 }
 
-} // namespace
-
-static Model loadGltf(const std::filesystem::path& path, const ImportProgress& progress)
+// One instance per import. Embedded image spans share ownership of the parsed file.
+class GltfImporter
 {
-    if (progress)
-        progress(ImportStage::Reading);
-    const auto filename = pathUtf8(path);
-    const auto require = [&](bool condition, const char* message)
+  public:
+    GltfImporter(std::shared_ptr<cgltf_data> parsed, const std::filesystem::path& file,
+                 const ImportProgress& report)
+        : data(std::move(parsed)), path(file), progress(report)
     {
-        if (!condition)
-            throw std::runtime_error("Cannot load model: " + filename + " (" + message + ")");
+    }
+
+    Model load();
+
+  private:
+    void require(bool condition, const char* message) const;
+    std::filesystem::path resolveUri(std::string_view uri) const;
+    void loadBuffers();
+    void readAnimationBindings();
+    void readMetadata();
+    void readEnvironment(const cgltf_scene& scene);
+    void readNodes(const cgltf_scene& scene);
+    void readMeshes();
+    void readAnimations();
+    TextureSource imageSource(const cgltf_image* image, TextureSource source);
+    uint32_t getTexture(const cgltf_texture_view& view, bool srgb, bool flatNormal = false);
+    uint32_t getMaterial(const cgltf_material* source);
+    uint32_t getSkin(const cgltf_skin* skin, bool hasMorphs);
+
+    struct MeshContext
+    {
+        uint32_t nodeIndex, skin, firstInstance, instanceCount;
+        Aabb bounds;
     };
+    void appendPrimitive(MeshContext& mesh, const cgltf_primitive& primitive,
+                         const cgltf_material* source);
+
+    const std::shared_ptr<cgltf_data> data;
+    const std::filesystem::path path;
+    const std::filesystem::path directory = assetDirectory(path);
+    const ImportProgress& progress;
+    Model model;
+    bool dracoRequired = false;
+    bool pointerRequired = false;
+    std::unordered_map<const cgltf_animation_channel*, AnimationBinding> pointerTargets;
+    std::vector<uint32_t> animatedUvSlots;
+    std::vector<EncodedImage> embeddedImages;
+    std::vector<uint32_t> sceneIndices;
+    std::vector<const cgltf_node*> sceneSources;
+    std::vector<uint32_t> skinOffsets;
+    // One extra slot for primitives without an authored material.
+    std::vector<uint32_t> materialIndices;
+    struct MaterialInfo
+    {
+        std::array<cgltf_texture_view, MaterialTextureCount> views;
+        uint32_t animatedSlots;
+    };
+    std::vector<MaterialInfo> materialInfo;
+};
+
+Model GltfImporter::load()
+{
+    loadBuffers();
+    const auto* scene = data->scene ? data->scene : (data->scenes_count ? data->scenes : nullptr);
+    require(scene, "no scene");
+    readAnimationBindings();
+    readMetadata();
+    readEnvironment(*scene);
+    readNodes(*scene);
+    readMeshes();
+    readAnimations();
+    return std::move(model);
+}
+
+void GltfImporter::require(bool condition, const char* message) const
+{
+    if (!condition)
+        throw std::runtime_error("Cannot load model: " + pathUtf8(path) + " (" + message + ")");
+}
+
+std::filesystem::path GltfImporter::resolveUri(std::string_view uri) const
+{
+    std::string decoded(uri);
+    decoded.resize(cgltf_decode_uri(decoded.data()));
+    auto file = resolveAssetFile(directory, utf8Path(decoded));
+    if (file.empty())
+        throw std::runtime_error("Missing or invalid glTF dependency: " + decoded);
+    return file;
+}
+
+void GltfImporter::loadBuffers()
+{
+    const auto filename = pathUtf8(path);
     const auto options = fileOptions();
-    const auto data = std::shared_ptr<cgltf_data>(parseGltf(options, filename));
     if (progress)
         progress(ImportStage::Reading);
+    // cgltf opens external buffers itself. Check their decoded paths before it reads them.
+    for (const auto& buffer : std::span(data->buffers, data->buffers_count))
+        if (buffer.uri && !std::string_view(buffer.uri).starts_with("data:"))
+            resolveUri(buffer.uri);
     require(cgltf_load_buffers(&options, data.get(), filename.c_str()) == cgltf_result_success,
             "buffer load failed");
     require(cgltf_validate(data.get()) == cgltf_result_success, "invalid glTF data");
     if (progress)
         progress(ImportStage::BuildingMeshes);
-    bool pointerRequired = false;
-    bool meshoptRequired = false, dracoRequired = false;
-    for (cgltf_size i = 0; i < data->extensions_required_count; ++i)
+    bool meshoptRequired = false;
+    static constexpr std::string_view supported[] = {"KHR_materials_emissive_strength",
+                                                     "KHR_texture_transform",
+                                                     "KHR_materials_unlit",
+                                                     "KHR_mesh_quantization",
+                                                     "KHR_draco_mesh_compression",
+                                                     "KHR_meshopt_compression",
+                                                     "EXT_meshopt_compression",
+                                                     "EXT_mesh_gpu_instancing",
+                                                     "KHR_texture_basisu",
+                                                     "EXT_texture_webp",
+                                                     "KHR_node_visibility",
+                                                     "KHR_animation_pointer",
+                                                     "KHR_materials_specular",
+                                                     "KHR_materials_ior",
+                                                     "KHR_materials_clearcoat",
+                                                     "KHR_materials_sheen",
+                                                     "KHR_materials_anisotropy",
+                                                     "KHR_materials_iridescence",
+                                                     "KHR_materials_pbrSpecularGlossiness",
+                                                     "KHR_materials_transmission",
+                                                     "KHR_materials_volume",
+                                                     "KHR_materials_dispersion",
+                                                     "KHR_materials_variants",
+                                                     "KHR_xmp_json_ld",
+                                                     "KHR_xmp",
+                                                     "EXT_lights_image_based",
+                                                     "KHR_lights_punctual",
+                                                     "KHR_materials_diffuse_transmission",
+                                                     "KHR_materials_volume_scatter",
+                                                     "KHR_materials_retroreflection"};
+    for (const auto* name : std::span(data->extensions_required, data->extensions_required_count))
     {
-        const std::string_view extension = data->extensions_required[i];
+        const std::string_view extension(name);
+        if (std::ranges::find(supported, extension) == std::end(supported))
+            throw std::runtime_error("Unsupported required glTF extension: " + std::string(name));
         pointerRequired |= extension == "KHR_animation_pointer";
         meshoptRequired |=
             extension == "KHR_meshopt_compression" || extension == "EXT_meshopt_compression";
         dracoRequired |= extension == "KHR_draco_mesh_compression";
-        if (extension != "KHR_materials_emissive_strength" &&
-            extension != "KHR_texture_transform" && extension != "KHR_materials_unlit" &&
-            extension != "KHR_mesh_quantization" && extension != "KHR_draco_mesh_compression" &&
-            extension != "KHR_meshopt_compression" && extension != "EXT_meshopt_compression" &&
-            extension != "EXT_mesh_gpu_instancing" &&
-            extension != "KHR_texture_basisu" && extension != "EXT_texture_webp" &&
-            extension != "KHR_node_visibility" && extension != "KHR_animation_pointer" &&
-            extension != "KHR_materials_specular" && extension != "KHR_materials_ior" &&
-            extension != "KHR_materials_clearcoat" && extension != "KHR_materials_sheen" &&
-            extension != "KHR_materials_anisotropy" && extension != "KHR_materials_iridescence" &&
-            extension != "KHR_materials_pbrSpecularGlossiness" &&
-            extension != "KHR_materials_transmission" && extension != "KHR_materials_volume" &&
-            extension != "KHR_materials_dispersion" && extension != "KHR_materials_variants" &&
-            extension != "KHR_xmp_json_ld" && extension != "KHR_xmp" &&
-            extension != "EXT_lights_image_based" && extension != "KHR_lights_punctual" &&
-            extension != "KHR_materials_diffuse_transmission" &&
-            extension != "KHR_materials_volume_scatter" &&
-            extension != "KHR_materials_retroreflection")
-            throw std::runtime_error(std::string("Unsupported required glTF extension: ") +
-                                     data->extensions_required[i]);
     }
-
     require(gltf::decodeMeshopt(*data, meshoptRequired, progress), "invalid Meshopt buffer view");
+    embeddedImages.resize(data->images_count);
+}
 
-    std::unordered_map<const cgltf_animation_channel*, AnimationBinding> pointerTargets;
-    std::vector<uint32_t> animatedUvSlots(data->materials_count);
+void GltfImporter::readAnimationBindings()
+{
+    animatedUvSlots.resize(data->materials_count);
     for (const auto& animation : std::span(data->animations, data->animations_count))
         for (const auto& channel : std::span(animation.channels, animation.channels_count))
         {
@@ -826,8 +929,10 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             if (binding->target >= AnimationTarget::TextureOffset)
                 animatedUvSlots[binding->index] |= 1u << binding->element;
         }
+}
 
-    Model model;
+void GltfImporter::readMetadata()
+{
     for (const auto& variant : std::span(data->variants, data->variants_count))
         model.scene.materialVariants.emplace_back(variant.name ? variant.name : "Variant");
     const std::span assetExtensions(data->asset.extensions, data->asset.extensions_count);
@@ -847,201 +952,197 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                 "invalid asset XMP packet");
         const auto json = list[*index].text;
         const auto field = [json](std::string_view key)
-        { return xmpText(gltfJsonProperty(json, key)); };
+        {
+            return xmpText(gltfJsonProperty(json, key));
+        };
         XmpMetadata metadata{field("dc:title"), field("dc:creator"), field("dc:description")};
         if (!metadata.title.empty() || !metadata.author.empty() || !metadata.description.empty())
             model.xmp = std::move(metadata);
     }
-    std::vector<EncodedImage> embeddedImages(data->images_count);
-    const auto imageSource = [&](const cgltf_image* image, TextureSource source)
-    {
-        require(image, "texture has no supported image source");
-        const std::string_view uri = image->uri ? image->uri : "";
-        if (image->buffer_view || uri.starts_with("data:"))
-        {
-            auto& encoded = embeddedImages[cgltf_image_index(data.get(), image)];
-            if (!encoded.data)
-            {
-                if (const auto* buffer = image->buffer_view)
-                {
-                    require(uri.empty() && buffer->buffer &&
-                                buffer->offset <= buffer->buffer->size &&
-                                buffer->size <= buffer->buffer->size - buffer->offset,
-                            "invalid image buffer view");
-                    const auto* bytes = cgltf_buffer_view_data(buffer);
-                    require(bytes && buffer->size && buffer->size <= INT32_MAX,
-                            "invalid image buffer view");
-                    encoded = {std::shared_ptr<const uint8_t>(data, bytes), buffer->size};
-                }
-                else
-                {
-                    encoded = decodeDataImage(options, uri);
-                    require(encoded.data && encoded.size && encoded.size <= INT32_MAX,
-                            "invalid image data URI");
-                }
-            }
-            source.path = path;
-            source.embedded = encoded;
-        }
-        else
-        {
-            require(!uri.empty(), "texture has no image data");
-            std::string decoded(uri);
-            decoded.resize(cgltf_decode_uri(decoded.data()));
-            source.path = (path.parent_path() / utf8Path(decoded)).lexically_normal();
-        }
-        return source;
-    };
-    const auto getTexture = [&](const cgltf_texture_view& view, bool srgb, bool flatNormal = false)
-    {
-        TextureSource source{.srgb = srgb, .flatNormal = flatNormal};
-        if (view.texture)
-        {
-            const auto& texture = *view.texture;
-            const auto* image = texture.image;
-            if (texture.basisu_image)
-            {
-                image = texture.basisu_image;
-                source.encoding = TextureEncoding::BasisKtx2;
-            }
-            else if (texture.webp_image)
-            {
-                image = texture.webp_image;
-                source.encoding = TextureEncoding::WebP;
-            }
-            source = imageSource(image, source);
-        }
-        return model.addTexture(std::move(source));
-    };
-    std::vector<const cgltf_material*> materialSources;
-    std::vector<std::array<cgltf_texture_view, MaterialTextureCount>> materialViews;
-    std::vector<uint32_t> materialUvSlots;
-    const auto getMaterial = [&](const cgltf_material* source)
-    {
-        const auto found = std::find(materialSources.begin(), materialSources.end(), source);
-        if (found != materialSources.end())
-            return static_cast<uint32_t>(found - materialSources.begin());
-        Material material;
-        require(!source || source->alpha_mode == cgltf_alpha_mode_opaque ||
-                    source->alpha_mode == cgltf_alpha_mode_mask ||
-                    source->alpha_mode == cgltf_alpha_mode_blend,
-                "invalid alpha mode");
-        if (source)
-        {
-            material.alphaMode = source->alpha_mode == cgltf_alpha_mode_mask    ? AlphaMode::Mask
-                                 : source->alpha_mode == cgltf_alpha_mode_blend ? AlphaMode::Blend
-                                                                                : AlphaMode::Opaque;
-            material.alphaCutoff = source->alpha_cutoff;
-            material.doubleSided = source->double_sided;
-            material.unlit = source->unlit;
-        }
-        require(material.alphaMode != AlphaMode::Mask ||
-                    (std::isfinite(material.alphaCutoff) && material.alphaCutoff >= 0.0f),
-                "invalid alpha cutoff");
-        std::array<cgltf_texture_view, MaterialTextureCount> views{};
-        if (source && source->has_pbr_metallic_roughness)
-        {
-            material.baseColorFactor =
-                glm::make_vec4(source->pbr_metallic_roughness.base_color_factor);
-            views[BaseColorSlot] = source->pbr_metallic_roughness.base_color_texture;
-        }
-        if (source && !material.unlit)
-        {
-            if (source->has_pbr_metallic_roughness)
-            {
-                views[MetallicRoughnessSlot] =
-                    source->pbr_metallic_roughness.metallic_roughness_texture;
-                material.metallicFactor = source->pbr_metallic_roughness.metallic_factor;
-                material.roughnessFactor = source->pbr_metallic_roughness.roughness_factor;
-            }
-            views[NormalSlot] = source->normal_texture;
-            views[OcclusionSlot] = source->occlusion_texture;
-            views[EmissiveSlot] = source->emissive_texture;
-            material.emissiveFactor = glm::make_vec3(source->emissive_factor);
-            if (source->has_emissive_strength)
-                material.emissiveStrength = source->emissive_strength.emissive_strength;
-        }
-        const bool advanced =
-            source && !material.unlit && readAdvancedMaterial(*data, *source, material, views);
-        const auto& optical = material.advanced.transmission;
-        require(std::isfinite(optical.x) && optical.x >= 0.0f && optical.x <= 1.0f &&
-                    std::isfinite(optical.y) && optical.y >= 0.0f && std::isfinite(optical.z) &&
-                    optical.z >= 0.0f,
-                "invalid transmission, thickness or dispersion factor");
-        const auto& attenuation = material.advanced.attenuation;
-        const bool hasVolume = source && source->has_volume && advanced && !material.unlit;
-        require(std::isfinite(attenuation.w) &&
-                    (!hasVolume || source->volume.attenuation_distance > 0.0f),
-                "invalid attenuation distance");
-        for (int i = 0; i < 3; ++i)
-            require(std::isfinite(attenuation[i]) && attenuation[i] >= 0.0f &&
-                        attenuation[i] <= 1.0f,
-                    "invalid attenuation color");
-        uint32_t uvSlots = source ? animatedUvSlots[cgltf_material_index(data.get(), source)] : 0;
-        for (size_t slot = 0; slot < views.size(); ++slot)
-        {
-            const auto& view = views[slot];
-            const bool srgb = slot == BaseColorSlot || slot == EmissiveSlot ||
-                              slot == SpecularColorSlot || slot == SheenColorSlot ||
-                              slot == DiffuseTransmissionColorSlot ||
-                              (slot == MetallicRoughnessSlot && material.advanced.workflow.z != 0);
-            material.textures[slot] = {
-                getTexture(view, srgb, slot == NormalSlot || slot == ClearcoatNormalSlot),
-                readSampler(view.texture ? view.texture->sampler : nullptr)};
-            const auto flag = 1u << slot;
-            if (!view.texture || !view.has_transform)
-                uvSlots &= ~flag;
-            if (uvSlots & flag)
-            {
-                auto& transform = material.uv[slot];
-                transform = {glm::make_vec2(view.transform.offset),
-                             glm::make_vec2(view.transform.scale), view.transform.rotation};
-                require(std::isfinite(transform.offset.x) && std::isfinite(transform.offset.y) &&
-                            std::isfinite(transform.scale.x) && std::isfinite(transform.scale.y) &&
-                            std::isfinite(transform.rotation),
-                        "invalid texture transform");
-            }
-        }
-        require(std::isfinite(material.emissiveStrength) && material.emissiveStrength >= 0.0f,
-                "invalid emissive strength");
-        for (int component = 0; component < 3; ++component)
-            require(std::isfinite(material.emissiveFactor[component]) &&
-                        material.emissiveFactor[component] >= 0.0f &&
-                        material.emissiveFactor[component] <= 1.0f,
-                    "invalid emissive factor");
-        if (views[NormalSlot].texture)
-            material.normalScale = views[NormalSlot].scale;
-        if (views[OcclusionSlot].texture)
-            material.occlusionStrength = views[OcclusionSlot].scale;
-        require(std::isfinite(material.normalScale), "invalid normal scale");
-        require(std::isfinite(material.occlusionStrength) && material.occlusionStrength >= 0.0f &&
-                    material.occlusionStrength <= 1.0f,
-                "invalid occlusion strength");
-        require(std::isfinite(material.metallicFactor) && material.metallicFactor >= 0.0f &&
-                    material.metallicFactor <= 1.0f && std::isfinite(material.roughnessFactor) &&
-                    material.roughnessFactor >= 0.0f && material.roughnessFactor <= 1.0f,
-                "invalid metallic or roughness factor");
-        for (int component = 0; component < 4; ++component)
-            require(std::isfinite(material.baseColorFactor[component]) &&
-                        material.baseColorFactor[component] >= 0.0f &&
-                        material.baseColorFactor[component] <= 1.0f,
-                    "invalid base-color factor");
-        materialSources.push_back(source);
-        materialViews.push_back(views);
-        materialUvSlots.push_back(uvSlots);
-        material.animatedUv = uvSlots != 0;
-        if (advanced || material.animatedUv)
-            material.gpuIndex = ++model.scene.gpuMaterialCount;
-        model.materials.push_back(material);
-        model.scene.restMaterials.push_back(material);
-        return static_cast<uint32_t>(model.materials.size() - 1);
-    };
+}
 
-    const auto* scene =
-        data->scene ? data->scene : (data->scenes_count ? &data->scenes[0] : nullptr);
-    require(scene != nullptr, "no scene");
+TextureSource GltfImporter::imageSource(const cgltf_image* image, TextureSource source)
+{
+    require(image, "texture has no supported image source");
+    const std::string_view uri = image->uri ? image->uri : "";
+    if (image->buffer_view || uri.starts_with("data:"))
+    {
+        auto& encoded = embeddedImages[cgltf_image_index(data.get(), image)];
+        if (!encoded.data)
+        {
+            if (const auto* buffer = image->buffer_view)
+            {
+                require(uri.empty() && buffer->buffer && buffer->offset <= buffer->buffer->size &&
+                            buffer->size <= buffer->buffer->size - buffer->offset,
+                        "invalid image buffer view");
+                const auto* bytes = cgltf_buffer_view_data(buffer);
+                require(bytes && buffer->size && buffer->size <= INT32_MAX,
+                        "invalid image buffer view");
+                encoded = {std::shared_ptr<const uint8_t>(data, bytes), buffer->size};
+            }
+            else
+            {
+                encoded = decodeDataImage(fileOptions(), uri);
+                require(encoded.data && encoded.size && encoded.size <= INT32_MAX,
+                        "invalid image data URI");
+            }
+        }
+        source.path = path;
+        source.embedded = encoded;
+    }
+    else
+    {
+        require(!uri.empty(), "texture has no image data");
+        source.path = resolveUri(uri);
+    }
+    return source;
+}
+
+uint32_t GltfImporter::getTexture(const cgltf_texture_view& view, bool srgb, bool flatNormal)
+{
+    TextureSource source{.srgb = srgb, .flatNormal = flatNormal};
+    if (view.texture)
+    {
+        const auto& texture = *view.texture;
+        const auto* image = texture.image;
+        if (texture.basisu_image)
+        {
+            image = texture.basisu_image;
+            source.encoding = TextureEncoding::BasisKtx2;
+        }
+        else if (texture.webp_image)
+        {
+            image = texture.webp_image;
+            source.encoding = TextureEncoding::WebP;
+        }
+        source = imageSource(image, source);
+    }
+    return model.addTexture(std::move(source));
+}
+
+uint32_t GltfImporter::getMaterial(const cgltf_material* source)
+{
+    const size_t index = source ? cgltf_material_index(data.get(), source) : data->materials_count;
+    auto& cached = materialIndices[index];
+    if (cached != UINT32_MAX)
+        return cached;
+    Material material;
+    require(!source || source->alpha_mode == cgltf_alpha_mode_opaque ||
+                source->alpha_mode == cgltf_alpha_mode_mask ||
+                source->alpha_mode == cgltf_alpha_mode_blend,
+            "invalid alpha mode");
+    if (source)
+    {
+        material.alphaMode = source->alpha_mode == cgltf_alpha_mode_mask    ? AlphaMode::Mask
+                             : source->alpha_mode == cgltf_alpha_mode_blend ? AlphaMode::Blend
+                                                                            : AlphaMode::Opaque;
+        material.alphaCutoff = source->alpha_cutoff;
+        material.doubleSided = source->double_sided;
+        material.unlit = source->unlit;
+    }
+    require(material.alphaMode != AlphaMode::Mask ||
+                (std::isfinite(material.alphaCutoff) && material.alphaCutoff >= 0.0f),
+            "invalid alpha cutoff");
+    std::array<cgltf_texture_view, MaterialTextureCount> views{};
+    if (source && source->has_pbr_metallic_roughness)
+    {
+        material.baseColorFactor = glm::make_vec4(source->pbr_metallic_roughness.base_color_factor);
+        views[BaseColorSlot] = source->pbr_metallic_roughness.base_color_texture;
+    }
+    if (source && !material.unlit)
+    {
+        if (source->has_pbr_metallic_roughness)
+        {
+            views[MetallicRoughnessSlot] =
+                source->pbr_metallic_roughness.metallic_roughness_texture;
+            material.metallicFactor = source->pbr_metallic_roughness.metallic_factor;
+            material.roughnessFactor = source->pbr_metallic_roughness.roughness_factor;
+        }
+        views[NormalSlot] = source->normal_texture;
+        views[OcclusionSlot] = source->occlusion_texture;
+        views[EmissiveSlot] = source->emissive_texture;
+        material.emissiveFactor = glm::make_vec3(source->emissive_factor);
+        if (source->has_emissive_strength)
+            material.emissiveStrength = source->emissive_strength.emissive_strength;
+    }
+    const bool advanced =
+        source && !material.unlit && readAdvancedMaterial(*data, *source, material, views);
+    const auto& optical = material.advanced.transmission;
+    require(std::isfinite(optical.x) && optical.x >= 0.0f && optical.x <= 1.0f &&
+                std::isfinite(optical.y) && optical.y >= 0.0f && std::isfinite(optical.z) &&
+                optical.z >= 0.0f,
+            "invalid transmission, thickness or dispersion factor");
+    const auto& attenuation = material.advanced.attenuation;
+    const bool hasVolume = source && source->has_volume && advanced && !material.unlit;
+    require(std::isfinite(attenuation.w) &&
+                (!hasVolume || source->volume.attenuation_distance > 0.0f),
+            "invalid attenuation distance");
+    for (int i = 0; i < 3; ++i)
+        require(std::isfinite(attenuation[i]) && attenuation[i] >= 0.0f && attenuation[i] <= 1.0f,
+                "invalid attenuation color");
+    uint32_t uvSlots = source ? animatedUvSlots[cgltf_material_index(data.get(), source)] : 0;
+    for (size_t slot = 0; slot < views.size(); ++slot)
+    {
+        const auto& view = views[slot];
+        const bool srgb = slot == BaseColorSlot || slot == EmissiveSlot ||
+                          slot == SpecularColorSlot || slot == SheenColorSlot ||
+                          slot == DiffuseTransmissionColorSlot ||
+                          (slot == MetallicRoughnessSlot && material.advanced.workflow.z != 0);
+        material.textures[slot] = {
+            getTexture(view, srgb, slot == NormalSlot || slot == ClearcoatNormalSlot),
+            readSampler(view.texture ? view.texture->sampler : nullptr)};
+        const auto flag = 1u << slot;
+        if (!view.texture || !view.has_transform)
+            uvSlots &= ~flag;
+        if (uvSlots & flag)
+        {
+            auto& transform = material.uv[slot];
+            transform = {glm::make_vec2(view.transform.offset),
+                         glm::make_vec2(view.transform.scale), view.transform.rotation};
+            require(std::isfinite(transform.offset.x) && std::isfinite(transform.offset.y) &&
+                        std::isfinite(transform.scale.x) && std::isfinite(transform.scale.y) &&
+                        std::isfinite(transform.rotation),
+                    "invalid texture transform");
+        }
+    }
+    require(std::isfinite(material.emissiveStrength) && material.emissiveStrength >= 0.0f,
+            "invalid emissive strength");
+    for (int component = 0; component < 3; ++component)
+        require(std::isfinite(material.emissiveFactor[component]) &&
+                    material.emissiveFactor[component] >= 0.0f &&
+                    material.emissiveFactor[component] <= 1.0f,
+                "invalid emissive factor");
+    if (views[NormalSlot].texture)
+        material.normalScale = views[NormalSlot].scale;
+    if (views[OcclusionSlot].texture)
+        material.occlusionStrength = views[OcclusionSlot].scale;
+    require(std::isfinite(material.normalScale), "invalid normal scale");
+    require(std::isfinite(material.occlusionStrength) && material.occlusionStrength >= 0.0f &&
+                material.occlusionStrength <= 1.0f,
+            "invalid occlusion strength");
+    require(std::isfinite(material.metallicFactor) && material.metallicFactor >= 0.0f &&
+                material.metallicFactor <= 1.0f && std::isfinite(material.roughnessFactor) &&
+                material.roughnessFactor >= 0.0f && material.roughnessFactor <= 1.0f,
+            "invalid metallic or roughness factor");
+    for (int component = 0; component < 4; ++component)
+        require(std::isfinite(material.baseColorFactor[component]) &&
+                    material.baseColorFactor[component] >= 0.0f &&
+                    material.baseColorFactor[component] <= 1.0f,
+                "invalid base-color factor");
+    cached = static_cast<uint32_t>(model.materials.size());
+    materialInfo.push_back({views, uvSlots});
+    material.animatedUv = uvSlots != 0;
+    if (advanced || material.animatedUv)
+        material.gpuIndex = ++model.scene.gpuMaterialCount;
+    model.materials.push_back(material);
+    model.scene.restMaterials.push_back(material);
+    return cached;
+}
+
+void GltfImporter::readEnvironment(const cgltf_scene& scene)
+{
     constexpr std::string_view ibl = "EXT_lights_image_based";
-    if (const auto* extension = findExtension({scene->extensions, scene->extensions_count}, ibl))
+    if (const auto* extension = findExtension({scene.extensions, scene.extensions_count}, ibl))
     {
         const auto index = [](GltfJsonValue value)
         {
@@ -1098,15 +1199,15 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                 glm::quat(rotation.w, rotation.x, rotation.y, rotation.z) / length;
         }
     }
+}
+
+void GltfImporter::readNodes(const cgltf_scene& scene)
+{
     require(data->nodes_count <= UINT32_MAX, "too many scene nodes");
-    std::vector<uint32_t> sceneIndices(data->nodes_count, noParentNode);
-    std::vector<const cgltf_node*> sceneSources;
+    sceneIndices.resize(data->nodes_count, noParentNode);
     std::vector<std::pair<const cgltf_node*, uint32_t>> nodes;
-    for (cgltf_size i = 0; i < scene->nodes_count; ++i)
-        nodes.emplace_back(scene->nodes[i], noParentNode);
-    model.bounds = {glm::vec3(std::numeric_limits<float>::max()),
-                    glm::vec3(std::numeric_limits<float>::lowest())};
-    auto& [minimum, maximum] = model.bounds;
+    for (cgltf_size i = 0; i < scene.nodes_count; ++i)
+        nodes.emplace_back(scene.nodes[i], noParentNode);
     while (!nodes.empty())
     {
         const auto [node, parent] = nodes.back();
@@ -1150,14 +1251,18 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
         if (const auto* light = node->light)
         {
             require(light->type == cgltf_light_type_directional ||
-                        light->type == cgltf_light_type_point || light->type == cgltf_light_type_spot,
+                        light->type == cgltf_light_type_point ||
+                        light->type == cgltf_light_type_spot,
                     "invalid punctual light type");
             const auto type = light->type == cgltf_light_type_directional
                                   ? PunctualLightType::Directional
                               : light->type == cgltf_light_type_spot ? PunctualLightType::Spot
-                                                                   : PunctualLightType::Point;
-            require(std::ranges::all_of(light->color, [](float value)
-                                        { return value >= 0.0f && value <= 1.0f; }) &&
+                                                                     : PunctualLightType::Point;
+            require(std::ranges::all_of(light->color,
+                                        [](float value)
+                                        {
+                                            return value >= 0.0f && value <= 1.0f;
+                                        }) &&
                         std::isfinite(light->intensity) && light->intensity >= 0.0f &&
                         std::isfinite(light->range) && light->range >= 0.0f,
                     "invalid punctual light parameters");
@@ -1165,71 +1270,75 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             require(type != PunctualLightType::Spot ||
                         (inner >= 0.0f && inner < outer && outer <= glm::radians(90.0f)),
                     "invalid spot light cone");
-            model.scene.lights.push_back({nodeIndex, type, glm::make_vec3(light->color),
-                                          light->intensity, light->range,
+            model.scene.lights.push_back({nodeIndex,
+                                          type,
+                                          glm::make_vec3(light->color),
+                                          light->intensity,
+                                          light->range,
                                           {std::cos(inner), std::cos(outer)}});
         }
         sceneSources.push_back(node);
         for (cgltf_size i = 0; i < node->children_count; ++i)
             nodes.emplace_back(node->children[i], nodeIndex);
     }
+}
 
-    std::vector<uint32_t> skinOffsets(data->skins_count, noSkin);
-    const auto getSkin = [&](const cgltf_skin* skin, bool hasMorphs)
-    {
-        if (!skin)
-            return noSkin;
-        // Morph weights belong to a node. Its joint bounds must use that node's displacements.
-        uint32_t unique = noSkin;
-        auto& offset = hasMorphs ? unique : skinOffsets[cgltf_skin_index(data.get(), skin)];
-        if (offset != noSkin)
-            return offset;
-        require(skin->joints_count > 0 &&
-                    skin->joints_count <= UINT32_MAX - model.scene.joints.size(),
-                "invalid skin size");
-        offset = static_cast<uint32_t>(model.scene.joints.size());
-        const auto* accessor = skin->inverse_bind_matrices;
-        std::vector<glm::mat4> matrices(skin->joints_count, glm::mat4(1.0f));
-        if (accessor)
-        {
-            require(accessor->type == cgltf_type_mat4 &&
-                        accessor->component_type == cgltf_component_type_r_32f &&
-                        accessor->count >= skin->joints_count,
-                    "invalid inverse bind accessor");
-            matrices.resize(accessor->count);
-            require(readAccessor(*accessor, accessor->count,
-                                 [&](size_t i)
-                                 {
-                                     return glm::value_ptr(matrices[i]);
-                                 }),
-                    "cannot read inverse bind matrices");
-        }
-        for (size_t i = 0; i < skin->joints_count; ++i)
-        {
-            const auto joint = sceneIndices[cgltf_node_index(data.get(), skin->joints[i])];
-            require(joint != noParentNode, "skin joint is outside the active scene");
-            const auto& inverseBind = matrices[i];
-            const auto rest = model.scene.restWorld[joint] * inverseBind;
-            require(std::ranges::all_of(std::span(glm::value_ptr(rest), 16),
-                                        [](float value)
-                                        {
-                                            return std::isfinite(value);
-                                        }),
-                    "invalid inverse bind matrix");
-            model.scene.joints.push_back({joint, inverseBind});
-            model.scene.restJoints.push_back(rest);
-        }
+uint32_t GltfImporter::getSkin(const cgltf_skin* skin, bool hasMorphs)
+{
+    if (!skin)
+        return noSkin;
+    // Morph weights belong to a node. Its joint bounds must use that node's displacements.
+    uint32_t unique = noSkin;
+    auto& offset = hasMorphs ? unique : skinOffsets[cgltf_skin_index(data.get(), skin)];
+    if (offset != noSkin)
         return offset;
-    };
+    require(skin->joints_count > 0 && skin->joints_count <= UINT32_MAX - model.scene.joints.size(),
+            "invalid skin size");
+    offset = static_cast<uint32_t>(model.scene.joints.size());
+    const auto* accessor = skin->inverse_bind_matrices;
+    std::vector<glm::mat4> matrices(skin->joints_count, glm::mat4(1.0f));
+    if (accessor)
+    {
+        require(accessor->type == cgltf_type_mat4 &&
+                    accessor->component_type == cgltf_component_type_r_32f &&
+                    accessor->count >= skin->joints_count,
+                "invalid inverse bind accessor");
+        matrices.resize(accessor->count);
+        require(readAccessor(*accessor, accessor->count,
+                             [&](size_t i)
+                             {
+                                 return glm::value_ptr(matrices[i]);
+                             }),
+                "cannot read inverse bind matrices");
+    }
+    for (size_t i = 0; i < skin->joints_count; ++i)
+    {
+        const auto joint = sceneIndices[cgltf_node_index(data.get(), skin->joints[i])];
+        require(joint != noParentNode, "skin joint is outside the active scene");
+        const auto& inverseBind = matrices[i];
+        const auto rest = model.scene.restWorld[joint] * inverseBind;
+        require(std::ranges::all_of(std::span(glm::value_ptr(rest), 16),
+                                    [](float value)
+                                    {
+                                        return std::isfinite(value);
+                                    }),
+                "invalid inverse bind matrix");
+        model.scene.joints.push_back({joint, inverseBind});
+        model.scene.restJoints.push_back(rest);
+    }
+    return offset;
+}
 
+void GltfImporter::readMeshes()
+{
+    skinOffsets.resize(data->skins_count, noSkin);
+    materialIndices.resize(data->materials_count + 1, UINT32_MAX);
     for (uint32_t nodeIndex = 0; nodeIndex < sceneSources.size(); ++nodeIndex)
     {
         const auto* node = sceneSources[nodeIndex];
         if (!node->mesh)
             continue;
         const bool instanced = node->has_mesh_gpu_instancing;
-        const glm::vec3 boundsLimit(std::numeric_limits<float>::max());
-        ModelBounds localBounds{boundsLimit, -boundsLimit};
         auto& sceneNode = model.scene.nodes[nodeIndex];
         const auto morphCount =
             node->mesh->primitives_count ? node->mesh->primitives[0].targets_count : 0;
@@ -1260,7 +1369,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                         morphCount <= UINT32_MAX - model.scene.restWeights.size(),
                     "invalid default morph weights");
             sceneNode.morphOffset = static_cast<uint32_t>(model.scene.restWeights.size());
-            sceneNode.morphBounds.resize(morphCount, {boundsLimit, -boundsLimit});
+            sceneNode.morphBounds.resize(morphCount);
             for (size_t target = 0; target < morphCount; ++target)
             {
                 const float weight = weights ? weights[target] : 0.0f;
@@ -1268,231 +1377,12 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                 model.scene.restWeights.push_back(weight);
             }
         }
-        const auto appendPrimitive =
-            [&](const cgltf_primitive& primitive, const cgltf_material* source)
-        {
-            if (progress)
-                progress(ImportStage::BuildingMeshes);
-            const auto materialIndex = getMaterial(source);
-            const auto* positions =
-                cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
-            require(positions, "POSITION is required");
-            const auto sourceCount = primitive.indices ? primitive.indices->count : positions->count;
-            require(sourceCount <= UINT32_MAX, "too many source indices");
-            const auto [topology, indexCount] = primitiveLayout(primitive.type, sourceCount);
-            const bool triangles = topology == PrimitiveTopology::Triangles;
-            const auto* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
-            const auto* colors = cgltf_find_accessor(&primitive, cgltf_attribute_type_color, 0);
-            const auto& views = materialViews[materialIndex];
-            const auto& material = model.materials[materialIndex];
-            require(!instanced || material.alphaMode != AlphaMode::Blend,
-                    "alpha blending on instanced meshes is unsupported");
-            const auto uvSlots = materialUvSlots[materialIndex];
-            const bool animatedNormalUv = (uvSlots & (1u << NormalSlot)) != 0;
-            const auto& normalView = views[NormalSlot];
-            const auto* tangents =
-                normals && (normalView.texture || (!triangles && views[ClearcoatNormalSlot].texture) ||
-                            (material.advanced.anisotropy.x > 0 && !views[AnisotropySlot].texture))
-                    ? cgltf_find_accessor(&primitive, cgltf_attribute_type_tangent, 0)
-                    : nullptr;
-            const auto& normalUV = normalView.transform;
-            const bool flipsU = !animatedNormalUv && normalUV.scale[0] < 0.0f;
-            const bool flipsV = !animatedNormalUv && normalUV.scale[1] < 0.0f;
-            const bool reorientsNormalUV = !animatedNormalUv && normalView.has_transform &&
-                                           (normalUV.rotation != 0.0f || flipsU || flipsV);
-            require(positions->type == cgltf_type_vec3 &&
-                        (!normals || normals->type == cgltf_type_vec3) &&
-                        (!colors || colors->type == cgltf_type_vec3 ||
-                         colors->type == cgltf_type_vec4) &&
-                        (!tangents || tangents->type == cgltf_type_vec4),
-                    "invalid vertex attribute types");
-            require(positions->count > 0 && positions->count <= INT32_MAX - model.vertices.size() &&
-                        indexCount > 0 && indexCount <= UINT32_MAX - model.indices.size(),
-                    "invalid mesh size");
-            PrimitiveData geometry(primitive);
-            require(geometry.decode(positions->count, sourceCount, dracoRequired),
-                    "Draco mesh decode failed or does not match its accessors");
-            Draw draw{static_cast<uint32_t>(model.indices.size()),
-                      static_cast<uint32_t>(indexCount),
-                      static_cast<int32_t>(model.vertices.size()), materialIndex};
-            draw.node = nodeIndex;
-            draw.skin = skin;
-            draw.morphCount = static_cast<uint32_t>(morphCount);
-            draw.firstInstance = firstInstance;
-            draw.instanceCount = instanceCount;
-            draw.topology = topology;
-            draw.hasNormals = triangles || normals;
-            draw.flatMorphNormals = triangles && morphCount && !normals;
-            model.vertices.resize(model.vertices.size() + positions->count);
-            model.indices.resize(model.indices.size() + indexCount);
-            auto indices = std::span(model.indices).subspan(draw.firstIndex, draw.indexCount);
-            const auto sourceIndices = indices.first(sourceCount);
-            require(geometry.readIndices(sourceIndices), "index read failed");
-            for (const auto index : sourceIndices)
-                require(index < positions->count, "index exceeds vertex count");
-            expandPrimitiveIndices(primitive.type, sourceCount, indices);
-            {
-                auto vertices = std::span(model.vertices).subspan(draw.vertexOffset);
-                require(
-                    readMorphTargets(primitive, vertices, model.morphDeltas, sceneNode.morphBounds),
-                    "invalid morph target accessors");
-                require(geometry.read(positions, cgltf_attribute_type_position, vertices,
-                                      &Vertex::position) &&
-                            geometry.read(normals, cgltf_attribute_type_normal, vertices,
-                                          &Vertex::normal) &&
-                            geometry.read(colors, cgltf_attribute_type_color, vertices,
-                                          &Vertex::color) &&
-                            geometry.read(tangents, cgltf_attribute_type_tangent, vertices,
-                                          &Vertex::tangent),
-                        "vertex read failed");
-                if (skin != noSkin)
-                {
-                    require(readSkinInfluences(geometry, vertices, node->skin->joints_count),
-                            "invalid skin joint indices or weights");
-                }
-                for (size_t slot = 0; slot < BaseTextureCount; ++slot)
-                    if (views[slot].texture)
-                        require(readTextureCoordinates(geometry, views[slot], vertices.size(),
-                                                       (uvSlots & (1u << slot)) != 0,
-                                                       [&](size_t i)
-                                                       {
-                                                           return glm::value_ptr(
-                                                               vertices[i].uv[slot]);
-                                                       }),
-                                "missing or invalid texture coordinates");
-                const bool anisotropyUv =
-                    material.advanced.anisotropy.x > 0 && !tangents &&
-                    !views[AnisotropySlot].texture &&
-                    cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, 0);
-                if (anisotropyUv || std::ranges::any_of(std::span(views).subspan(BaseTextureCount),
-                                                        [](const auto& view)
-                                                        {
-                                                            return view.texture != nullptr;
-                                                        }))
-                {
-                    const auto start = model.advancedUvs.size();
-                    require(vertices.size() <= (UINT32_MAX - start) / advancedUvPairs,
-                            "too many material texture coordinates");
-                    model.advancedUvs.resize(start + vertices.size() * advancedUvPairs,
-                                             glm::vec4(0));
-                    for (size_t i = 0; i < vertices.size(); ++i)
-                        vertices[i].advancedUv =
-                            static_cast<uint32_t>(start + i * advancedUvPairs + 1);
-                    for (size_t slot = BaseTextureCount; slot < views.size(); ++slot)
-                        if (views[slot].texture || (slot == AnisotropySlot && anisotropyUv))
-                        {
-                            const auto coord = slot - BaseTextureCount;
-                            require(
-                                readTextureCoordinates(
-                                    geometry, views[slot], vertices.size(),
-                                    (uvSlots & (1u << slot)) != 0,
-                                    [&](size_t i)
-                                    {
-                                        return glm::value_ptr(
-                                                   model.advancedUvs[start + i * advancedUvPairs +
-                                                                     coord / 2]) +
-                                               2 * (coord % 2);
-                                    }),
-                                "missing or invalid advanced material texture coordinates");
-                        }
-                }
-                for (auto& vertex : vertices)
-                {
-                    if (!triangles && !tangents)
-                        vertex.tangent.w = 0.0f;
-                    require(std::isfinite(vertex.position.x) && std::isfinite(vertex.position.y) &&
-                                std::isfinite(vertex.position.z),
-                            "invalid vertex position");
-                    if (colors)
-                        for (int channel = 0; channel < 4; ++channel)
-                        {
-                            auto& value = vertex.color[channel];
-                            require(std::isfinite(value), "invalid vertex color");
-                            value = std::clamp(value, 0.0f, 1.0f);
-                        }
-                }
-            }
-            if (triangles && !normals)
-                require(generateFlatNormals(model.vertices, draw.vertexOffset, indices,
-                                            primitive.indices || geometry.compressed() ||
-                                                primitive.type != cgltf_primitive_type_triangles),
-                        "flat normals exceed the vertex limit");
-            const auto vertices = std::span(model.vertices).subspan(draw.vertexOffset);
-            if (draw.hasNormals)
-            {
-                for (auto& vertex : vertices)
-                {
-                    const float length = glm::length(vertex.normal);
-                    require(std::isfinite(length) && length > 0.0f, "invalid vertex normal");
-                    vertex.normal /= length;
-                }
-            }
-            const auto degenerateTangent = [](const Vertex& vertex)
-            {
-                return glm::length(glm::cross(vertex.normal, glm::vec3(vertex.tangent))) <= 1e-6f;
-            };
-            const bool needsTangents = triangles && normalView.texture &&
-                                       (!tangents || reorientsNormalUV ||
-                                        std::ranges::any_of(vertices, degenerateTangent));
-            draw.deriveTangent = triangles && (animatedNormalUv || (morphCount && needsTangents));
-            if (needsTangents)
-            {
-                if (tangents)
-                    for (const auto& vertex : vertices)
-                        require(std::abs(vertex.tangent.w) == 1.0f,
-                                "invalid vertex tangent handedness");
-                if (progress)
-                    progress(ImportStage::GeneratingTangents);
-                // Retain the authored sign when reorienting UVs, reversing it for a mirror.
-                const float handedness =
-                    tangents && reorientsNormalUV ? (flipsU == flipsV ? 1.0f : -1.0f) : 0.0f;
-                require(generateTangents(model.vertices, draw.vertexOffset, indices, handedness),
-                        "MikkTSpace tangent generation failed");
-                if (progress)
-                    progress(ImportStage::BuildingMeshes);
-            }
-            for (auto& vertex : std::span(model.vertices).subspan(draw.vertexOffset))
-            {
-                if (needsTangents ? vertex.tangent.w != 0.0f : tangents != nullptr)
-                {
-                    auto tangent = glm::vec3(vertex.tangent);
-                    tangent -= vertex.normal * glm::dot(vertex.normal, tangent);
-                    const float tangentLength = glm::length(tangent);
-                    require(std::isfinite(tangentLength) && tangentLength > 0.0f &&
-                                (vertex.tangent.w == 1.0f || vertex.tangent.w == -1.0f),
-                            "invalid vertex tangent");
-                    vertex.tangent = glm::vec4(tangent / tangentLength, vertex.tangent.w);
-                }
-                if (!instanced)
-                {
-                    const auto position = model.restPosition(draw, vertex);
-                    for (int axis = 0; axis < 3; ++axis)
-                        require(std::isfinite(position[axis]), "invalid vertex position");
-                    minimum = glm::min(minimum, position);
-                    maximum = glm::max(maximum, position);
-                }
-                localBounds.minimum = glm::min(localBounds.minimum, vertex.position);
-                localBounds.maximum = glm::max(localBounds.maximum, vertex.position);
-                if (skin != noSkin)
-                    model.includeJointBounds(draw, vertex);
-            }
-            // Opaque Z buckets and transparent sorting both need a primitive-local center.
-            glm::vec3 partMinimum(std::numeric_limits<float>::max());
-            glm::vec3 partMaximum(std::numeric_limits<float>::lowest());
-            for (const auto index : indices)
-            {
-                const auto& position = model.vertices[draw.vertexOffset + index].position;
-                partMinimum = glm::min(partMinimum, position);
-                partMaximum = glm::max(partMaximum, position);
-            }
-            draw.center = (partMinimum + partMaximum) * 0.5f;
-            model.draws.push_back(std::move(draw));
-        };
+        MeshContext mesh{nodeIndex, skin, firstInstance, instanceCount, {}};
         for (const auto& primitive :
              std::span(node->mesh->primitives, node->mesh->primitives_count))
         {
             const auto base = model.draws.size();
-            appendPrimitive(primitive, primitive.material);
+            appendPrimitive(mesh, primitive, primitive.material);
             std::unordered_map<const cgltf_material*, size_t> alternatives;
             for (const auto& mapping : std::span(primitive.mappings, primitive.mappings_count))
             {
@@ -1507,7 +1397,7 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
                     alternatives.try_emplace(mapping.material, model.draws.size());
                 if (inserted)
                 {
-                    appendPrimitive(primitive, mapping.material);
+                    appendPrimitive(mesh, primitive, mapping.material);
                     model.draws.back().defaultMaterial = false;
                 }
                 model.draws[choice->second].variants.push_back(variant);
@@ -1515,46 +1405,240 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
         }
         if (instanced && node->mesh->primitives_count)
         {
-            ModelBounds instancedBounds{boundsLimit, -boundsLimit};
+            Aabb instancedBounds;
             for (const auto& transform : transforms)
             {
-                includeBounds(instancedBounds, localBounds, transform);
-                includeBounds(model.bounds, localBounds, model.scene.restWorld[nodeIndex] * transform);
+                instancedBounds.expand(mesh.bounds.transformed(transform));
+                model.bounds.expand(
+                    mesh.bounds.transformed(model.scene.restWorld[nodeIndex] * transform));
             }
             sceneNode.meshBounds = instancedBounds;
         }
         else if (skin == noSkin && node->mesh->primitives_count)
-            sceneNode.meshBounds = localBounds;
+            sceneNode.meshBounds = mesh.bounds;
     }
     require(!model.draws.empty(), "no drawable meshes");
+    const auto& [minimum, maximum] = model.bounds;
     const auto size = maximum - minimum;
     const float longest = std::max({size.x, size.y, size.z});
-    require(std::isfinite(longest) &&
-                (longest > 0.0f || data->animations_count != 0 ||
-                 std::ranges::any_of(model.draws, [](const Draw& draw)
-                 {
-                     return draw.topology == PrimitiveTopology::Points;
-                 })),
+    require(std::isfinite(longest) && (longest > 0.0f || data->animations_count != 0 ||
+                                       std::ranges::any_of(model.draws,
+                                                           [](const Draw& draw)
+                                                           {
+                                                               return draw.topology ==
+                                                                      PrimitiveTopology::Points;
+                                                           })),
             "empty model bounds");
-    model.center = (minimum + maximum) * 0.5f;
-    if (!model.instanceTransforms.empty())
-        model.radius = glm::length(size) * 0.5f;
-    for (size_t i = 0; i < model.draws.size(); ++i)
+    require(std::isfinite(model.bounds.radius()), "invalid model radius");
+}
+
+void GltfImporter::appendPrimitive(MeshContext& mesh, const cgltf_primitive& primitive,
+                                   const cgltf_material* source)
+{
+    auto& [nodeIndex, skin, firstInstance, instanceCount, localBounds] = mesh;
+    auto& sceneNode = model.scene.nodes[nodeIndex];
+    const auto* node = sceneSources[nodeIndex];
+    const auto morphCount = sceneNode.morphBounds.size();
+    const bool instanced = firstInstance != 0;
+    if (progress)
+        progress(ImportStage::BuildingMeshes);
+    const auto materialIndex = getMaterial(source);
+    const auto* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
+    require(positions, "POSITION is required");
+    const auto sourceCount = primitive.indices ? primitive.indices->count : positions->count;
+    require(sourceCount <= UINT32_MAX, "too many source indices");
+    const auto [topology, indexCount] = primitiveLayout(primitive.type, sourceCount);
+    const bool triangles = topology == PrimitiveTopology::Triangles;
+    const auto* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
+    const auto* colors = cgltf_find_accessor(&primitive, cgltf_attribute_type_color, 0);
+    const auto& views = materialInfo[materialIndex].views;
+    const auto& material = model.materials[materialIndex];
+    require(!instanced || material.alphaMode != AlphaMode::Blend,
+            "alpha blending on instanced meshes is unsupported");
+    const auto uvSlots = materialInfo[materialIndex].animatedSlots;
+    const bool animatedNormalUv = (uvSlots & (1u << NormalSlot)) != 0;
+    const auto& normalView = views[NormalSlot];
+    const auto* tangents =
+        normals && (normalView.texture || (!triangles && views[ClearcoatNormalSlot].texture) ||
+                    (material.advanced.anisotropy.x > 0 && !views[AnisotropySlot].texture))
+            ? cgltf_find_accessor(&primitive, cgltf_attribute_type_tangent, 0)
+            : nullptr;
+    const auto& normalUV = normalView.transform;
+    const bool flipsU = !animatedNormalUv && normalUV.scale[0] < 0.0f;
+    const bool flipsV = !animatedNormalUv && normalUV.scale[1] < 0.0f;
+    const bool reorientsNormalUV = !animatedNormalUv && normalView.has_transform &&
+                                   (normalUV.rotation != 0.0f || flipsU || flipsV);
+    require(positions->type == cgltf_type_vec3 && (!normals || normals->type == cgltf_type_vec3) &&
+                (!colors || colors->type == cgltf_type_vec3 || colors->type == cgltf_type_vec4) &&
+                (!tangents || tangents->type == cgltf_type_vec4),
+            "invalid vertex attribute types");
+    require(positions->count > 0 && positions->count <= INT32_MAX - model.vertices.size() &&
+                indexCount > 0 && indexCount <= UINT32_MAX - model.indices.size(),
+            "invalid mesh size");
+    PrimitiveData geometry(primitive);
+    require(geometry.decode(positions->count, sourceCount, dracoRequired),
+            "Draco mesh decode failed or does not match its accessors");
+    Draw draw{static_cast<uint32_t>(model.indices.size()), static_cast<uint32_t>(indexCount),
+              static_cast<int32_t>(model.vertices.size()), materialIndex};
+    draw.node = nodeIndex;
+    draw.skin = skin;
+    draw.morphCount = static_cast<uint32_t>(morphCount);
+    draw.firstInstance = firstInstance;
+    draw.instanceCount = instanceCount;
+    draw.topology = topology;
+    draw.hasNormals = triangles || normals;
+    draw.flatMorphNormals = triangles && morphCount && !normals;
+    model.vertices.resize(model.vertices.size() + positions->count);
+    model.indices.resize(model.indices.size() + indexCount);
+    auto indices = std::span(model.indices).subspan(draw.firstIndex, draw.indexCount);
+    const auto sourceIndices = indices.first(sourceCount);
+    require(geometry.readIndices(sourceIndices), "index read failed");
+    for (const auto index : sourceIndices)
+        require(index < positions->count, "index exceeds vertex count");
+    expandPrimitiveIndices(primitive.type, sourceCount, indices);
     {
-        const auto& draw = model.draws[i];
-        if (draw.firstInstance)
-            continue;
-        const size_t end =
-            i + 1 < model.draws.size() ? model.draws[i + 1].vertexOffset : model.vertices.size();
-        for (size_t j = draw.vertexOffset; j < end; ++j)
+        auto vertices = std::span(model.vertices).subspan(draw.vertexOffset);
+        require(readMorphTargets(primitive, vertices, model.morphDeltas, sceneNode.morphBounds),
+                "invalid morph target accessors");
+        require(
+            geometry.read(positions, cgltf_attribute_type_position, vertices, &Vertex::position) &&
+                geometry.read(normals, cgltf_attribute_type_normal, vertices, &Vertex::normal) &&
+                geometry.read(colors, cgltf_attribute_type_color, vertices, &Vertex::color) &&
+                geometry.read(tangents, cgltf_attribute_type_tangent, vertices, &Vertex::tangent),
+            "vertex read failed");
+        if (skin != noSkin)
         {
-            const auto position = model.restPosition(draw, model.vertices[j]);
-            model.radius = std::max(model.radius, glm::length(position - model.center));
+            require(readSkinInfluences(geometry, vertices, node->skin->joints_count),
+                    "invalid skin joint indices or weights");
+        }
+        for (size_t slot = 0; slot < BaseTextureCount; ++slot)
+            if (views[slot].texture)
+                require(readTextureCoordinates(geometry, views[slot], vertices.size(),
+                                               (uvSlots & (1u << slot)) != 0,
+                                               [&](size_t i)
+                                               {
+                                                   return glm::value_ptr(vertices[i].uv[slot]);
+                                               }),
+                        "missing or invalid texture coordinates");
+        const bool anisotropyUv = material.advanced.anisotropy.x > 0 && !tangents &&
+                                  !views[AnisotropySlot].texture &&
+                                  cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, 0);
+        if (anisotropyUv || std::ranges::any_of(std::span(views).subspan(BaseTextureCount),
+                                                [](const auto& view)
+                                                {
+                                                    return view.texture != nullptr;
+                                                }))
+        {
+            const auto start = model.advancedUvs.size();
+            require(vertices.size() <= (UINT32_MAX - start) / advancedUvPairs,
+                    "too many material texture coordinates");
+            model.advancedUvs.resize(start + vertices.size() * advancedUvPairs, glm::vec4(0));
+            for (size_t i = 0; i < vertices.size(); ++i)
+                vertices[i].advancedUv = static_cast<uint32_t>(start + i * advancedUvPairs + 1);
+            for (size_t slot = BaseTextureCount; slot < views.size(); ++slot)
+                if (views[slot].texture || (slot == AnisotropySlot && anisotropyUv))
+                {
+                    const auto coord = slot - BaseTextureCount;
+                    require(readTextureCoordinates(
+                                geometry, views[slot], vertices.size(),
+                                (uvSlots & (1u << slot)) != 0,
+                                [&](size_t i)
+                                {
+                                    return glm::value_ptr(
+                                               model.advancedUvs[start + i * advancedUvPairs +
+                                                                 coord / 2]) +
+                                           2 * (coord % 2);
+                                }),
+                            "missing or invalid advanced material texture coordinates");
+                }
+        }
+        for (auto& vertex : vertices)
+        {
+            if (!triangles && !tangents)
+                vertex.tangent.w = 0.0f;
+            require(std::isfinite(vertex.position.x) && std::isfinite(vertex.position.y) &&
+                        std::isfinite(vertex.position.z),
+                    "invalid vertex position");
+            if (colors)
+                for (int channel = 0; channel < 4; ++channel)
+                {
+                    auto& value = vertex.color[channel];
+                    require(std::isfinite(value), "invalid vertex color");
+                    value = std::clamp(value, 0.0f, 1.0f);
+                }
         }
     }
-    if (model.radius == 0.0f)
-        model.radius = 1.0f; // Animated meshes may start with a zero scale.
-    require(std::isfinite(model.radius) && model.radius > 0.0f, "invalid model radius");
+    if (triangles && !normals)
+        require(generateFlatNormals(model.vertices, draw.vertexOffset, indices,
+                                    primitive.indices || geometry.compressed() ||
+                                        primitive.type != cgltf_primitive_type_triangles),
+                "flat normals exceed the vertex limit");
+    const auto vertices = std::span(model.vertices).subspan(draw.vertexOffset);
+    if (draw.hasNormals)
+    {
+        for (auto& vertex : vertices)
+        {
+            const float length = glm::length(vertex.normal);
+            require(std::isfinite(length) && length > 0.0f, "invalid vertex normal");
+            vertex.normal /= length;
+        }
+    }
+    const auto degenerateTangent = [](const Vertex& vertex)
+    {
+        return glm::length(glm::cross(vertex.normal, glm::vec3(vertex.tangent))) <= 1e-6f;
+    };
+    const bool needsTangents =
+        triangles && normalView.texture &&
+        (!tangents || reorientsNormalUV || std::ranges::any_of(vertices, degenerateTangent));
+    draw.deriveTangent = triangles && (animatedNormalUv || (morphCount && needsTangents));
+    if (needsTangents)
+    {
+        if (tangents)
+            for (const auto& vertex : vertices)
+                require(std::abs(vertex.tangent.w) == 1.0f, "invalid vertex tangent handedness");
+        if (progress)
+            progress(ImportStage::GeneratingTangents);
+        // Retain the authored sign when reorienting UVs, reversing it for a mirror.
+        const float handedness =
+            tangents && reorientsNormalUV ? (flipsU == flipsV ? 1.0f : -1.0f) : 0.0f;
+        require(generateTangents(model.vertices, draw.vertexOffset, indices, handedness),
+                "MikkTSpace tangent generation failed");
+        if (progress)
+            progress(ImportStage::BuildingMeshes);
+    }
+    for (auto& vertex : std::span(model.vertices).subspan(draw.vertexOffset))
+    {
+        if (needsTangents ? vertex.tangent.w != 0.0f : tangents != nullptr)
+        {
+            auto tangent = glm::vec3(vertex.tangent);
+            tangent -= vertex.normal * glm::dot(vertex.normal, tangent);
+            const float tangentLength = glm::length(tangent);
+            require(std::isfinite(tangentLength) && tangentLength > 0.0f &&
+                        (vertex.tangent.w == 1.0f || vertex.tangent.w == -1.0f),
+                    "invalid vertex tangent");
+            vertex.tangent = glm::vec4(tangent / tangentLength, vertex.tangent.w);
+        }
+        if (!instanced)
+        {
+            const auto position = model.restPosition(draw, vertex);
+            for (int axis = 0; axis < 3; ++axis)
+                require(std::isfinite(position[axis]), "invalid vertex position");
+            model.bounds.expand(position);
+        }
+        localBounds.expand(vertex.position);
+        if (skin != noSkin)
+            model.includeJointBounds(draw, vertex);
+    }
+    // Opaque Z buckets and transparent sorting both need a primitive-local center.
+    Aabb partBounds;
+    for (const auto index : indices)
+        partBounds.expand(model.vertices[draw.vertexOffset + index].position);
+    draw.center = partBounds.center();
+    model.draws.push_back(std::move(draw));
+}
+
+void GltfImporter::readAnimations()
+{
     for (size_t i = 0; i < data->animations_count; ++i)
     {
         const auto& animation = data->animations[i];
@@ -1598,13 +1682,11 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
             size_t morphCount = 0;
             if (binding.target >= BaseColor)
             {
-                const auto found =
-                    std::ranges::find(materialSources, &data->materials[binding.index]);
-                if (found == materialSources.end())
+                binding.index = materialIndices[binding.index];
+                if (binding.index == UINT32_MAX)
                     continue;
-                binding.index = static_cast<uint32_t>(found - materialSources.begin());
                 if (binding.target >= TextureOffset &&
-                    !(materialUvSlots[binding.index] & (1u << binding.element)))
+                    !(materialInfo[binding.index].animatedSlots & (1u << binding.element)))
                     continue; // This texture is unused by the material's shading model.
             }
             else
@@ -1628,33 +1710,19 @@ static Model loadGltf(const std::filesystem::path& path, const ImportProgress& p
         if (!clip.tracks.empty())
             model.scene.clips.push_back(std::move(clip));
     }
-    return model;
 }
 
-ImportedModel importGltf(const std::filesystem::path& source, const std::filesystem::path& directory,
-                         const ImportProgress& progress)
+} // namespace
+
+Model importGltf(const std::filesystem::path& source, const ImportProgress& progress)
 {
     if (progress)
-        progress(ImportStage::Copying);
-    const auto data = parseGltf(fileOptions(), pathUtf8(source));
-    const auto expected = fileExtension(source) == ".glb" ? cgltf_file_type_glb : cgltf_file_type_gltf;
+        progress(ImportStage::Reading);
+    auto data = parseGltf(fileOptions(), pathUtf8(source));
+    const auto expected =
+        fileExtension(source) == ".glb" ? cgltf_file_type_glb : cgltf_file_type_gltf;
     if (data->file_type != expected)
         throw std::runtime_error("Model contents do not match the file extension.");
 
-    std::vector<std::filesystem::path> dependencies;
-    const auto addDependency = [&](const char* uri)
-    {
-        if (!uri || std::string_view(uri).starts_with("data:"))
-            return;
-        std::string decoded(uri);
-        decoded.resize(cgltf_decode_uri(decoded.data()));
-        dependencies.push_back(utf8Path(decoded));
-    };
-    for (const auto& buffer : std::span(data->buffers, data->buffers_count))
-        addDependency(buffer.uri);
-    for (const auto& image : std::span(data->images, data->images_count))
-        addDependency(image.uri);
-
-    StagedModel staged(source, directory, dependencies, progress);
-    return staged.finish(loadGltf(staged.file(), progress));
+    return GltfImporter(std::move(data), source, progress).load();
 }

@@ -1,16 +1,12 @@
 #pragma once
 
+#include "Math/Ray.h"
+
 #include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <optional>
-
-struct ViewportRay
-{
-    glm::vec3 origin;
-    glm::vec3 direction;
-};
 
 struct EditorViewport
 {
@@ -31,7 +27,7 @@ struct EditorViewport
         return origin + (ndc * 0.5f + 0.5f) * size;
     }
 
-    ViewportRay ray(glm::vec2 mouse) const
+    Ray ray(glm::vec2 mouse) const
     {
         const auto ndc = (mouse - origin) / size * 2.0f - 1.0f;
         const auto inverse = glm::inverse(view);

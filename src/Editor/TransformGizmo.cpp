@@ -18,7 +18,7 @@ constexpr ImU32 highlight = IM_COL32(255, 220, 105, 255);
 
 ImVec2 point(glm::vec2 value) { return {value.x, value.y}; }
 
-std::optional<float> onAxis(const ViewportRay& ray, glm::vec3 pivot, glm::vec3 axis)
+std::optional<float> onAxis(const Ray& ray, glm::vec3 pivot, glm::vec3 axis)
 {
     const float alignment = glm::dot(ray.direction, axis);
     const float denominator = 1.0f - alignment * alignment;
@@ -28,17 +28,15 @@ std::optional<float> onAxis(const ViewportRay& ray, glm::vec3 pivot, glm::vec3 a
     return (glm::dot(axis, offset) - alignment * glm::dot(ray.direction, offset)) / denominator;
 }
 
-std::optional<glm::vec3> onRing(const ViewportRay& ray, glm::vec3 pivot, glm::vec3 axis)
+std::optional<glm::vec3> onRing(const Ray& ray, glm::vec3 pivot, glm::vec3 axis)
 {
-    const float denominator = glm::dot(ray.direction, axis);
-    if (std::abs(denominator) < 0.0025f)
+    // Work relative to the pivot to retain precision far from the world origin.
+    const Ray local{ray.origin - pivot, ray.direction};
+    const auto distance = local.intersect(Plane(axis, 0.0f), 0.0025f);
+    if (!distance || *distance <= 0.0f)
         return {};
-    const auto offset = ray.origin - pivot;
-    const float distance = -glm::dot(offset, axis) / denominator;
-    if (distance <= 0.0f)
-        return {};
-    const auto radial = offset + ray.direction * distance;
-    if (glm::length(radial) <= distance * 0.00001f)
+    const auto radial = local.at(*distance);
+    if (glm::length(radial) <= *distance * 0.00001f)
         return {};
     return glm::normalize(radial);
 }
