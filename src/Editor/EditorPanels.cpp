@@ -405,16 +405,13 @@ void Editor::drawPerformance()
         count("Mesh draws", profile_.meshDraws);
         count("Triangles", profile_.triangles);
     }
-    const bool clustered = profile_.clusters != 0;
-    const bool lights =
-        ImGui::TreeNodeEx("Lights", flags | (clustered ? 0 : ImGuiTreeNodeFlags_Leaf));
+    const bool lights = ImGui::TreeNodeEx("Lights", flags);
     drawPropertyTooltip({"Lights", "Point and spot lights only."});
     value(std::to_string(profile_.localLights));
-    if (clustered && lights)
+    if (lights)
     {
         count("Clusters", profile_.clusters);
-        count("Peak lights", profile_.maxLightsPerCluster);
-        row("Build", profile_.clusterMs);
+        count("Peak lights", profile_.clusters ? profile_.maxLightsPerCluster : 0);
     }
     const bool textures = ImGui::TreeNodeEx("Textures", flags);
     drawPropertyTooltip({"Textures", "Frame graph targets only. Pool size includes idle images."});
