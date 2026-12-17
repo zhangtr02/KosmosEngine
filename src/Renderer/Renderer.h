@@ -118,8 +118,7 @@ class Renderer
     std::vector<RenderInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareTargets(VkRect2D& viewport, bool meterExposure);
     void recordForward(const RenderQueue& draws, bool ssao);
-    void preparePostprocessInputs(uint32_t imageIndex, bool picking, bool meterExposure);
-    void recordPostprocess(uint32_t imageIndex, const RenderQueue& draws, VkRect2D region,
+    void recordPostprocess(uint32_t imageIndex, VkRect2D region,
                            const std::function<void(VkCommandBuffer)>& overlay);
     void submitAndPresent(uint32_t imageIndex, bool suboptimal, bool meterExposure);
     void recordGeometry(std::span<const DrawItem> draws, PipelineType type, int shadowView = -1,

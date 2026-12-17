@@ -33,6 +33,7 @@ struct ShadowUpdates
 {
     std::vector<ShadowPass> sun;
     std::vector<ShadowPass> local;
+    bool localIsSpot = false; // Wide spot lights share the point shadow projection.
     bool empty() const { return sun.empty() && local.empty(); }
 };
 

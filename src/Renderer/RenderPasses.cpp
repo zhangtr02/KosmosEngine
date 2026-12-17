@@ -1,3 +1,4 @@
+#include "FrameGraph.h"
 #include "Renderer.h"
 #include "ShaderTypes.h"
 #include <GLFW/glfw3.h>
@@ -175,27 +176,6 @@ void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type, uint
     const bool sun = type == DepthPass::Directional;
     const bool point = type == DepthPass::Point, spot = type == DepthPass::Spot;
     const auto extent = camera ? halfExtent_ : (point || spot) ? pointShadowExtent : shadowExtent;
-    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    barrier.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    barrier.srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-    barrier.dstStageMask =
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    barrier.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    barrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = camera  ? aoDepth_.handle
-                    : spot  ? spotShadowMap_.handle
-                    : point ? pointShadowMap_.handle
-                            : shadowMap_.handle;
-    // Discard only the layer we are about to clear. Other layers can be cache hits.
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, layer, 1};
-    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &barrier;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -221,16 +201,6 @@ void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type, uint
     vkCmdBeginRendering(commandBuffer_, &rendering);
     recordGeometry(draws, PipelineType::Depth, depthView, sun ? opaqueSunDepth_ : VK_NULL_HANDLE);
     vkCmdEndRendering(commandBuffer_);
-
-    barrier.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    barrier.newLayout = camera ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                               : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    barrier.srcStageMask =
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    barrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 }
 
 void Renderer::recordPicking(const RenderQueue& draws)
@@ -253,12 +223,14 @@ void Renderer::recordPicking(const RenderQueue& draws)
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &ids;
     rendering.pDepthAttachment = &depth;
+    const VkViewport viewport{0, 0, float(sceneExtent_.width), float(sceneExtent_.height), 0, 1};
+    vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     // Without an outline only the clicked pixel needs rasterization.
     if (!draws.selectedId && draws.pickPixel)
     {
         rendering.renderArea = {{draws.pickPixel->x, draws.pickPixel->y}, {1, 1}};
-        vkCmdSetScissor(commandBuffer_, 0, 1, &rendering.renderArea);
     }
+    vkCmdSetScissor(commandBuffer_, 0, 1, &rendering.renderArea);
     vkCmdBeginRendering(commandBuffer_, &rendering);
     recordGeometry(draws.opaque, PipelineType::Picking);
     recordGeometry(draws.transmissive, PipelineType::Picking);
@@ -268,29 +240,12 @@ void Renderer::recordPicking(const RenderQueue& draws)
 
 void Renderer::recordPickCopy(VkOffset2D pixel)
 {
-    VkImageMemoryBarrier2 image{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    image.image = objectIds_.handle;
-    image.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    image.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    image.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    image.srcStageMask =
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    image.srcAccessMask =
-        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-    image.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-    image.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-    image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &image;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-
     VkBufferImageCopy copy{};
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.imageOffset = {pixel.x, pixel.y, 0};
     copy.imageExtent = {1, 1, 1};
-    vkCmdCopyImageToBuffer(commandBuffer_, objectIds_.handle, image.newLayout, pickReadback_.handle,
-                           1, &copy);
+    vkCmdCopyImageToBuffer(commandBuffer_, objectIds_.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           pickReadback_.handle, 1, &copy);
 
     VkBufferMemoryBarrier2 buffer{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
     buffer.buffer = pickReadback_.handle;
@@ -300,7 +255,7 @@ void Renderer::recordPickCopy(VkOffset2D pixel)
     buffer.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
     buffer.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
     buffer.srcQueueFamilyIndex = buffer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    dependency.imageMemoryBarrierCount = 0;
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.bufferMemoryBarrierCount = 1;
     dependency.pBufferMemoryBarriers = &buffer;
     vkCmdPipelineBarrier2(commandBuffer_, &dependency);
@@ -428,7 +383,9 @@ void Renderer::recordFilter(const ScreenFilter& filter, glm::vec4 parameters)
         VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         dependency.imageMemoryBarrierCount = 1;
         dependency.pImageMemoryBarriers = &barrier;
-        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+        // The graph handles image 0 on entry and exit. Only the blur ping-pong is local.
+        if (pass != 0)
+            vkCmdPipelineBarrier2(commandBuffer_, &dependency);
 
         VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         color.imageView = target.view;
@@ -454,7 +411,8 @@ void Renderer::recordFilter(const ScreenFilter& filter, glm::vec4 parameters)
         barrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
         barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
         barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+        if (pass + 1 != filters.size())
+            vkCmdPipelineBarrier2(commandBuffer_, &dependency);
     }
 }
 
@@ -516,59 +474,6 @@ void Renderer::recordTransmissionBackground()
 void Renderer::recordForward(const RenderQueue& draws, bool ssao)
 {
     const bool hasTransmission = draws.needsTransmissionBackground;
-    const bool picking = draws.needsPicking();
-    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    // Discard old HDR contents after the preceding postprocess sampling has finished.
-    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    barrier.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    barrier.srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-    barrier.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    barrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = hdrColor_.handle;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    // HDR and depth images are shared safely with one frame submission in flight.
-    VkImageMemoryBarrier2 depthBarrier = barrier;
-    depthBarrier.image = depth_.handle;
-    depthBarrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    depthBarrier.srcStageMask =
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    depthBarrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    depthBarrier.dstStageMask = depthBarrier.srcStageMask;
-    depthBarrier.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    depthBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-    VkImageMemoryBarrier2 msaaBarrier = barrier;
-    msaaBarrier.image = msaaColor_.handle;
-    msaaBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    msaaBarrier.srcAccessMask =
-        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    auto idBarrier = barrier;
-    idBarrier.image = objectIds_.handle;
-    if (!picking)
-    {
-        // Keep the integer texture descriptor valid even when the outline is disabled.
-        idBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        idBarrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-        idBarrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-    }
-    std::array<VkImageMemoryBarrier2, 5> barriers{barrier, depthBarrier, idBarrier};
-    uint32_t barrierCount = 3;
-    if (msaaColor_.handle)
-        barriers[barrierCount++] = msaaBarrier;
-    if (picking)
-    {
-        auto pickDepthBarrier = depthBarrier;
-        pickDepthBarrier.image = pickingDepth_.handle;
-        barriers[barrierCount++] = pickDepthBarrier;
-    }
-    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    dependency.imageMemoryBarrierCount = barrierCount;
-    dependency.pImageMemoryBarriers = barriers.data();
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = msaaColor_.view ? msaaColor_.view : hdrColor_.view;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -641,42 +546,9 @@ void Renderer::recordForward(const RenderQueue& draws, bool ssao)
     }
     recordGeometry(draws.blended, PipelineType::Transparent);
     vkCmdEndRendering(commandBuffer_);
-    profiler_.endPass(commandBuffer_, transparent ? "Transparent" : "Opaque");
 }
 
-void Renderer::preparePostprocessInputs(uint32_t imageIndex, bool picking, bool meterExposure)
-{
-    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = hdrColor_.handle;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    // Make the completed HDR scene readable, and acquire the swapchain color attachment.
-    barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    barrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    barrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-    VkImageMemoryBarrier2 swapchainBarrier = barrier;
-    swapchainBarrier.image = images_[imageIndex];
-    swapchainBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    swapchainBarrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    swapchainBarrier.srcAccessMask = 0;
-    swapchainBarrier.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    swapchainBarrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    auto idBarrier = barrier;
-    idBarrier.image = objectIds_.handle;
-    if (meterExposure)
-        barrier.dstStageMask |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    const std::array postprocessBarriers{barrier, swapchainBarrier, idBarrier};
-    dependency.imageMemoryBarrierCount = picking ? 3 : 2;
-    dependency.pImageMemoryBarriers = postprocessBarriers.data();
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-}
-
-void Renderer::recordPostprocess(uint32_t imageIndex, const RenderQueue& draws, VkRect2D region,
+void Renderer::recordPostprocess(uint32_t imageIndex, VkRect2D region,
                                  const std::function<void(VkCommandBuffer)>& overlay)
 {
     const VkViewport output{float(region.offset.x),
@@ -709,26 +581,6 @@ void Renderer::recordPostprocess(uint32_t imageIndex, const RenderQueue& draws, 
         overlay(commandBuffer_);
     }
     vkCmdEndRendering(commandBuffer_);
-
-    if (draws.pickPixel)
-        recordPickCopy({draws.pickPixel->x, draws.pickPixel->y});
-
-    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    barrier.image = images_[imageIndex];
-    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    barrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    barrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    barrier.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
-    barrier.dstAccessMask = VK_ACCESS_2_NONE;
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &barrier;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-    profiler_.endPass(commandBuffer_, overlay ? "Editor UI" : "Post-process");
 }
 
 void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D region,
@@ -742,47 +594,98 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     checkVk(vkBeginCommandBuffer(commandBuffer_, &begin), "Begin command buffer");
     profiler_.beginGpu(commandBuffer_);
 
-    if (!shadows.sun.empty())
+    using Usage = FrameGraph::Usage;
+    FrameGraph graph;
+
+    // Only dirty layers need transitions. All cached layers stay in shadow-sampling layout.
+    std::vector<FrameGraph::Texture> shadowLayers;
+    const auto addShadows = [&](const char* name, const std::vector<ShadowPass>& layers)
     {
-        for (const auto& pass : shadows.sun)
-            recordDepth(pass.draws, pass.type, pass.layer);
-        profiler_.endPass(commandBuffer_, "Sun shadows");
-    }
-    if (!shadows.local.empty())
-    {
-        for (const auto& pass : shadows.local)
-            recordDepth(pass.draws, pass.type, pass.layer);
-        profiler_.endPass(commandBuffer_, "Local shadows");
-    }
-    // A zero projection disables both the depth and filter passes.
+        if (layers.empty())
+            return;
+        auto& pass = graph.addPass(name,
+                                   [this, &layers]
+                                   {
+                                       for (const auto& layer : layers)
+                                           recordDepth(layer.draws, layer.type, layer.layer);
+                                   });
+        for (const auto& layer : layers)
+        {
+            const auto image = layer.type == DepthPass::Directional ? shadowMap_.handle
+                               : layer.type == DepthPass::Point     ? pointShadowMap_.handle
+                                                                    : spotShadowMap_.handle;
+            auto texture = graph.importTexture(name, image, Usage::ShadowSample, layer.layer);
+            pass.write(texture, Usage::DepthAttachment);
+            shadowLayers.push_back(texture);
+        }
+    };
+    addShadows("Directional shadows", shadows.sun);
+    addShadows(shadows.localIsSpot ? "Spot shadows" : "Point shadows", shadows.local);
+
     const bool ssao = aoProjection.w > 0.0f;
+    FrameGraph::Texture ao;
     if (ssao)
     {
-        recordDepth(draws.opaque, DepthPass::Camera);
-        profiler_.endPass(commandBuffer_, "Depth");
-        recordFilter(ssao_, aoProjection);
-        profiler_.endPass(commandBuffer_, "SSAO");
+        const auto depth = graph.createTexture("AO depth", aoDepth_.handle);
+        ao = graph.createTexture("AO", ssao_.images[0].handle);
+        graph.addPass("Depth", [&] { recordDepth(draws.opaque, DepthPass::Camera); })
+            .write(depth, Usage::DepthAttachment);
+        graph.addPass("SSAO", [&] { recordFilter(ssao_, aoProjection); }).read(depth).write(ao);
     }
 
-    recordForward(draws, ssao);
-    const bool picking = draws.needsPicking();
-    if (picking)
+    // MSAA resolve, transmission mip generation and resuming with LOAD stay inside Forward.
+    const auto hdr = graph.createTexture("HDR", hdrColor_.handle);
+    const bool transparent = draws.needsTransmissionBackground || !draws.blended.empty();
+    auto& forward =
+        graph.addPass(transparent ? "Transparent" : "Opaque", [&] { recordForward(draws, ssao); });
+    for (auto layer : shadowLayers)
+        forward.read(layer, Usage::ShadowSample);
+    if (ssao)
+        forward.read(ao);
+    forward.write(hdr);
+    forward.write(graph.createTexture("Scene depth", depth_.handle), Usage::DepthAttachment);
+    if (msaaColor_.handle)
+        forward.write(graph.createTexture("MSAA color", msaaColor_.handle));
+
+    const auto ids = graph.createTexture("Object IDs", objectIds_.handle);
+    if (draws.needsPicking())
     {
-        recordPicking(draws);
-        profiler_.endPass(commandBuffer_, "Picking");
+        graph.addPass("Picking", [&] { recordPicking(draws); })
+            .write(ids)
+            .write(graph.createTexture("Picking depth", pickingDepth_.handle),
+                   Usage::DepthAttachment);
     }
 
-    preparePostprocessInputs(imageIndex, picking, meterExposure);
     if (meterExposure)
-    {
-        recordExposureMeter();
-        profiler_.endPass(commandBuffer_, "Metering");
-    }
+        graph.addPass("Metering", [&] { recordExposureMeter(); })
+            .read(hdr, Usage::ComputeSample)
+            .sideEffect();
+
+    FrameGraph::Texture glow;
     if (bloom)
     {
-        recordFilter(bloom_, {0, 0, settings.bloomThreshold, 1});
-        profiler_.endPass(commandBuffer_, "Bloom");
+        glow = graph.createTexture("Bloom", bloom_.images[0].handle);
+        graph.addPass("Bloom", [&] { recordFilter(bloom_, {0, 0, settings.bloomThreshold, 1}); })
+            .read(hdr)
+            .write(glow);
     }
-    recordPostprocess(imageIndex, draws, region, overlay);
+
+    const auto output = graph.importTexture("Swapchain", images_[imageIndex], Usage::Discard);
+    auto& post = graph.addPass(overlay ? "UI" : "Post-process",
+                               [&] { recordPostprocess(imageIndex, region, overlay); });
+    post.read(hdr).write(output);
+    // Without an outline only the descriptor layout matters. Clicks use the readback pass.
+    post.read(ids, draws.selectedId ? Usage::FragmentSample : Usage::DescriptorOnly);
+    if (bloom)
+        post.read(glow);
+
+    if (draws.pickPixel)
+        graph.addPass("Readback", [&] { recordPickCopy({draws.pickPixel->x, draws.pickPixel->y}); })
+            .read(ids, Usage::TransferSource)
+            .sideEffect();
+
+    graph.present(output);
+    graph.compile();
+    graph.execute(commandBuffer_, profiler_);
     checkVk(vkEndCommandBuffer(commandBuffer_), "End command buffer");
 }

@@ -115,9 +115,9 @@ auto fitDirectionalCascades(GpuScene& scene, const RenderView& camera,
     return planes;
 }
 
-DepthPass fitLocalShadow(GpuScene& scene, const RenderView& camera, int shadowIndex)
+DepthPass fitLocalShadow(GpuScene& scene, const RenderView& camera, const GpuLight& light,
+                         bool isSpot)
 {
-    const auto& light = scene.lights[shadowIndex];
     const glm::vec3 position(light.positionRange);
     const float range = light.positionRange.w;
     // Unlimited lights still need a finite shadow volume that covers the scene.
@@ -127,11 +127,10 @@ DepthPass fitLocalShadow(GpuScene& scene, const RenderView& camera, int shadowIn
     const float far = std::max(shadowRange, 0.01f);
     const float near = std::min(0.05f, far * 0.01f);
     // Wide spot cones use the cube map to avoid a nearly singular perspective projection.
-    const bool spot = light.directionType.w == static_cast<float>(PunctualLightType::Spot) &&
-                      light.cone.y >= glm::cos(glm::radians(maxSpotShadowAngle));
-    const float angle = spot ? std::max(glm::acos(light.cone.y), glm::radians(0.1f)) : 0.0f;
-    scene.localShadowProjection = {spot ? 1.0f : 0.0f, glm::tan(angle), far, 0.0f};
-    if (spot)
+    const bool useSpotMap = isSpot && light.cone.y >= glm::cos(glm::radians(maxSpotShadowAngle));
+    const float angle = useSpotMap ? std::max(glm::acos(light.cone.y), glm::radians(0.1f)) : 0.0f;
+    scene.localShadowProjection = {useSpotMap ? 1.0f : 0.0f, glm::tan(angle), far, 0.0f};
+    if (useSpotMap)
     {
         auto clip = glm::perspective(2.0f * angle, 1.0f, near, far);
         clip[1][1] *= -1.0f;
@@ -152,7 +151,7 @@ DepthPass fitLocalShadow(GpuScene& scene, const RenderView& camera, int shadowIn
             scene.pointViewProjections[face] =
                 clip * glm::lookAt(position, position + directions[face], up[face]);
     }
-    return spot ? DepthPass::Spot : DepthPass::Point;
+    return useSpotMap ? DepthPass::Spot : DepthPass::Point;
 }
 
 // Bit zero belongs to the camera. All cascades and cube faces fit in one mask.
@@ -195,12 +194,14 @@ ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> rendera
             views.push_back({DepthPass::Directional, i, scene.directionalViewProjections[i],
                              std::move(planes[i])});
     }
+    ShadowUpdates updates;
     scene.localShadowParams = {float(local), settings.shadowBias, 0.0f, 0.0f};
     if (local >= 0)
     {
-        const auto type = fitLocalShadow(scene, camera, local);
-        const glm::vec4 positionFar(glm::vec3(scene.lights[local].positionRange),
-                                    scene.localShadowProjection.z);
+        const auto& light = scene.lights[local];
+        updates.localIsSpot = light.directionType.w == static_cast<float>(PunctualLightType::Spot);
+        const auto type = fitLocalShadow(scene, camera, light, updates.localIsSpot);
+        const glm::vec4 positionFar(glm::vec3(light.positionRange), scene.localShadowProjection.z);
         if (type == DepthPass::Spot)
             views.push_back({type, 0, scene.spotViewProjection, {}, positionFar});
         else
@@ -221,7 +222,6 @@ ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> rendera
     }
 
     const auto dirty = updateVisibility(renderables, changedViews);
-    ShadowUpdates updates;
     for (size_t i = 0; i < views_.size(); ++i)
     {
         if (!(dirty & shadowBit(i)))
