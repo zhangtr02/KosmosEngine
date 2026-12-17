@@ -114,6 +114,8 @@ class VulkanRenderer
     enum class PipelineType
     {
         Mesh,
+        Standard,
+        StandardMasked,
         Transparent,
         Selection,
         Depth,
@@ -252,6 +254,7 @@ class VulkanRenderer
     void updateShadowCasters(std::span<const ModelInstance> scene);
     void createPipeline(PipelineType type);
     using TopologyPipelines = std::array<VkPipeline, static_cast<size_t>(PrimitiveTopology::Count)>;
+    TopologyPipelines& geometryPipelines(PipelineType type);
     void destroyPipelines(TopologyPipelines& pipelines);
     void createRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
     void prepareFilter(ScreenFilter& filter, PipelineType type, VkImageView source,
@@ -268,8 +271,7 @@ class VulkanRenderer
                     size_t materialCount);
     FrameDraws collectDraws(std::span<const RenderInstance> instances, const glm::mat4& view,
                             const glm::mat4& clip, bool collectShadowCasters) const;
-    void recordGeometry(std::span<const DrawItem> draws, const TopologyPipelines& pipelines,
-                        bool transparent = false, int shadowView = -1,
+    void recordGeometry(std::span<const DrawItem> draws, PipelineType type, int shadowView = -1,
                         VkPipeline opaqueDepth = VK_NULL_HANDLE);
     void recordDepth(std::span<const DrawItem> draws, DepthPass type,
                      std::span<const glm::mat4> projections = {});
@@ -349,7 +351,9 @@ class VulkanRenderer
     VkDescriptorSet jointSet_{};
     std::array<VkDescriptorSet, 2> transmissionSets_{};
     VkPipelineLayout pipelineLayout_{};
-    TopologyPipelines meshPipelines_{};
+    TopologyPipelines meshPipelines_{}; // Full material extensions and transmission.
+    TopologyPipelines standardPipelines_{};
+    TopologyPipelines maskedPipelines_{};
     TopologyPipelines transparentPipelines_{};
     TopologyPipelines selectionPipelines_{};
     TopologyPipelines depthPipelines_{};

@@ -67,9 +67,19 @@ foreach(TARGET IN ITEMS KosmosAssets KosmosRenderer KosmosEditor)
 endforeach()
 
 # Compile shaders offline; shader errors fail the build.
-foreach(SHADER IN ITEMS mesh selection shadow ssao bloom postprocess prefilter brdf_lut)
+foreach(SHADER IN ITEMS mesh standard standard_masked selection shadow ssao bloom postprocess prefilter brdf_lut)
     set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${SHADER}.slang")
-    if(SHADER STREQUAL "selection")
+    set(DEFINES)
+    if(SHADER STREQUAL "standard" OR SHADER STREQUAL "standard_masked")
+        # The two standard material variants share one vertex shader.
+        set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.slang")
+        set(DEFINES -DSTANDARD_MATERIAL)
+        set(STAGES vertex fragment)
+        if(SHADER STREQUAL "standard_masked")
+            list(APPEND DEFINES -DALPHA_MASK)
+            set(STAGES fragment)
+        endif()
+    elseif(SHADER STREQUAL "selection")
         set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.slang")
         set(STAGES fragment)
     elseif(SHADER STREQUAL "mesh" OR SHADER STREQUAL "shadow" OR
@@ -87,7 +97,7 @@ foreach(SHADER IN ITEMS mesh selection shadow ssao bloom postprocess prefilter b
         add_custom_command(
             OUTPUT "${OUTPUT}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/shaders"
-            COMMAND "${SLANGC_EXECUTABLE}" "${SHADER_SOURCE}"
+            COMMAND "${SLANGC_EXECUTABLE}" "${SHADER_SOURCE}" ${DEFINES}
                 -entry "${ENTRY}" -stage "${STAGE}"
                 -target spirv -profile spirv_1_6 -matrix-layout-column-major -fvk-use-entrypoint-name
                 -o "${OUTPUT}"

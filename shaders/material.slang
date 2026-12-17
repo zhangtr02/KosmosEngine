@@ -81,9 +81,11 @@ struct GpuMaterial
 
 AdvancedMaterial readAdvancedMaterial()
 {
+#ifndef STANDARD_MATERIAL
     const uint index = constants.flags >> MaterialIndexShift;
     if (index != 0)
         return materials[index].advanced;
+#endif
     return {1.0, 0.0, 0.0, float4(0, 1, 0, 0), float4(0, 1.3, 100, 400),
             float4(1.5, 1, 0, 0), 0.0, float4(1, 1, 1, 0),
             float4(1, 1, 1, 0), 0.0};
@@ -91,10 +93,14 @@ AdvancedMaterial readAdvancedMaterial()
 
 float2 transformUv(float2 uv, uint slot)
 {
+#ifdef STANDARD_MATERIAL
+    return uv;
+#else
     if ((constants.flags & AnimatedUvFlag) == 0)
         return uv;
     const UvTransform transform = materials[constants.flags >> MaterialIndexShift].uv[slot];
     return transform.offset.xy + transform.axes.xy * uv.x + transform.axes.zw * uv.y;
+#endif
 }
 
 float4 sampleBaseColor(float2 uv, float4 vertexColor)

@@ -1708,10 +1708,25 @@ void VulkanRenderer::createModelDescriptors(ModelResources& model)
     }
 }
 
+VulkanRenderer::TopologyPipelines& VulkanRenderer::geometryPipelines(PipelineType type)
+{
+    switch (type)
+    {
+    case PipelineType::Mesh:           return meshPipelines_;
+    case PipelineType::Standard:       return standardPipelines_;
+    case PipelineType::StandardMasked: return maskedPipelines_;
+    case PipelineType::Transparent:    return transparentPipelines_;
+    case PipelineType::Selection:      return selectionPipelines_;
+    case PipelineType::Depth:          return depthPipelines_;
+    default: throw std::logic_error("Expected a geometry pipeline");
+    }
+}
+
 void VulkanRenderer::createPipeline(PipelineType type)
 {
+    const bool standard = type == PipelineType::Standard || type == PipelineType::StandardMasked;
     const bool transparent = type == PipelineType::Transparent;
-    const bool mesh = type == PipelineType::Mesh || transparent;
+    const bool mesh = type == PipelineType::Mesh || standard || transparent;
     const bool selection = type == PipelineType::Selection;
     const bool depthOnly = type == PipelineType::Depth;
     const bool geometry = mesh || selection || depthOnly;
@@ -1744,14 +1759,17 @@ void VulkanRenderer::createPipeline(PipelineType type)
     std::array<VkShaderModule, 2> modules{};
     try
     {
-        const std::string shader = depthOnly           ? "shadow"
+        const std::string shader = standard            ? "standard"
+                                   : depthOnly          ? "shadow"
                                    : mesh || selection ? "mesh"
                                    : ssao              ? "ssao"
                                    : bloom             ? "bloom"
                                                        : "postprocess";
         modules[0] = loadShader(device_, (shader + ".vertex.spv").c_str());
-        modules[1] = loadShader(device_, selection ? "selection.fragment.spv"
-                                                   : (shader + ".fragment.spv").c_str());
+        const std::string fragment = selection ? "selection"
+                                     : type == PipelineType::StandardMasked ? "standard_masked"
+                                                                            : shader;
+        modules[1] = loadShader(device_, (fragment + ".fragment.spv").c_str());
         std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
         for (auto& stage : stages)
             stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -1786,8 +1804,10 @@ void VulkanRenderer::createPipeline(PipelineType type)
             VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         vertex.vertexBindingDescriptionCount = geometry ? 1 : 0;
         vertex.pVertexBindingDescriptions = &binding;
+        // Only the extended vertex shader consumes the final advanced UV attribute.
         vertex.vertexAttributeDescriptionCount =
             depthOnly  ? static_cast<uint32_t>(shadowAttributes.size())
+            : standard ? static_cast<uint32_t>(attributes.size() - 1)
             : geometry ? static_cast<uint32_t>(attributes.size())
                        : 0;
         vertex.pVertexAttributeDescriptions = depthOnly ? shadowAttributes.data() : attributes.data();
@@ -1855,10 +1875,7 @@ void VulkanRenderer::createPipeline(PipelineType type)
         info.layout = pipelineLayout;
         if (geometry)
         {
-            auto& pipelines = depthOnly     ? depthPipelines_
-                              : transparent ? transparentPipelines_
-                              : selection   ? selectionPipelines_
-                                            : meshPipelines_;
+            auto& pipelines = geometryPipelines(type);
             constexpr std::array topologies{VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
                                             VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
                                             VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
@@ -1916,6 +1933,8 @@ void VulkanRenderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits 
     if (samples != sceneSamples_)
     {
         destroyPipelines(meshPipelines_);
+        destroyPipelines(standardPipelines_);
+        destroyPipelines(maskedPipelines_);
         destroyPipelines(transparentPipelines_);
         destroyPipelines(selectionPipelines_);
         sceneSamples_ = samples;
@@ -1939,10 +1958,10 @@ void VulkanRenderer::createRenderTargets(VkExtent2D size, VkSampleCountFlagBits 
                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                             VK_IMAGE_ASPECT_COLOR_BIT);
     writeSampledImage(postprocessSet_, 0, hdrColor_.view, clampSampler_);
-    if (!meshPipelines_.front())
-        createPipeline(PipelineType::Mesh);
-    if (!transparentPipelines_.front())
-        createPipeline(PipelineType::Transparent);
+    for (auto type : {PipelineType::Mesh, PipelineType::Standard, PipelineType::StandardMasked,
+                      PipelineType::Transparent})
+        if (!geometryPipelines(type).front())
+            createPipeline(type);
 }
 
 void VulkanRenderer::prepareFilter(ScreenFilter& filter, PipelineType type, VkImageView source,
@@ -2273,12 +2292,13 @@ VulkanRenderer::FrameDraws VulkanRenderer::collectDraws(std::span<const RenderIn
     return lists;
 }
 
-void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
-                                    const TopologyPipelines& pipelines, bool transparent,
+void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type,
                                     int shadowView, VkPipeline opaqueDepth)
 {
     if (draws.empty())
         return;
+    const bool transparent = type == PipelineType::Transparent;
+    const auto& pipelines = geometryPipelines(type);
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 1, 1,
                             &jointSet_, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
@@ -2302,8 +2322,12 @@ void VulkanRenderer::recordGeometry(std::span<const DrawItem> draws,
             continue;
         const bool depthOnly = opaqueDepth && material.alphaMode == AlphaMode::Opaque &&
                                part.topology == PrimitiveTopology::Triangles;
-        const auto pipeline =
-            depthOnly ? opaqueDepth : pipelines[static_cast<size_t>(part.topology)];
+        const auto topology = static_cast<size_t>(part.topology);
+        auto pipeline = depthOnly ? opaqueDepth : pipelines[topology];
+        // Index zero uses default material extensions. Animated UVs also need the full path.
+        if (type == PipelineType::Mesh && materialIndex == 0)
+            pipeline = material.alphaMode == AlphaMode::Mask ? maskedPipelines_[topology]
+                                                             : standardPipelines_[topology];
         if (pipeline != boundPipeline)
         {
             vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -2437,7 +2461,7 @@ void VulkanRenderer::recordDepth(std::span<const DrawItem> draws, DepthPass type
             depthView = spot ? spotShadowView : point ? int(layer) : -1 - int(layer);
         }
         vkCmdBeginRendering(commandBuffer_, &rendering);
-        recordGeometry(visible, depthPipelines_, false, depthView,
+        recordGeometry(visible, PipelineType::Depth, depthView,
                        sun ? opaqueSunDepth_ : VK_NULL_HANDLE);
         vkCmdEndRendering(commandBuffer_);
     }
@@ -2479,7 +2503,7 @@ void VulkanRenderer::recordSelection(std::span<const DrawItem> draws)
     rendering.pColorAttachments = &mask;
     rendering.pDepthAttachment = &depth;
     vkCmdBeginRendering(commandBuffer_, &rendering);
-    recordGeometry(draws, selectionPipelines_);
+    recordGeometry(draws, PipelineType::Selection);
     vkCmdEndRendering(commandBuffer_);
 }
 
@@ -2824,7 +2848,7 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
     const std::array screenSets{transmissionSets_[0], ssao ? ssao_.sets[1] : transmissionSets_[0]};
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 2,
                             screenSets.data(), 0, nullptr);
-    recordGeometry(draws.opaque, meshPipelines_);
+    recordGeometry(draws.opaque, PipelineType::Mesh);
     const bool transparent = hasTransmission || !draws.blended.empty();
     if (transparent)
         profiler_.endPass(commandBuffer_, "Opaque");
@@ -2855,9 +2879,9 @@ void VulkanRenderer::record(uint32_t imageIndex, const FrameDraws& draws, VkRect
         vkCmdBeginRendering(commandBuffer_, &rendering);
         vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2,
                                 1, &transmissionSets_[1], 0, nullptr);
-        recordGeometry(draws.transmissive, meshPipelines_);
+        recordGeometry(draws.transmissive, PipelineType::Mesh);
     }
-    recordGeometry(draws.blended, transparentPipelines_, true);
+    recordGeometry(draws.blended, PipelineType::Transparent);
     vkCmdEndRendering(commandBuffer_);
     profiler_.endPass(commandBuffer_, transparent ? "Transparent" : "Opaque");
 
@@ -3303,6 +3327,8 @@ void VulkanRenderer::destroy()
         for (auto& model : models_)
             destroyModel(model);
         destroyPipelines(meshPipelines_);
+        destroyPipelines(standardPipelines_);
+        destroyPipelines(maskedPipelines_);
         destroyPipelines(transparentPipelines_);
         destroyPipelines(depthPipelines_);
         vkDestroyPipeline(device_, opaqueSunDepth_, nullptr);

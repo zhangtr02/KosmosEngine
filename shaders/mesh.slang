@@ -3,7 +3,9 @@
 #include "lighting.slang"
 #include "skinning.slang"
 #include "morph.slang"
+#ifndef STANDARD_MATERIAL
 #include "transmission.slang"
+#endif
 
 struct VertexInput
 {
@@ -17,7 +19,9 @@ struct VertexInput
     [[vk::location(7)]] uint4 joints : BLENDINDICES0;
     [[vk::location(8)]] float4 weights : BLENDWEIGHT0;
     [[vk::location(9)]] uint2 morph : TEXCOORD3;
+#ifndef STANDARD_MATERIAL
     [[vk::location(10)]] uint advancedUv : TEXCOORD4;
+#endif
 };
 
 struct VertexOutput
@@ -30,10 +34,12 @@ struct VertexOutput
     float4 normalMetalUV : TEXCOORD4;
     float4 occlusionEmissiveUV : TEXCOORD5;
     float4 color : COLOR0;
+#ifndef STANDARD_MATERIAL
     float4 advancedUv[AdvancedUvPairs] : TEXCOORD6;
     float3 inverseX : TEXCOORD14;
     float3 inverseY : TEXCOORD15;
     float3 inverseZ : TEXCOORD16;
+#endif
 };
 
 [[vk::binding(2, 0)]] Sampler2D normalMap;
@@ -209,6 +215,7 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
                                   transformUv(input.normalMetalUV.zw, MetallicRoughnessSlot));
     output.occlusionEmissiveUV = float4(transformUv(input.occlusionEmissiveUV.xy, OcclusionSlot),
                                         transformUv(input.occlusionEmissiveUV.zw, EmissiveSlot));
+#ifndef STANDARD_MATERIAL
     [unroll]
     for (uint pair = 0; pair < AdvancedUvPairs; ++pair)
     {
@@ -219,6 +226,7 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
         output.advancedUv[pair] = float4(transformUv(uv.xy, slot),
             slot + 1 < MaterialTextureCount ? transformUv(uv.zw, slot + 1) : 0.0);
     }
+#endif
     output.color = input.color;
     const float3x3 linear = (float3x3)transform;
     const float3 x = mul(linear, float3(1, 0, 0));
@@ -227,10 +235,12 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
     const float3 cofactorX = cross(y, z), cofactorY = cross(z, x), cofactorZ = cross(x, y);
     const float determinant = dot(x, cofactorX);
     const float orientation = determinant < 0.0 ? -1.0 : 1.0;
+#ifndef STANDARD_MATERIAL
     const float inverseDeterminant = determinant != 0.0 ? 1.0 / determinant : 0.0;
     output.inverseX = cofactorX * inverseDeterminant;
     output.inverseY = cofactorY * inverseDeterminant;
     output.inverseZ = cofactorZ * inverseDeterminant;
+#endif
     // Discard the magnitude of the determinant but keep its sign in the inverse transpose.
     const float3 normal = input.normal + morph.normal.xyz;
     output.worldNormal = orientation * (cofactorX * normal.x + cofactorY * normal.y +
@@ -248,12 +258,14 @@ float4 selectionMain(VertexOutput input) : SV_Target0
     return 1.0;
 }
 
+#ifndef STANDARD_MATERIAL
 float2 extraUv(VertexOutput input, uint slot)
 {
     const uint index = slot - BaseTextureCount;
     const float4 uv = input.advancedUv[index / 2];
     return index % 2 == 0 ? uv.xy : uv.zw;
 }
+#endif
 
 struct TangentFrame
 {
@@ -295,7 +307,9 @@ float3 mappedNormal(float3 normal, TangentFrame frame, float3 sample, float scal
 float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
 {
     const float4 color = sampleBaseColor(input.baseUV, input.color);
+#if !defined(STANDARD_MATERIAL) || defined(ALPHA_MASK)
     alphaTest(color.a);
+#endif
     const float outputAlpha = (constants.flags & BlendFlag) != 0 ? color.a : 1.0;
     if ((constants.flags & UnlitFlag) != 0)
         return float4(color.rgb, outputAlpha);
@@ -349,15 +363,18 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         const float ratio = (ior - 1.0) / (ior + 1.0);
         float3 specularColor = material.specular.rgb;
         float weight = material.specular.a;
+#ifndef STANDARD_MATERIAL
         if ((constants.flags >> MaterialIndexShift) != 0)
         {
             specularColor *= specularColorMap.Sample(extraUv(input, SpecularColorSlot)).rgb;
             weight *= specularMap.Sample(extraUv(input, SpecularSlot)).a;
         }
+#endif
         surface.dielectricF90 = saturate(weight);
         surface.dielectricF0 = saturate(ratio * ratio * specularColor) * surface.dielectricF90;
     }
     surface.coatNormal = geometricNormal;
+#ifndef STANDARD_MATERIAL
     if (material.clearcoat.x > 0.0)
     {
         surface.coat = saturate(material.clearcoat.x * clearcoatMap.Sample(
@@ -406,6 +423,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
                 iridescenceMap.Sample(extraUv(input, IridescenceSlot)).r),
                 max(material.iridescence.y, 1.0), thickness);
     }
+#endif
     // Reverse the entire mapped normal on back faces, including tangent-space detail.
     surface.normal *= faceSign;
     surface.coatNormal *= faceSign;
@@ -413,6 +431,8 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     const float3 toCamera = scene.cameraPosition.xyz - input.worldPosition;
     surface.view = safeNormal(toCamera, surface.normal);
     prepareLighting(surface);
+    float3 refraction = 0.0;
+#ifndef STANDARD_MATERIAL
     if (material.workflow.w > 0.0)
         surface.retroreflection = saturate(material.workflow.w *
             retroreflectionMap.Sample(extraUv(input, RetroreflectionSlot)).r);
@@ -428,7 +448,6 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
             diffuseTransmissionColorMap.Sample(extraUv(input, DiffuseTransmissionColorSlot)).rgb;
     }
     surface.scatterColor = saturate(material.scattering.rgb);
-    float3 refraction = 0.0;
     const float scatter = maxComponent(surface.scatterColor);
     if ((surface.transmission > 0.0 || surface.diffuseTransmission > 0.0 || scatter > 0.0) &&
         surface.metallic < 1.0)
@@ -456,6 +475,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
                          (surface.transmission * baseLayerWeight(surface, surface.nDotV));
         }
     }
+#endif
     float3 radiance = 0.0;
     if (any(scene.lighting.xz > 0.0))
     {
