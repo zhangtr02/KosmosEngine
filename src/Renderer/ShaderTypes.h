@@ -8,7 +8,6 @@
 // Keep these layouts in sync with the Slang uniform and storage buffers.
 inline constexpr int spotShadowView = -1 - RenderSettings::maxShadowCascades;
 inline constexpr int cameraDepthView = spotShadowView - 1;
-inline constexpr size_t maxPunctualLights = 8;
 inline constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4,
                           deriveTangentFlag = 8, animatedUvFlag = 16, nonTriangleFlag = 32,
                           noNormalsFlag = 64, bc5NormalFlag = 128, authoredIblFlag = 256,
@@ -72,26 +71,30 @@ struct GpuScene
     glm::vec4 cascadeEnds{};      // Far edge of each cascade in view-space units.
     glm::vec4 cascadeBias{};      // World-space bias converted to each cascade's depth units.
     glm::vec4 cascadeTexelSize{}; // World-space texel size for receiver normal bias.
-    glm::vec4 shadowParams;       // Directional shadow index, normal bias, PCF radius, shadow far.
-    std::array<GpuLight, maxPunctualLights> lights{};
+    glm::vec4 shadowParams; // Directional shadow enabled, normal bias, PCF radius, shadow far.
+    GpuLight directional{};
+    glm::uvec4 clusterGrid{}; // Columns, rows, slices (0 uses all lights), unbounded light count.
+    glm::vec4 clusterDepth{}; // Inverse near, log2 scale, tile size, heatmap peak (0 disables).
     glm::vec4 localShadowParams; // Light index (-1 disables), world-space bias, unused ZW.
     glm::vec4
         localShadowProjection; // 2D enabled, tangent of outer half-angle, far plane, unused W.
     std::array<glm::mat4, 6> pointViewProjections;
     glm::mat4 spotViewProjection;
-    glm::uvec4 renderOptions{}; // Light count, selected object ID, cascade count, SSAO enabled.
+    glm::uvec4
+        renderOptions{}; // Local light count, selected object ID, cascade count, SSAO enabled.
     glm::mat4 worldToEnvironment{1.0f};
 };
-static_assert(sizeof(GpuScene) == 1504 && offsetof(GpuScene, cameraPosition) == 64 &&
+static_assert(sizeof(GpuScene) == 1088 && offsetof(GpuScene, cameraPosition) == 64 &&
               offsetof(GpuScene, lighting) == 80 &&
               offsetof(GpuScene, directionalViewProjections) == 96 &&
               offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
               offsetof(GpuScene, cascadeBias) == 384 &&
               offsetof(GpuScene, cascadeTexelSize) == 400 &&
-              offsetof(GpuScene, shadowParams) == 416 && offsetof(GpuScene, lights) == 432 &&
-              offsetof(GpuScene, localShadowParams) == 944 &&
-              offsetof(GpuScene, localShadowProjection) == 960 &&
-              offsetof(GpuScene, pointViewProjections) == 976 &&
-              offsetof(GpuScene, spotViewProjection) == 1360 &&
-              offsetof(GpuScene, renderOptions) == 1424 &&
-              offsetof(GpuScene, worldToEnvironment) == 1440);
+              offsetof(GpuScene, shadowParams) == 416 && offsetof(GpuScene, directional) == 432 &&
+              offsetof(GpuScene, clusterGrid) == 496 && offsetof(GpuScene, clusterDepth) == 512 &&
+              offsetof(GpuScene, localShadowParams) == 528 &&
+              offsetof(GpuScene, localShadowProjection) == 544 &&
+              offsetof(GpuScene, pointViewProjections) == 560 &&
+              offsetof(GpuScene, spotViewProjection) == 944 &&
+              offsetof(GpuScene, renderOptions) == 1008 &&
+              offsetof(GpuScene, worldToEnvironment) == 1024);

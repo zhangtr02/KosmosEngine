@@ -110,24 +110,26 @@ void Renderer::createDescriptors()
     checkVk(
         vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &filterDescriptorLayout_),
         "Create filter descriptor layout");
-    const std::array<VkDescriptorSetLayoutBinding, 3> poseBindings{{
+    const std::array<VkDescriptorSetLayoutBinding, 5> frameBindings{{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
     }};
-    layout.bindingCount = static_cast<uint32_t>(poseBindings.size());
-    layout.pBindings = poseBindings.data();
-    checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &jointLayout_),
-            "Create pose layout");
+    layout.bindingCount = static_cast<uint32_t>(frameBindings.size());
+    layout.pBindings = frameBindings.data();
+    checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &frameLayout_),
+            "Create frame layout");
     const std::array<VkDescriptorPoolSize, 4> sizes{{
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 11; // Pose, postprocess, six filter inputs, AO and two transmission sets.
+    pool.maxSets = 11; // Frame, postprocess, six filter inputs, AO and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &descriptorPool_),
@@ -135,8 +137,8 @@ void Renderer::createDescriptors()
     VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     allocate.descriptorPool = descriptorPool_;
     allocate.descriptorSetCount = 1;
-    allocate.pSetLayouts = &jointLayout_;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &jointSet_), "Allocate pose set");
+    allocate.pSetLayouts = &frameLayout_;
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &frameSet_), "Allocate frame set");
     allocate.pSetLayouts = &postprocessDescriptorLayout_;
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &postprocessSet_),
             "Allocate postprocess set");
@@ -356,7 +358,7 @@ void Renderer::createPipeline(PipelineType type)
                                       : VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT),
             0, filter ? uint32_t(sizeof(glm::vec4)) : uint32_t(sizeof(DrawConstants))};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        const std::array sceneLayouts{descriptorLayout_, jointLayout_, filterDescriptorLayout_,
+        const std::array sceneLayouts{descriptorLayout_, frameLayout_, filterDescriptorLayout_,
                                       filterDescriptorLayout_};
         layout.setLayoutCount = geometry ? static_cast<uint32_t>(sceneLayouts.size()) : 1;
         layout.pSetLayouts = filter        ? &filterDescriptorLayout_

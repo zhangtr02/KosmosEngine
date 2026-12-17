@@ -39,6 +39,7 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
 add_library(KosmosRenderer STATIC
     src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
     src/Renderer/Exposure.cpp src/Renderer/Exposure.h
+    src/Renderer/LightClusters.cpp src/Renderer/LightClusters.h
     src/Renderer/FrameGraph.cpp src/Renderer/FrameGraph.h
     src/Renderer/TexturePool.cpp src/Renderer/TexturePool.h
     src/Renderer/FrameProfiler.cpp src/Renderer/FrameProfiler.h

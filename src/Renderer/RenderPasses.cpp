@@ -30,7 +30,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
     const bool transparent = type == PipelineType::Transparent;
     const auto& pipelines = geometryPipelines(type);
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 1, 1,
-                            &jointSet_, 0, nullptr);
+                            &frameSet_, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
     const ModelResources* boundModel = nullptr;
     VkDescriptorSet boundDescriptor{};

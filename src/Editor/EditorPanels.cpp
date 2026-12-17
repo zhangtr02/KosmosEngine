@@ -405,6 +405,21 @@ void Editor::drawPerformance()
         count("Mesh draws", profile_.meshDraws);
         count("Triangles", profile_.triangles);
     }
+    const bool lights = ImGui::TreeNodeEx("Lights", flags);
+    drawPropertyTooltip({"Lights", "Local lights only. Cluster time is part of CPU Prepare."});
+    value(std::to_string(profile_.localLights));
+    if (lights)
+    {
+        count("Clusters", profile_.clusters);
+        count("Peak lights", profile_.maxLightsPerCluster);
+        row("Build", profile_.clusterMs);
+        drawPropertyCheckbox(
+            {"Clustering", "Cull local lights per cluster. Off evaluates every light."},
+            renderer_.settings.clusteredLighting);
+        drawPropertyCheckbox(
+            {"Heatmap", "Local light candidates. Blue is zero, red is the frame peak."},
+            renderer_.settings.lightHeatmap);
+    }
     const bool textures = ImGui::TreeNodeEx("Textures", flags);
     drawPropertyTooltip({"Textures", "Frame graph targets only. Pool size includes idle images."});
     value(std::format("{:.1f} MiB", profile_.textures.bytes / 1048576.0));

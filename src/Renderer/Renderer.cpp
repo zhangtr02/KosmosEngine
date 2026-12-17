@@ -143,7 +143,7 @@ RenderView makeRenderView(std::span<const ModelInstance> instances, const glm::m
                                        float(viewport.extent.width) / float(viewport.extent.height),
                                        cameraFar, nearPlane);
     projection[1][1] *= -1.0f;
-    return {view, projection, nearPlane, sceneBounds};
+    return {view, projection, nearPlane, cameraFar, sceneBounds};
 }
 } // namespace
 
@@ -172,7 +172,8 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
-    const bool meterExposure = settings.exposure.automatic && !instances.empty();
+    const bool meterExposure =
+        settings.exposure.automatic && !settings.lightHeatmap && !instances.empty();
     prepareTargets(viewport, meterExposure);
     auto drawInstances = prepareInstances(instances);
     uint32_t imageIndex;
@@ -193,8 +194,19 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         makeRenderView(instances, view, cameraPosition, nearPlane, viewport, settings);
     const auto& projection = camera.projection;
     GpuScene scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
+    scene.cameraDepth = -glm::transpose(camera.view)[2];
     const auto lights =
         prepareLights(scene, instances, settings, exposure_.multiplier(settings.exposure));
+    const double clusterStart = glfwGetTime();
+    clusters_.build(scene, camera, {sceneExtent_.width, sceneExtent_.height}, lights.local,
+                    settings);
+    profile.clusterMs = (glfwGetTime() - clusterStart) * 1000.0;
+    profile.localLights = scene.renderOptions.x;
+    profile.clusters = scene.clusterGrid.x * scene.clusterGrid.y * scene.clusterGrid.z;
+    profile.maxLightsPerCluster = clusters_.maxLights();
+    if (settings.lightHeatmap)
+        scene.clusterDepth.w = float(std::max(1u, clusters_.maxLights()));
+    uploadLights(lights.local);
     const bool bloom = scene.lighting.w > 0.0f;
     double recordStart;
     {
@@ -321,7 +333,7 @@ void Renderer::destroy()
         vkDestroyPipelineLayout(context_.device, postprocessPipelineLayout_, nullptr);
         vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, descriptorLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, jointLayout_, nullptr);
+        vkDestroyDescriptorSetLayout(context_.device, frameLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, filterDescriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, postprocessDescriptorLayout_, nullptr);
         if (sceneMapped_)
@@ -332,6 +344,8 @@ void Renderer::destroy()
             vkUnmapMemory(context_.device, exposureReadback_.memory);
         context_.destroyBuffer(exposureReadback_);
         context_.destroyBuffer(pickReadback_);
+        context_.destroyBuffer(lightBuffer_);
+        context_.destroyBuffer(clusterBuffer_);
         context_.destroyBuffer(jointBuffer_);
         context_.destroyBuffer(morphWeightBuffer_);
         context_.destroyBuffer(materialBuffer_);

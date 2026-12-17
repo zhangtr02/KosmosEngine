@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameProfiler.h"
+#include "LightClusters.h"
 #include "RenderQueue.h"
 #include "RenderSettings.h"
 #include "Shadow.h"
@@ -107,8 +108,9 @@ class Renderer
     void createSwapchain();
     void destroySwapchain();
     void destroy();
-    void* mapPoseBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
-                        uint32_t binding, bool hasData);
+    void* mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
+                           uint32_t binding, bool hasData);
+    void uploadLights(std::span<const GpuLight> lights);
     void uploadPose(std::span<const RenderInstance> instances, size_t jointCount, size_t morphCount,
                     size_t materialCount);
     std::vector<RenderInstance> prepareInstances(std::span<const ModelInstance> instances);
@@ -179,9 +181,9 @@ class Renderer
     VkSampler transmissionSampler_{};
     VkSampler sampler_{};
     VkDescriptorSetLayout descriptorLayout_{};
-    VkDescriptorSetLayout jointLayout_{};
+    VkDescriptorSetLayout frameLayout_{};
     VkDescriptorPool descriptorPool_{};
-    VkDescriptorSet jointSet_{};
+    VkDescriptorSet frameSet_{};
     std::array<VkDescriptorSet, 2> transmissionSets_{};
     VkPipelineLayout pipelineLayout_{};
     TopologyPipelines meshPipelines_{}; // Full material extensions and transmission.
@@ -204,6 +206,11 @@ class Renderer
     VkCommandPool commandPool_{};
     VkCommandBuffer commandBuffer_{};
     VulkanBuffer sceneBuffer_;
+    LightClusters clusters_;
+    VulkanBuffer lightBuffer_;
+    VkDeviceSize lightBufferSize_{};
+    VulkanBuffer clusterBuffer_;
+    VkDeviceSize clusterBufferSize_{};
     VulkanBuffer jointBuffer_;
     VkDeviceSize jointBufferSize_{};
     VulkanBuffer emptyGeometryBuffer_;

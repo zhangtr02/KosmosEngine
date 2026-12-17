@@ -60,7 +60,7 @@ float fragmentMain(VertexOutput input) : SV_Depth
 #else
     if (constants.shadowView < 0 && constants.shadowView != SpotShadowView)
         return input.position.z;
-    const GpuLight light = scene.lights[uint(scene.localShadowParams.x)];
+    const GpuLight light = localLights[uint(scene.localShadowParams.x)];
     return length(input.worldPosition - light.positionRange.xyz) / scene.localShadowProjection.z;
 #endif
 }

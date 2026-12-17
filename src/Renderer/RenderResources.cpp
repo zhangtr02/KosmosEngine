@@ -309,15 +309,15 @@ void Renderer::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits sam
             createPipeline(type);
 }
 
-void* Renderer::mapPoseBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
-                              uint32_t binding, bool hasData)
+void* Renderer::mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
+                                 uint32_t binding, bool hasData)
 {
     if (bytes > capacity)
     {
         VkPhysicalDeviceProperties properties;
         vkGetPhysicalDeviceProperties(context_.physicalDevice, &properties);
         if (bytes > properties.limits.maxStorageBufferRange)
-            throw std::runtime_error("Scene pose exceeds the device storage buffer limit");
+            throw std::runtime_error("Frame data exceeds the device storage buffer limit");
         const auto size = std::min<VkDeviceSize>(std::max(bytes, capacity * 2),
                                                  properties.limits.maxStorageBufferRange);
         auto replacement = context_.createBuffer(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -328,7 +328,7 @@ void* Renderer::mapPoseBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDe
         capacity = size;
         const VkDescriptorBufferInfo info{buffer.handle, 0, size};
         VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        write.dstSet = jointSet_;
+        write.dstSet = frameSet_;
         write.dstBinding = binding;
         write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -339,8 +339,25 @@ void* Renderer::mapPoseBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDe
         return nullptr;
     void* mapped = nullptr;
     checkVk(vkMapMemory(context_.device, buffer.memory, 0, bytes, 0, &mapped),
-            "Map scene pose buffer");
+            "Map frame storage buffer");
     return mapped;
+}
+
+void Renderer::uploadLights(std::span<const GpuLight> lights)
+{
+    const auto upload = [&]<typename T>(VulkanBuffer& buffer, VkDeviceSize& capacity,
+                                        uint32_t binding, std::span<const T> data)
+    {
+        // Even an empty list needs a valid descriptor for the shared pipeline layout.
+        const auto bytes = std::max(sizeof(T), data.size_bytes());
+        if (void* mapped = mapStorageBuffer(buffer, capacity, bytes, binding, !data.empty()))
+        {
+            std::memcpy(mapped, data.data(), data.size_bytes());
+            vkUnmapMemory(context_.device, buffer.memory);
+        }
+    };
+    upload(lightBuffer_, lightBufferSize_, 3, lights);
+    upload(clusterBuffer_, clusterBufferSize_, 4, clusters_.records());
 }
 
 void Renderer::uploadPose(std::span<const RenderInstance> instances, size_t jointCount,
@@ -351,7 +368,7 @@ void Renderer::uploadPose(std::span<const RenderInstance> instances, size_t join
                                         std::span<const T> RenderInstance::* values)
     {
         auto* mapped = static_cast<std::byte*>(
-            mapPoseBuffer(buffer, capacity, count * sizeof(T), binding, count > 1));
+            mapStorageBuffer(buffer, capacity, count * sizeof(T), binding, count > 1));
         if (!mapped)
             return;
         for (const auto& instance : instances)
@@ -366,9 +383,9 @@ void Renderer::uploadPose(std::span<const RenderInstance> instances, size_t join
            &RenderInstance::joints);
     upload(morphWeightBuffer_, morphWeightBufferSize_, morphCount, 1, &RenderInstance::morphOffset,
            &RenderInstance::weights);
-    auto* mapped = static_cast<std::byte*>(mapPoseBuffer(materialBuffer_, materialBufferSize_,
-                                                         materialCount * sizeof(GpuMaterial), 2,
-                                                         materialCount > 1));
+    auto* mapped = static_cast<std::byte*>(mapStorageBuffer(materialBuffer_, materialBufferSize_,
+                                                            materialCount * sizeof(GpuMaterial), 2,
+                                                            materialCount > 1));
     if (!mapped)
         return;
     for (const auto& instance : instances)

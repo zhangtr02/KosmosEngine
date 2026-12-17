@@ -16,11 +16,7 @@ enum class DepthPass
     Spot
 };
 
-struct ShadowLights
-{
-    int directional;
-    int local;
-};
+struct SceneLights;
 
 struct ShadowPass
 {
@@ -42,7 +38,7 @@ class ShadowCache
   public:
     ShadowUpdates update(GpuScene& scene, std::span<Renderable> renderables,
                          const RenderView& camera, const RenderSettings& settings,
-                         ShadowLights lights);
+                         const SceneLights& lights);
 
   private:
     struct View

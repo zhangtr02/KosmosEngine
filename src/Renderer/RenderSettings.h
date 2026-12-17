@@ -32,6 +32,8 @@ struct RenderSettings
     bool specularIbl = true;
     bool ambientOcclusion = true;
     bool ssao = true;
+    bool clusteredLighting = true;
+    bool lightHeatmap = false;
     bool shadows = true;
     bool shadowPcf = true;
     bool msaa = true;

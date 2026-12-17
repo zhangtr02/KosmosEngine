@@ -1,4 +1,5 @@
 #include "Shadow.h"
+#include "Environment.h"
 #include "Math/Frustum.h"
 #include "ShaderTypes.h"
 
@@ -46,7 +47,7 @@ std::vector<Plane> casterPlanes(const Frustum& slice, glm::vec3 direction, float
 }
 
 auto fitDirectionalCascades(GpuScene& scene, const RenderView& camera,
-                            const RenderSettings& settings, int lightIndex)
+                            const RenderSettings& settings)
 {
     const auto& bounds = camera.bounds;
     const auto& projection = camera.projection;
@@ -54,7 +55,6 @@ auto fitDirectionalCascades(GpuScene& scene, const RenderView& camera,
     std::array<std::vector<Plane>, RenderSettings::maxShadowCascades> planes;
     const int count = std::clamp(settings.shadowCascades, 1, RenderSettings::maxShadowCascades);
     scene.renderOptions.z = static_cast<uint32_t>(count);
-    scene.cameraDepth = -glm::transpose(camera.view)[2];
 
     // Project the scene box onto the view axis, skipping empty space in front of distant models.
     const float depth = glm::dot(scene.cameraDepth, glm::vec4(bounds.center(), 1.0f));
@@ -66,7 +66,7 @@ auto fitDirectionalCascades(GpuScene& scene, const RenderView& camera,
     if (limit < sceneFar)
         scene.shadowParams.w = shadowFar;
 
-    const glm::vec3 direction(scene.lights[lightIndex].directionType);
+    const glm::vec3 direction(scene.directional.directionType);
     const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
     const glm::mat4 lightView = glm::lookAt(glm::vec3(0.0f), direction, up);
     const glm::mat4 lightFromCamera = lightView * glm::inverse(camera.view);
@@ -180,16 +180,16 @@ ShadowCache::Caster ShadowCache::casterState(const Renderable& item)
 
 ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> renderables,
                                   const RenderView& camera, const RenderSettings& settings,
-                                  ShadowLights lights)
+                                  const SceneLights& lights)
 {
     std::vector<View> views;
-    const int sun = settings.shadows && !renderables.empty() ? lights.directional : -1;
-    const int local = settings.shadows ? lights.local : -1;
+    const bool sun = settings.shadows && !renderables.empty() && lights.directionalShadow;
+    const int local = settings.shadows ? lights.localShadow : -1;
     scene.shadowParams = {float(sun), settings.shadowNormalBias,
                           settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
-    if (sun >= 0)
+    if (sun)
     {
-        auto planes = fitDirectionalCascades(scene, camera, settings, sun);
+        auto planes = fitDirectionalCascades(scene, camera, settings);
         for (uint32_t i = 0; i < scene.renderOptions.z; ++i)
             views.push_back({DepthPass::Directional, i, scene.directionalViewProjections[i],
                              std::move(planes[i])});
@@ -198,7 +198,7 @@ ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> rendera
     scene.localShadowParams = {float(local), settings.shadowBias, 0.0f, 0.0f};
     if (local >= 0)
     {
-        const auto& light = scene.lights[local];
+        const auto& light = lights.local[local];
         updates.localIsSpot = light.directionType.w == static_cast<float>(PunctualLightType::Spot);
         const auto type = fitLocalShadow(scene, camera, light, updates.localIsSpot);
         const glm::vec4 positionFar(glm::vec3(light.positionRange), scene.localShadowProjection.z);

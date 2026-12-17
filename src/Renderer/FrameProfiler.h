@@ -23,6 +23,8 @@ struct FrameProfile
     double gpuMs{};
 
     TexturePool::Stats textures;
+    double clusterMs{};
+    uint32_t localLights{}, clusters{}, maxLightsPerCluster{};
     uint32_t visible{}, culled{};
     uint32_t meshDraws{};
     uint64_t triangles{};

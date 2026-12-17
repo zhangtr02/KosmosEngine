@@ -88,27 +88,27 @@ RenderSettings environmentDefaults(const IrradianceSH& sh, bool loadedPanorama)
     return settings;
 }
 
-ShadowLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instances,
-                           const RenderSettings& settings, float exposure)
+SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instances,
+                          const RenderSettings& settings, float exposure)
 {
     // Rotate the Sun into the world, and rotate lookup directions back into the environment.
     const float yaw = glm::radians(std::remainder(settings.environmentRotationDegrees, 360.0f));
     const auto environmentToWorld = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
     scene.worldToEnvironment = glm::transpose(environmentToWorld);
-    auto& count = scene.renderOptions.x;
+    SceneLights lights;
+    std::vector<GpuLight> unbounded;
+    bool shadowIsBounded = false;
     constexpr float referenceExposure = Exposure::referenceExposure;
-    int localIndex = -1;
     float dominantIntensity = settings.sunIntensity;
-    bool dominantCastsShadows = true;
-    GpuLight dominant;
+    lights.directionalShadow = dominantIntensity > 0.0f;
     if (settings.sunIntensity > 0.0f)
     {
         const auto direction = glm::mat3(environmentToWorld) * settings.sunDirection;
-        dominant = {glm::vec4(0.0f),
-                    glm::vec4(settings.sunColor, dominantIntensity * referenceExposure),
-                    glm::vec4(glm::normalize(direction),
-                              static_cast<float>(PunctualLightType::Directional)),
-                    glm::vec4(0.0f)};
+        scene.directional = {glm::vec4(0.0f),
+                             glm::vec4(settings.sunColor, dominantIntensity * referenceExposure),
+                             glm::vec4(glm::normalize(direction),
+                                       static_cast<float>(PunctualLightType::Directional)),
+                             glm::vec4(0.0f)};
     }
     for (const auto& instance : instances)
     {
@@ -117,7 +117,7 @@ ShadowLights prepareLights(GpuScene& scene, std::span<const ModelInstance> insta
             const bool directional = light.type == PunctualLightType::Directional;
             const float intensity = light.intensity * light.intensityScale;
             if (!std::isfinite(intensity) || intensity <= 0.0f ||
-                (directional ? intensity <= dominantIntensity : count == scene.lights.size()) ||
+                (directional && intensity <= dominantIntensity) ||
                 !instance.nodeVisible(light.node))
                 continue;
             const auto world = instance.nodeTransform(light.node);
@@ -136,33 +136,35 @@ ShadowLights prepareLights(GpuScene& scene, std::span<const ModelInstance> insta
                                   glm::vec4(light.coneCosines, light.distanceDecay, 0.0f)};
             if (directional)
             {
-                dominant = packed;
+                scene.directional = packed;
                 dominantIntensity = intensity;
-                dominantCastsShadows = light.castsShadows;
+                lights.directionalShadow = light.castsShadows;
                 continue;
             }
-            if (light.castsShadows && localIndex < 0)
-                localIndex = static_cast<int>(count);
-            scene.lights[count++] = packed;
+            auto& list = light.range > 0.0f ? lights.local : unbounded;
+            if (light.castsShadows && lights.localShadow < 0)
+            {
+                lights.localShadow = static_cast<int>(list.size());
+                shadowIsBounded = light.range > 0.0f;
+            }
+            list.push_back(packed);
         }
     }
-    int directionalIndex = -1;
-    if (dominantIntensity > 0.0f)
-    {
-        // As in Filament's default mode, only the dominant directional light illuminates the scene.
-        if (count == scene.lights.size())
-            --count;
-        directionalIndex = static_cast<int>(count);
-        if (localIndex == directionalIndex)
-            localIndex = -1;
-        scene.lights[count++] = dominant;
-    }
+    // Both lighting paths accumulate in the same order. Preserve the original shadow caster.
+    if (shadowIsBounded)
+        lights.localShadow += static_cast<int>(unbounded.size());
+    scene.clusterGrid.w = static_cast<uint32_t>(unbounded.size());
+    if (lights.local.empty())
+        lights.local.swap(unbounded);
+    else
+        lights.local.insert(lights.local.begin(), unbounded.begin(), unbounded.end());
+    scene.renderOptions.x = static_cast<uint32_t>(lights.local.size());
     const float environment = settings.environmentIntensity * referenceExposure;
     scene.lighting = {settings.diffuseIbl ? environment * settings.diffuseIblStrength : 0.0f,
                       exposure,
                       settings.specularIbl ? environment * settings.specularIblStrength : 0.0f,
-                      settings.bloom ? settings.bloomStrength : 0.0f};
-    return {dominantCastsShadows ? directionalIndex : -1, localIndex};
+                      settings.bloom && !settings.lightHeatmap ? settings.bloomStrength : 0.0f};
+    return lights;
 }
 
 VulkanBuffer Renderer::createIrradianceBuffer(const IrradianceSH& sh)

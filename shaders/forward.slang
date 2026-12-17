@@ -1,6 +1,7 @@
 #include "scene.slang"
 #include "material.slang"
 #include "lighting.slang"
+#include "clusters.slang"
 #include "shadow.slang"
 #include "skinning.slang"
 #include "morph.slang"
@@ -194,6 +195,11 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     alphaTest(color.a);
 #endif
     const float outputAlpha = (constants.flags & BlendFlag) != 0 ? color.a : 1.0;
+    if (scene.clusterDepth.w != 0.0)
+    {
+        const uint count = getLightList(input.position.xy, input.worldPosition).count;
+        return float4(lightHeatmap(count), outputAlpha);
+    }
     if ((constants.flags & UnlitFlag) != 0)
         return float4(color.rgb, outputAlpha);
     const float3 emissive = any(constants.emissiveFactor != 0.0)
@@ -375,20 +381,12 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     }
     radiance += refraction;
     const float3 faceNormal = geometricNormal * faceSign;
-    for (uint i = 0; i < scene.renderOptions.x; ++i)
+    const LightList lights = getLightList(input.position.xy, input.worldPosition);
+    for (uint entry = 0; entry < lights.count; ++entry)
     {
-        const GpuLight light = scene.lights[i];
-        if (light.colorIntensity.w <= 0.0)
-            continue;
+        const uint i = lightIndex(lights, entry);
+        const GpuLight light = localLights[i];
         const float3 color = light.colorIntensity.rgb * light.colorIntensity.w;
-        if (light.directionType.w == DirectionalLight)
-        {
-            const float3 direction = -light.directionType.xyz;
-            const float visibility = float(i) == scene.shadowParams.x ?
-                shadowVisibility(input.worldPosition, saturate(dot(faceNormal, direction)), faceNormal) : 1.0;
-            radiance += directSurface(surface, direction) * color * visibility;
-            continue;
-        }
         const float3 toLight = light.positionRange.xyz - input.worldPosition;
         const float distanceSquared = dot(toLight, toLight);
         const float range = light.positionRange.w;
@@ -418,6 +416,14 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
             radiance += directSurface(surface, pointDirection) * color *
                         (attenuation * visibility * angular);
         }
+    }
+    if (scene.directional.colorIntensity.w > 0.0)
+    {
+        const float3 direction = -scene.directional.directionType.xyz;
+        const float3 color = scene.directional.colorIntensity.rgb * scene.directional.colorIntensity.w;
+        const float visibility = scene.shadowParams.x > 0.0 ?
+            shadowVisibility(input.worldPosition, saturate(dot(faceNormal, direction)), faceNormal) : 1.0;
+        radiance += directSurface(surface, direction) * color * visibility;
     }
     // Emission is independent of reflected lighting, AO and shadow visibility.
     radiance += emissive * (1.0 - coatCoverage(surface));
