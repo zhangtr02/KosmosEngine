@@ -414,19 +414,30 @@ void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance
     auto& history = reflections_;
     if (!settings.ssr || instances.empty())
     {
-        if (history.current.handle)
+        if (history.current.attachment)
             destroyReflections();
         return;
     }
 
-    if (!history.current.handle)
+    if (!history.current.attachment)
     {
-        // Render directly into the next history image, including the MSAA resolve.
+        // Like Filament, omit the four coarsest levels but keep up to four on small targets.
+        const uint32_t levels = std::bit_width(std::max(sceneExtent_.width, sceneExtent_.height));
+        history.mipLevels = levels > 8 ? levels - 4 : std::min(levels, 4u);
         constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        for (auto* image : {&history.current, &history.previous})
-            *image =
-                context_.createImage(sceneExtent_, hdrFormat, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        for (auto* target : {&history.current, &history.previous})
+        {
+            target->image = context_.createImage(sceneExtent_, hdrFormat, usage,
+                                                 VK_IMAGE_ASPECT_COLOR_BIT, history.mipLevels);
+            VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+            view.image = target->image.handle;
+            view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            view.format = hdrFormat;
+            view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            checkVk(vkCreateImageView(context_.device, &view, nullptr, &target->attachment),
+                    "Create HDR attachment view");
+        }
     }
 
     // A camera cut or a different set of models makes reprojection unreliable.
@@ -448,8 +459,11 @@ void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance
 
 void Renderer::destroyReflections()
 {
-    context_.destroyImage(reflections_.current);
-    context_.destroyImage(reflections_.previous);
+    for (auto* target : {&reflections_.current, &reflections_.previous})
+    {
+        vkDestroyImageView(context_.device, target->attachment, nullptr);
+        context_.destroyImage(target->image);
+    }
     reflections_ = {};
 }
 

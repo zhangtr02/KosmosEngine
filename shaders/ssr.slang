@@ -5,7 +5,7 @@
 [[vk::binding(1, 3)]] Sampler2D cameraDepth;
 [[vk::binding(2, 3)]] Sampler2D previousHdr;
 
-static const float SsrRoughnessLimit = 0.4;
+static const float SsrRoughnessLimit = sqrt(0.5);
 static const int SsrMaxSteps = 48;
 
 // Screen-space DDA. Return the distance along the world-space ray, or zero on a miss.
@@ -60,6 +60,18 @@ float traceScreenRay(float3 origin, float3 direction, out float budgetFade)
     return 0.0;
 }
 
+// Project the GGX reflection cone onto the history image. Linear blits double the
+// texel footprint per mip, so each doubling of the projected radius adds one LOD.
+float reflectionLod(float roughness, float rayDistance, float hitDepth)
+{
+    uint width, height, levels;
+    previousHdr.GetDimensions(0, width, height, levels);
+    const float focalPixels = 0.5 * height / scene.cameraProjection.y;
+    const float alpha = roughness * roughness;
+    const float radius = alpha * rayDistance * focalPixels / hitDepth;
+    return clamp(log2(max(radius, 1.0)), 0.0, float(levels - 1));
+}
+
 // RGB is linear scene radiance. Alpha measures how much of the IBL to replace.
 float4 screenReflection(float3 position, float3 direction, float roughness)
 {
@@ -79,6 +91,9 @@ float4 screenReflection(float3 position, float3 direction, float roughness)
     float confidence = budgetFade * saturate(1.0 - dot(edge, edge));
     confidence *= saturate(4.0 * (1.0 - distance / scene.ssrParams.z));
     confidence *= 1.0 + min(0.0, dot(direction, scene.cameraDepth.xyz));
+    // The color pyramid blurs radiance but cannot blur the hit mask. Favor IBL
+    // progressively as a single ray becomes less representative of the GGX lobe.
     confidence *= 1.0 - smoothstep(0.2, SsrRoughnessLimit, roughness);
-    return float4(previousHdr.SampleLevel(uv, 0.0).rgb, confidence);
+    const float lod = reflectionLod(roughness, distance, clip.w);
+    return float4(previousHdr.SampleLevel(uv, lod).rgb, confidence);
 }

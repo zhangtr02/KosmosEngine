@@ -254,7 +254,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     }
     profile.recordMs = (glfwGetTime() - recordStart) * 1000.0;
     submitAndPresent(imageIndex, suboptimal, meterExposure);
-    if (reflections_.current.handle)
+    if (reflections_.current.attachment)
     {
         std::swap(reflections_.current, reflections_.previous);
         reflections_.viewProjection = scene.viewProjection;
@@ -367,7 +367,7 @@ void Renderer::destroy()
         context_.destroyImage(spotShadowMap_);
         vkDestroySampler(context_.device, environmentSampler_, nullptr);
         vkDestroySampler(context_.device, clampSampler_, nullptr);
-        vkDestroySampler(context_.device, transmissionSampler_, nullptr);
+        vkDestroySampler(context_.device, linearMipSampler_, nullptr);
         context_.destroyImage(environment_);
         context_.destroyBuffer(irradiance_);
         context_.destroyImage(prefilteredEnvironment_);

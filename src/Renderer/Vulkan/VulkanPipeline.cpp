@@ -58,8 +58,8 @@ void Renderer::createDescriptors()
     checkVk(vkCreateSampler(context_.device, &sampler, nullptr, &clampSampler_),
             "Create clamp sampler");
     sampler.maxLod = VK_LOD_CLAMP_NONE;
-    checkVk(vkCreateSampler(context_.device, &sampler, nullptr, &transmissionSampler_),
-            "Create transmission sampler");
+    checkVk(vkCreateSampler(context_.device, &sampler, nullptr, &linearMipSampler_),
+            "Create linear mip sampler");
     sceneBuffer_ = context_.createBuffer(sizeof(GpuScene), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -175,7 +175,7 @@ void Renderer::createDescriptors()
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &screenSet_),
             "Allocate screen set");
     // Opaque draws share the transmission shader and need a valid fallback descriptor.
-    writeSampledImage(transmissionSets_[0], 0, prefilteredEnvironment_.view, transmissionSampler_);
+    writeSampledImage(transmissionSets_[0], 0, prefilteredEnvironment_.view, linearMipSampler_);
 }
 
 void Renderer::writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,

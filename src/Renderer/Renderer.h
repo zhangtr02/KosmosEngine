@@ -73,9 +73,15 @@ class Renderer
         VkPipeline pipeline{};
         std::array<VkDescriptorSet, 3> sets{};
     };
+    struct HistoryImage
+    {
+        VulkanImage image;
+        VkImageView attachment{}; // Only mip 0 is rendered, resolved and postprocessed.
+    };
     struct ReflectionHistory
     {
-        VulkanImage current, previous;
+        HistoryImage current, previous;
+        uint32_t mipLevels{};
         glm::mat4 viewProjection{1.0f};
         glm::vec3 position{}, forward{};
         std::vector<size_t> models;
@@ -189,7 +195,7 @@ class Renderer
     VulkanImage brdfLut_;
     VkSampler environmentSampler_{};
     VkSampler clampSampler_{};
-    VkSampler transmissionSampler_{};
+    VkSampler linearMipSampler_{};
     VkSampler sampler_{};
     VkDescriptorSetLayout descriptorLayout_{};
     VkDescriptorSetLayout frameLayout_{};

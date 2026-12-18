@@ -80,6 +80,9 @@ struct VulkanContext
                             uint32_t depth = 1);
     void generateMipmaps(const VulkanImage& image, VkExtent2D extent, uint32_t copiedLevels,
                          uint32_t mipLevels, VkCommandBuffer command);
+    // The source level stays in TRANSFER_SRC. All higher levels become shader-readable.
+    void blitMipmaps(const VulkanImage& image, VkExtent2D extent, uint32_t sourceLevel,
+                     uint32_t mipLevels, VkCommandBuffer command);
 
   private:
     uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags properties);

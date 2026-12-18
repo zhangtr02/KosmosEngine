@@ -17,7 +17,7 @@ struct FrameProfile
         const char* name;
         double ms;
     };
-    static constexpr uint32_t maxPasses = 12;
+    static constexpr uint32_t maxPasses = 16;
     std::array<Pass, maxPasses> passes{};
     uint32_t passCount{};
     double gpuMs{};

@@ -352,8 +352,7 @@ void Renderer::recordTransmissionBackground(VkImage hdr)
                                  VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                      VK_IMAGE_USAGE_SAMPLED_BIT,
                                  VK_IMAGE_ASPECT_COLOR_BIT, mipLevels);
-        writeSampledImage(transmissionSets_[1], 0, transmissionBackground_.view,
-                          transmissionSampler_);
+        writeSampledImage(transmissionSets_[1], 0, transmissionBackground_.view, linearMipSampler_);
     }
 
     VkImageMemoryBarrier2 source{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -374,7 +373,6 @@ void Renderer::recordTransmissionBackground(VkImage hdr)
     target.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     target.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     target.image = transmissionBackground_.handle;
-    target.subresourceRange.levelCount = mipLevels;
     const std::array copyBarriers{source, target};
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = static_cast<uint32_t>(copyBarriers.size());
@@ -598,12 +596,28 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
         ao =
             addFilter("SSAO", ssao_, cameraDepth, aoFormat, shadowSampler_, scene.cameraProjection);
     if (ssr)
-        history = graph.importTexture("Previous HDR", reflections_.previous, Usage::FragmentSample);
+    {
+        history =
+            graph.importTexture("Previous HDR", reflections_.previous.image, Usage::FragmentSample);
+        // The graph tracks mip 0. The blits transition the rest of the chain for Forward.
+        if (reflections_.mipLevels > 1)
+            graph
+                .addPass("Mipmaps",
+                         [&]
+                         {
+                             context_.blitMipmaps(graph.image(history), sceneExtent_, 0,
+                                                  reflections_.mipLevels, commandBuffer_);
+                         })
+                .read(history, Usage::TransferSource)
+                .sideEffect();
+    }
 
     // MSAA resolve, transmission mip generation and resuming with LOAD stay inside Forward.
     constexpr auto readableColor = sampledColor | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    const auto hdr = reflections_.current.handle
-                         ? graph.importTexture("HDR", reflections_.current, Usage::Discard)
+    auto current = reflections_.current.image;
+    current.view = reflections_.current.attachment;
+    const auto hdr = current.handle
+                         ? graph.importTexture("HDR", current, Usage::Discard)
                          : graph.createTexture("HDR", {sceneExtent_, hdrFormat, readableColor});
     const auto depth =
         graph.createTexture("Scene depth", {sceneExtent_, depthFormat_, depthUsage,
@@ -699,7 +713,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     writeSampledImage(screenSet_, 0, ssao ? graph.image(ao).view : fallback, clampSampler_);
     writeSampledImage(screenSet_, 1, ssr ? graph.image(cameraDepth).view : fallback,
                       shadowSampler_);
-    writeSampledImage(screenSet_, 2, ssr ? graph.image(history).view : fallback, clampSampler_);
+    writeSampledImage(screenSet_, 2, ssr ? graph.image(history).view : fallback, linearMipSampler_);
 
     graph.execute(commandBuffer_, profiler_);
     checkVk(vkEndCommandBuffer(commandBuffer_), "End command buffer");

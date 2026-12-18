@@ -243,7 +243,7 @@ VulkanImage VulkanContext::uploadImage(const void* pixels, VkExtent2D extent, Vk
         barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.image = image.handle;
-        barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, 1};
+        barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, copiedLevels, 0, 1};
         VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         dependency.imageMemoryBarrierCount = 1;
         dependency.pImageMemoryBarriers = &barrier;
@@ -272,52 +272,77 @@ VulkanImage VulkanContext::uploadImage(const void* pixels, VkExtent2D extent, Vk
     return image;
 }
 
+namespace
+{
+struct MipState
+{
+    VkImageLayout layout;
+    VkPipelineStageFlags2 stage;
+    VkAccessFlags2 access;
+};
+
+constexpr MipState discarded{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0};
+constexpr MipState target{VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT};
+constexpr MipState source{VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT,
+                          VK_ACCESS_2_TRANSFER_READ_BIT};
+constexpr MipState sampled{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
+
+void transitionMips(VkCommandBuffer command, VkImage image, uint32_t first, uint32_t count,
+                    MipState before, MipState after)
+{
+    if (!count)
+        return;
+    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, first, count, 0, 1};
+    barrier.oldLayout = before.layout;
+    barrier.newLayout = after.layout;
+    barrier.srcStageMask = before.stage;
+    barrier.srcAccessMask = before.access;
+    barrier.dstStageMask = after.stage;
+    barrier.dstAccessMask = after.access;
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(command, &dependency);
+}
+} // namespace
+
 void VulkanContext::generateMipmaps(const VulkanImage& image, VkExtent2D extent,
                                     uint32_t copiedLevels, uint32_t mipLevels,
                                     VkCommandBuffer command)
 {
-    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = image.handle;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    dependency.imageMemoryBarrierCount = 1;
-    dependency.pImageMemoryBarriers = &barrier;
-    const auto finishLevels = [&](uint32_t first, uint32_t count)
-    {
-        barrier.subresourceRange.baseMipLevel = first;
-        barrier.subresourceRange.levelCount = count;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-        barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-        barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-        barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-        vkCmdPipelineBarrier2(command, &dependency);
-    };
     if (copiedLevels == mipLevels)
     {
-        finishLevels(0, mipLevels);
+        transitionMips(command, image.handle, 0, copiedLevels, target, sampled);
         return;
     }
-    if (copiedLevels > 1)
-        finishLevels(0, copiedLevels - 1);
-
+    // Uploaded textures may already contain the first few mip levels.
     const uint32_t lastCopied = copiedLevels - 1;
-    int32_t width = static_cast<int32_t>(std::max(extent.width >> lastCopied, 1u));
-    int32_t height = static_cast<int32_t>(std::max(extent.height >> lastCopied, 1u));
-    barrier.subresourceRange.levelCount = 1;
-    for (uint32_t level = copiedLevels; level < mipLevels; ++level)
+    transitionMips(command, image.handle, 0, lastCopied, target, sampled);
+    transitionMips(command, image.handle, lastCopied, 1, target, source);
+    blitMipmaps(image, extent, lastCopied, mipLevels, command);
+    transitionMips(command, image.handle, lastCopied, 1, source, sampled);
+}
+
+void VulkanContext::blitMipmaps(const VulkanImage& image, VkExtent2D extent, uint32_t sourceLevel,
+                                uint32_t mipLevels, VkCommandBuffer command)
+{
+    const uint32_t first = sourceLevel + 1;
+    if (first >= mipLevels)
+        return;
+    transitionMips(command, image.handle, first, mipLevels - first, discarded, target);
+
+    int32_t width = static_cast<int32_t>(std::max(extent.width >> sourceLevel, 1u));
+    int32_t height = static_cast<int32_t>(std::max(extent.height >> sourceLevel, 1u));
+    for (uint32_t level = first; level < mipLevels; ++level)
     {
-        // Use the last supplied level as the source for the missing tail.
-        barrier.subresourceRange.baseMipLevel = level - 1;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-        barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-        barrier.dstStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-        barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-        vkCmdPipelineBarrier2(command, &dependency);
+        if (level > first)
+            transitionMips(command, image.handle, level - 1, 1, target, source);
         const int32_t nextWidth = std::max(width / 2, 1), nextHeight = std::max(height / 2, 1);
         VkImageBlit blit{};
         blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
@@ -326,15 +351,10 @@ void VulkanContext::generateMipmaps(const VulkanImage& image, VkExtent2D extent,
         blit.dstOffsets[1] = {nextWidth, nextHeight, 1};
         vkCmdBlitImage(command, image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image.handle,
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        barrier.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-        barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-        barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-        barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-        vkCmdPipelineBarrier2(command, &dependency);
         width = nextWidth;
         height = nextHeight;
     }
-    finishLevels(mipLevels - 1, 1);
+    // The final mip was only written. All intermediate mips also served as blit sources.
+    transitionMips(command, image.handle, first, mipLevels - 1 - first, source, sampled);
+    transitionMips(command, image.handle, mipLevels - 1, 1, target, sampled);
 }
