@@ -2,7 +2,11 @@
 
 #include "brdf.slang"
 #include "material.slang"
-#include "ssr.slang"
+#include "screenSpace.slang"
+
+[[vk::binding(1, 3)]] Sampler2D cameraDepth;
+[[vk::binding(2, 3)]] Sampler2D normalRoughness;
+[[vk::binding(3, 3)]] Sampler2D reflections;
 
 [[vk::binding(4, 0)]] Sampler2D prefilteredSheenMap;
 struct IrradianceSH
@@ -312,6 +316,46 @@ float3 evaluateDiffuseSH(float3 n)
     return max(result, 0.0);
 }
 
+float3 reflectionNormal(Surface surface)
+{
+    if (surface.anisotropy <= 0.0)
+        return surface.normal;
+    const float3 bent = safeNormal(cross(cross(surface.bitangent, surface.view),
+                                        surface.bitangent), surface.normal);
+    const float blend = pow(1.0 - surface.anisotropy * (1.0 - surface.roughness), 4.0);
+    return safeNormal(lerp(bent, surface.normal, blend), surface.normal);
+}
+
+// Filter only nearby samples from similarly oriented surfaces. At silhouettes
+// low support fades to IBL instead of stretching a single unrelated reflection.
+float4 sampleReflection(float3 position, float3 normal, float roughness)
+{
+    const float4 clip = mul(scene.viewProjection, float4(position, 1.0));
+    uint width, height, levels;
+    reflections.GetDimensions(0, width, height, levels);
+    const int2 size = int2(width, height);
+    const float2 pixel = screenUV(clip) * size - 0.5;
+    // At grazing angles a pixel covers more depth as the surface recedes.
+    const float sigma = max(0.02 * clip.w, 0.0001);
+    float4 sum = 0.0;
+    float total = 0.0;
+    [ForceUnroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        const int2 offset = int2(i % 2, i / 2);
+        const int3 tap = int3(clamp(int2(floor(pixel)) + offset, 0, size - 1), 0);
+        const float z = linearizeDepth(cameraDepth.Load(tap).r, scene.cameraProjection);
+        const float4 surface = normalRoughness.Load(tap);
+        float weight = depthWeight(frac(pixel), offset, z - clip.w, sigma);
+        // Reject normals more than ~37 degrees apart and roughness gaps above 0.25.
+        weight *= saturate(5.0 * (dot(normal, surface.xyz) - 0.8));
+        weight *= saturate(1.0 - 4.0 * abs(surface.w - roughness));
+        sum += reflections.Load(tap) * weight;
+        total += weight;
+    }
+    return sum / max(total, 0.25);
+}
+
 float3 environmentSurface(Surface surface, float2 strengths, float3 position, bool useSsr)
 {
     const float nDotV = surface.nDotV;
@@ -326,17 +370,10 @@ float3 environmentSurface(Surface surface, float2 strengths, float3 position, bo
         result += (front + back) * surface.scatterColor *
                   (1.0 - exp(-surface.extinction * surface.scatterDistance)) *
                   (diffuseWeight * strengths.x * 0.5);
-    float3 reflectionNormal = surface.normal;
-    if (surface.anisotropy > 0.0)
-    {
-        const float3 bent = safeNormal(cross(cross(surface.bitangent, surface.view),
-                                            surface.bitangent), surface.normal);
-        const float blend = pow(1.0 - surface.anisotropy * (1.0 - surface.roughness), 4.0);
-        reflectionNormal = safeNormal(lerp(bent, surface.normal, blend), surface.normal);
-    }
+    const float3 normal = reflectionNormal(surface);
     // The dominant direction of a rough GGX lobe moves towards the normal.
     const float alpha = surface.roughness * surface.roughness;
-    const float3 ray = reflect(-surface.view, reflectionNormal);
+    const float3 ray = reflect(-surface.view, normal);
     const float3 reflection = lerp(ray, surface.normal, alpha * alpha);
     float3 specular = filteredReflection(prefilteredMap, safeNormal(reflection, surface.normal),
                                          surface.roughness);
@@ -347,9 +384,9 @@ float3 environmentSurface(Surface surface, float2 strengths, float3 position, bo
     if (useSsr && surface.retroreflection == 0.0)
     {
         // History is already lit. Only the environment sample needs the IBL intensity.
-        const float4 hit = screenReflection(position, ray, surface.roughness);
-        const float3 reflected = hit.rgb * surface.specularDfg * surface.energyCompensation;
-        indirect = lerp(indirect, reflected, hit.a);
+        const float4 hit = sampleReflection(position, normal, surface.roughness);
+        indirect = indirect * (1.0 - hit.a) +
+                   hit.rgb * surface.specularDfg * surface.energyCompensation;
     }
     result += indirect;
     if (maxComponent(surface.sheen) > 0.0)

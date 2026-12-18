@@ -93,6 +93,10 @@ void Renderer::createDescriptors()
     layout.pBindings = bindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &descriptorLayout_),
             "Create descriptor layout");
+    // SSR reads depth, scene uniforms, normal/roughness, Hi-Z and previous HDR.
+    layout.bindingCount = 5;
+    checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &ssrDescriptorLayout_),
+            "Create SSR descriptor layout");
     // Metering shares the HDR input with postprocessing and writes one sum per workgroup.
     const VkDescriptorSetLayoutBinding meterOutput{5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                                    VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
@@ -110,7 +114,7 @@ void Renderer::createDescriptors()
     checkVk(
         vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &filterDescriptorLayout_),
         "Create filter descriptor layout");
-    // Forward screen-space inputs: AO, camera depth and previous linear HDR.
+    // Forward reads AO, camera depth, normal/roughness and resolved reflections.
     std::array<VkDescriptorSetLayoutBinding, screenSamplerCount> screenBindings{};
     for (uint32_t i = 0; i < screenBindings.size(); ++i)
         screenBindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
@@ -132,13 +136,13 @@ void Renderer::createDescriptors()
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &frameLayout_),
             "Create frame layout");
     const std::array<VkDescriptorPoolSize, 4> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12 + screenSamplerCount},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16 + screenSamplerCount},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 12; // Frame, postprocess, seven filter inputs, screen and two transmission sets.
+    pool.maxSets = 13; // Frame, postprocess, SSR, seven filters, screen and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &descriptorPool_),
@@ -151,14 +155,19 @@ void Renderer::createDescriptors()
     allocate.pSetLayouts = &postprocessDescriptorLayout_;
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &postprocessSet_),
             "Allocate postprocess set");
+    allocate.pSetLayouts = &ssrDescriptorLayout_;
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &ssrSet_), "Allocate SSR set");
     const VkDescriptorBufferInfo buffer{sceneBuffer_.handle, 0, sizeof(GpuScene)};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = postprocessSet_;
     write.dstBinding = 1;
     write.descriptorCount = 1;
     write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     write.pBufferInfo = &buffer;
-    vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
+    for (auto set : {postprocessSet_, ssrSet_})
+    {
+        write.dstSet = set;
+        vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
+    }
     const std::array imageLayouts{filterDescriptorLayout_, filterDescriptorLayout_,
                                   filterDescriptorLayout_};
     allocate.descriptorSetCount = static_cast<uint32_t>(imageLayouts.size());
@@ -343,6 +352,8 @@ Renderer::TopologyPipelines& Renderer::geometryPipelines(PipelineType type)
         return pickingPipelines_;
     case PipelineType::Depth:
         return depthPipelines_;
+    case PipelineType::Surface:
+        return surfacePipelines_;
     default:
         throw std::logic_error("Expected a geometry pipeline");
     }
@@ -355,13 +366,16 @@ void Renderer::createPipeline(PipelineType type)
     const bool mesh = type == PipelineType::Mesh || standard || transparent;
     const bool picking = type == PipelineType::Picking;
     const bool depthOnly = type == PipelineType::Depth;
-    const bool geometry = mesh || picking || depthOnly;
+    const bool surface = type == PipelineType::Surface;
+    const bool geometry = mesh || picking || depthOnly || surface;
     const bool ssao = type == PipelineType::Ssao;
     const bool bloom = type == PipelineType::Bloom;
     const bool hiZ = type == PipelineType::HiZ;
+    const bool ssr = type == PipelineType::Ssr;
     const bool filter = bloom || ssao || hiZ;
     const bool postprocess = type == PipelineType::Postprocess;
     auto& pipelineLayout = filter        ? filterPipelineLayout_
+                           : ssr         ? ssrPipelineLayout_
                            : postprocess ? postprocessPipelineLayout_
                                          : pipelineLayout_;
     if (!pipelineLayout)
@@ -375,9 +389,10 @@ void Renderer::createPipeline(PipelineType type)
                                       screenLayout_};
         layout.setLayoutCount = geometry ? static_cast<uint32_t>(sceneLayouts.size()) : 1;
         layout.pSetLayouts = filter        ? &filterDescriptorLayout_
+                             : ssr         ? &ssrDescriptorLayout_
                              : postprocess ? &postprocessDescriptorLayout_
                                            : sceneLayouts.data();
-        layout.pushConstantRangeCount = postprocess ? 0 : 1;
+        layout.pushConstantRangeCount = geometry || filter ? 1 : 0;
         layout.pPushConstantRanges = &push;
         checkVk(vkCreatePipelineLayout(context_.device, &layout, nullptr, &pipelineLayout),
                 "Create pipeline layout");
@@ -386,17 +401,19 @@ void Renderer::createPipeline(PipelineType type)
     std::array<VkShaderModule, 2> modules{};
     try
     {
-        const std::string shader = standard    ? "standard"
-                                   : depthOnly ? "depth"
-                                   : picking   ? "picking"
-                                   : mesh      ? "forward"
-                                   : ssao      ? "ssao"
-                                   : hiZ       ? "hiz"
-                                   : bloom     ? "bloom"
-                                               : "postprocess";
+        const std::string shader = standard          ? "standard"
+                                   : depthOnly       ? "depth"
+                                   : picking         ? "picking"
+                                   : mesh || surface ? "forward"
+                                   : ssao            ? "ssao"
+                                   : hiZ             ? "hiz"
+                                   : ssr             ? "ssr"
+                                   : bloom           ? "bloom"
+                                                     : "postprocess";
         modules[0] = loadShader(context_.device, (shader + ".vertex.spv").c_str());
-        const std::string fragment =
-            type == PipelineType::StandardMasked ? "standard_masked" : shader;
+        const std::string fragment = type == PipelineType::StandardMasked ? "standard_masked"
+                                     : surface                            ? "surface"
+                                                                          : shader;
         modules[1] = loadShader(context_.device, (fragment + ".fragment.spv").c_str());
         std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
         for (auto& stage : stages)
@@ -534,6 +551,7 @@ void Renderer::createPipeline(PipelineType type)
         {
             auto& pipeline = ssao    ? ssao_.pipeline
                              : hiZ   ? hiZPipeline_
+                             : ssr   ? ssrPipeline_
                              : bloom ? bloom_.pipeline
                                      : postprocessPipeline_;
             checkVk(vkCreateGraphicsPipelines(context_.device, VK_NULL_HANDLE, 1, &info, nullptr,

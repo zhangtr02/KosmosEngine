@@ -452,6 +452,7 @@ void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance
     if (sameScene && !cameraCut)
     {
         scene.previousViewProjection = history.viewProjection;
+        scene.worldFromClip = glm::inverse(scene.viewProjection);
         scene.ssrParams = {settings.ssrThickness, settings.ssrBias, settings.ssrMaxDistance,
                            std::max(settings.ssrStride, 1.0f)};
     }

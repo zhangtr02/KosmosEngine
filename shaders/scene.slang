@@ -34,6 +34,7 @@ struct GpuScene
     float4x4 previousViewProjection;
     float4 cameraProjection; // Inverse focal lengths and reversed-Z coefficients.
     float4 ssrParams; // Thickness, bias, maximum distance (zero skips tracing), stride.
+    float4x4 worldFromClip;
 };
 
 [[vk::binding(1, 0)]] ConstantBuffer<GpuScene> scene;

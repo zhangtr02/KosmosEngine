@@ -1,12 +1,12 @@
-#pragma once
-
+#include "fullscreen.slang"
+#include "scene.slang"
 #include "screenSpace.slang"
 
-[[vk::binding(1, 3)]] Sampler2D cameraDepth;
-[[vk::binding(2, 3)]] Sampler2D previousHdr;
-[[vk::binding(3, 3)]] Sampler2D hiZ;
+[[vk::binding(0, 0)]] Sampler2D cameraDepth;
+[[vk::binding(2, 0)]] Sampler2D normalRoughness;
+[[vk::binding(3, 0)]] Sampler2D hiZ;
+[[vk::binding(4, 0)]] Sampler2D previousHdr;
 
-static const float SsrRoughnessLimit = sqrt(0.5);
 static const int SsrMaxSteps = 48;
 
 // A four-sample run spans at most three strides. With four strides per tile
@@ -108,7 +108,7 @@ float reflectionLod(float roughness, float rayDistance, float hitDepth)
     return clamp(log2(max(radius, 1.0)), 0.0, float(levels - 1));
 }
 
-// RGB is linear scene radiance. Alpha measures how much of the IBL to replace.
+// Premultiply radiance by confidence so misses contribute no color during upsampling.
 float4 screenReflection(float3 position, float3 direction, float roughness)
 {
     const float3 origin = position + direction * scene.ssrParams.y;
@@ -131,5 +131,20 @@ float4 screenReflection(float3 position, float3 direction, float roughness)
     // progressively as a single ray becomes less representative of the GGX lobe.
     confidence *= 1.0 - smoothstep(0.2, SsrRoughnessLimit, roughness);
     const float lod = reflectionLod(roughness, distance, clip.w);
-    return float4(previousHdr.SampleLevel(uv, lod).rgb, confidence);
+    return float4(previousHdr.SampleLevel(uv, lod).rgb * confidence, confidence);
+}
+
+[shader("fragment")]
+float4 fragmentMain(VertexOutput input) : SV_Target0
+{
+    const int3 texel = int3(int2(input.position.xy), 0);
+    const float4 surface = normalRoughness.Load(texel);
+    const float depth = cameraDepth.Load(texel).r;
+    if (depth == 0.0 || surface.w == 0.0 || surface.w >= SsrRoughnessLimit)
+        return 0.0;
+
+    const float4 world = mul(scene.worldFromClip, float4(input.uv * 2.0 - 1.0, depth, 1.0));
+    const float3 position = world.xyz / world.w;
+    const float3 incident = normalize(position - scene.cameraPosition.xyz);
+    return screenReflection(position, reflect(incident, normalize(surface.xyz)), surface.w);
 }

@@ -230,13 +230,17 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         if (draws.opaque.empty())
             scene.ssrParams = {};
         const bool ssao = settings.ssao && !draws.opaque.empty();
-        if ((!shadowUpdates.empty() || ssao || scene.ssrParams.z > 0.0f) &&
-            !depthPipelines_.front())
+        const bool ssr = scene.ssrParams.z > 0.0f;
+        if ((!shadowUpdates.empty() || (ssao && !ssr)) && !depthPipelines_.front())
             createPipeline(PipelineType::Depth);
         if (ssao && !ssao_.pipeline)
             createPipeline(PipelineType::Ssao);
-        if (scene.ssrParams.z > 0.0f && !hiZPipeline_)
+        if (ssr && !ssrPipeline_)
+        {
+            createPipeline(PipelineType::Surface);
             createPipeline(PipelineType::HiZ);
+            createPipeline(PipelineType::Ssr);
+        }
         scene.renderOptions.w = ssao;
         if (pickPixel && uint32_t(pickPixel->x) < sceneExtent_.width &&
             uint32_t(pickPixel->y) < sceneExtent_.height)
@@ -329,20 +333,24 @@ void Renderer::destroy()
         destroyPipelines(maskedPipelines_);
         destroyPipelines(transparentPipelines_);
         destroyPipelines(depthPipelines_);
+        destroyPipelines(surfacePipelines_);
         vkDestroyPipeline(context_.device, opaqueSunDepth_, nullptr);
         destroyPipelines(pickingPipelines_);
         vkDestroyPipeline(context_.device, bloom_.pipeline, nullptr);
         vkDestroyPipeline(context_.device, ssao_.pipeline, nullptr);
         vkDestroyPipeline(context_.device, hiZPipeline_, nullptr);
+        vkDestroyPipeline(context_.device, ssrPipeline_, nullptr);
         vkDestroyPipeline(context_.device, postprocessPipeline_, nullptr);
         vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
         vkDestroyPipelineLayout(context_.device, pipelineLayout_, nullptr);
         vkDestroyPipelineLayout(context_.device, filterPipelineLayout_, nullptr);
+        vkDestroyPipelineLayout(context_.device, ssrPipelineLayout_, nullptr);
         vkDestroyPipelineLayout(context_.device, postprocessPipelineLayout_, nullptr);
         vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, descriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, frameLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, screenLayout_, nullptr);
+        vkDestroyDescriptorSetLayout(context_.device, ssrDescriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, filterDescriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, postprocessDescriptorLayout_, nullptr);
         if (sceneMapped_)

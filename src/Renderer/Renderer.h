@@ -64,8 +64,10 @@ class Renderer
         Transparent,
         Picking,
         Depth,
+        Surface,
         Ssao,
         HiZ,
+        Ssr,
         Bloom,
         Postprocess
     };
@@ -140,7 +142,8 @@ class Renderer
     void recordGeometry(std::span<const DrawItem> draws, PipelineType type, int shadowView = -1,
                         VkPipeline opaqueDepth = VK_NULL_HANDLE);
     void recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer,
-                     VkImageView cameraDepth = VK_NULL_HANDLE);
+                     VkImageView cameraDepth = VK_NULL_HANDLE,
+                     VkImageView surface = VK_NULL_HANDLE);
     void recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView);
     void recordPickCopy(VkImage ids, VkOffset2D pixel);
     void recordTransmissionBackground(VkImage hdr);
@@ -148,8 +151,9 @@ class Renderer
     void createExposureMeter();
     void updateExposure(bool enabled);
     void recordExposureMeter();
-    void recordFilter(VkPipeline pipeline, VkDescriptorSet input, VkImageView target,
-                      VkExtent2D extent, glm::vec4 parameters = {});
+    void recordFullscreen(VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet input,
+                          VkImageView target, VkExtent2D extent,
+                          const glm::vec4* parameters = nullptr);
     void recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D viewport, bool bloom,
                      bool meterExposure, const GpuScene& scene, const ShadowUpdates& shadows,
                      const std::function<void(VkCommandBuffer)>& overlay);
@@ -185,6 +189,10 @@ class Renderer
     ScreenFilter ssao_;
     VkPipeline hiZPipeline_{};
     VkDescriptorSet hiZSet_{};
+    VkDescriptorSetLayout ssrDescriptorLayout_{};
+    VkDescriptorSet ssrSet_{};
+    VkPipelineLayout ssrPipelineLayout_{};
+    VkPipeline ssrPipeline_{};
     ReflectionHistory reflections_;
     VkDescriptorSetLayout screenLayout_{};
     VkDescriptorSet screenSet_{};
@@ -213,6 +221,7 @@ class Renderer
     TopologyPipelines transparentPipelines_{};
     TopologyPipelines pickingPipelines_{};
     TopologyPipelines depthPipelines_{};
+    TopologyPipelines surfacePipelines_{};
     VkPipeline opaqueSunDepth_{};
     VkDescriptorSetLayout filterDescriptorLayout_{};
     VkPipelineLayout filterPipelineLayout_{};

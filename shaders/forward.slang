@@ -81,9 +81,7 @@ float screenVisibility(float3 worldPosition)
         {
             const float2 tapUV = (floor(pixel) + float2(x, y) + 0.5) / size;
             const float2 tap = ssaoMap.SampleLevel(tapUV, 0.0).rg;
-            const float dz = (tap.y - clip.w) / sigma;
-            const float bilinear = (x == 1 ? f.x : 1.0 - f.x) * (y == 1 ? f.y : 1.0 - f.y);
-            const float weight = bilinear * saturate(1.0 - dz * dz);
+            const float weight = depthWeight(f, int2(x, y), tap.y - clip.w, sigma);
             sum += tap.x * weight;
             total += weight;
         }
@@ -194,6 +192,11 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
 #if !defined(STANDARD_MATERIAL) || defined(ALPHA_MASK)
     alphaTest(color.a);
 #endif
+#ifdef SSR_SURFACE
+    // Non-reflective surfaces still occlude rays. Zero roughness marks an invalid receiver.
+    if ((constants.flags & (UnlitFlag | NoNormalsFlag)) != 0)
+        return 0.0;
+#else
     const float outputAlpha = (constants.flags & BlendFlag) != 0 ? color.a : 1.0;
     if ((constants.flags & UnlitFlag) != 0)
         return float4(color.rgb, outputAlpha);
@@ -201,6 +204,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         ? emissiveMap.Sample(input.occlusionEmissiveUV.zw).rgb * constants.emissiveFactor : 0.0;
     if ((constants.flags & NoNormalsFlag) != 0)
         return float4(color.rgb + emissive, outputAlpha);
+#endif
     const bool triangles = (constants.flags & NonTriangleFlag) == 0;
     const bool useNormalTextures = triangles || input.worldTangent.w != 0.0;
     const float faceSign = !triangles || frontFacing ? 1.0 : -1.0;
@@ -314,12 +318,19 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     surface.bitangent *= faceSign;
     const float3 toCamera = scene.cameraPosition.xyz - input.worldPosition;
     surface.view = safeNormal(toCamera, surface.normal);
-    prepareLighting(surface);
-    float3 refraction = 0.0;
 #ifndef STANDARD_MATERIAL
     if (material.workflow.w > 0.0)
         surface.retroreflection = saturate(material.workflow.w *
             retroreflectionMap.Sample(extraUv(input, RetroreflectionSlot)).r);
+#endif
+#ifdef SSR_SURFACE
+    if (surface.retroreflection > 0.0 || material.transmission.x > 0.0)
+        return 0.0;
+    return float4(reflectionNormal(surface), surface.roughness);
+#else
+    prepareLighting(surface);
+    float3 refraction = 0.0;
+#ifndef STANDARD_MATERIAL
     if (material.transmission.x > 0.0)
         surface.transmission = saturate(material.transmission.x *
             transmissionMap.Sample(extraUv(input, TransmissionSlot)).r);
@@ -425,4 +436,5 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     radiance += emissive * (1.0 - coatCoverage(surface));
     // Keep the RGBA16F target finite for nearby bright lights.
     return float4(min(radiance, 65504.0), outputAlpha);
+#endif
 }
