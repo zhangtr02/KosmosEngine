@@ -194,6 +194,9 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     const auto& projection = camera.projection;
     GpuScene scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
     scene.cameraDepth = -glm::transpose(camera.view)[2];
+    scene.cameraProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
+                              projection[3][2]};
+    prepareReflections(scene, instances);
     const auto lights =
         prepareLights(scene, instances, settings, exposure_.multiplier(settings.exposure));
     const double clusterStart = glfwGetTime();
@@ -224,18 +227,14 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         profile.visible = static_cast<uint32_t>(draws.opaque.size() + draws.transmissive.size() +
                                                 draws.blended.size());
         profile.culled = draws.culled;
+        if (draws.opaque.empty())
+            scene.ssrParams = {};
         const bool ssao = settings.ssao && !draws.opaque.empty();
-        if ((!shadowUpdates.empty() || ssao) && !depthPipelines_.front())
+        if ((!shadowUpdates.empty() || ssao || scene.ssrParams.z > 0.0f) &&
+            !depthPipelines_.front())
             createPipeline(PipelineType::Depth);
-        glm::vec4 aoProjection(0.0f);
-        if (ssao)
-        {
-            if (!ssao_.pipeline)
-                createPipeline(PipelineType::Ssao);
-            // Inverse focal lengths and the two coefficients for linearizing Vulkan depth.
-            aoProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
-                            projection[3][2]};
-        }
+        if (ssao && !ssao_.pipeline)
+            createPipeline(PipelineType::Ssao);
         scene.renderOptions.w = ssao;
         if (pickPixel && uint32_t(pickPixel->x) < sceneExtent_.width &&
             uint32_t(pickPixel->y) < sceneExtent_.height)
@@ -249,12 +248,22 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         std::memcpy(sceneMapped_, &scene, sizeof(scene));
         recordStart = glfwGetTime();
         profile.prepareMs = (recordStart - prepareStart) * 1000.0 - profile.acquireMs;
-        recordFrame(imageIndex, draws, viewport, bloom, meterExposure, aoProjection, shadowUpdates,
+        recordFrame(imageIndex, draws, viewport, bloom, meterExposure, scene, shadowUpdates,
                     overlay);
         pickPending_ = draws.pickPixel.has_value();
     }
     profile.recordMs = (glfwGetTime() - recordStart) * 1000.0;
     submitAndPresent(imageIndex, suboptimal, meterExposure);
+    if (reflections_.current.handle)
+    {
+        std::swap(reflections_.current, reflections_.previous);
+        reflections_.viewProjection = scene.viewProjection;
+        reflections_.position = scene.cameraPosition;
+        reflections_.forward = scene.cameraDepth;
+        reflections_.models.clear();
+        for (const auto& instance : instances)
+            reflections_.models.push_back(instance.model.index);
+    }
 }
 
 void Renderer::submitAndPresent(uint32_t imageIndex, bool suboptimal, bool meterExposure)
@@ -330,6 +339,7 @@ void Renderer::destroy()
         vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, descriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, frameLayout_, nullptr);
+        vkDestroyDescriptorSetLayout(context_.device, screenLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, filterDescriptorLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, postprocessDescriptorLayout_, nullptr);
         if (sceneMapped_)

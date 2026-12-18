@@ -95,8 +95,8 @@ void VulkanContext::createDevice()
         features.pNext = &features13;
         vkGetPhysicalDeviceFeatures2(candidate, &features);
         if (properties.apiVersion < VK_API_VERSION_1_3 ||
-            properties.limits.maxPerStageDescriptorSamplers < materialSamplerCount + 2 ||
-            properties.limits.maxPerStageDescriptorSampledImages < materialSamplerCount + 2 ||
+            properties.limits.maxPerStageDescriptorSamplers < materialSamplerCount + 4 ||
+            properties.limits.maxPerStageDescriptorSampledImages < materialSamplerCount + 4 ||
             properties.limits.maxVertexOutputComponents < 76 ||
             properties.limits.maxFragmentInputComponents < 76 || !features13.dynamicRendering ||
             !features13.synchronization2 || !features13.shaderDemoteToHelperInvocation)

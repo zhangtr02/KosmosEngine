@@ -495,6 +495,7 @@ void Editor::drawRenderingSettings()
                settings.environmentRotationDegrees);
     drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
                          settings.ssao);
+    drawPropertyCheckbox({"SSR", "Reflect visible objects on smooth surfaces."}, settings.ssr);
     drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
     if (settings.shadows)
     {

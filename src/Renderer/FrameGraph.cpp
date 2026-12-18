@@ -65,16 +65,17 @@ FrameGraph::Texture FrameGraph::createTexture(const char* name, const TextureDes
 
 const VulkanImage& FrameGraph::image(Texture texture) const
 {
-    return pool_.image(resources_.at(texture.index).slot);
+    const auto& resource = resources_.at(texture.index);
+    return resource.imported.handle ? resource.imported : pool_.image(resource.slot);
 }
 
-FrameGraph::Texture FrameGraph::importTexture(const char* name, VkImage image, Usage initial,
+FrameGraph::Texture FrameGraph::importTexture(const char* name, VulkanImage image, Usage initial,
                                               uint32_t layer)
 {
-    if (!image)
+    if (!image.handle)
         throw std::logic_error(std::string("Missing image: ") + name);
     for (const auto& other : resources_)
-        if (other.imported == image && other.layer == layer)
+        if (other.imported.handle == image.handle && other.layer == layer)
             throw std::logic_error(std::string("Duplicate image layer: ") + name);
     return addTexture({name, {}, image, layer, initial});
 }
@@ -133,12 +134,12 @@ void FrameGraph::compile()
                 if (resource.last != UINT32_MAX)
                     throw std::logic_error(std::string("Write after use: ") + resource.name);
                 resource.written = true;
-                pass.required |= resource.imported != VK_NULL_HANDLE;
+                pass.required |= resource.imported.handle != VK_NULL_HANDLE;
             }
             else if (!resource.written && resource.initial == Usage::Discard &&
                      usage != Usage::DescriptorOnly)
                 throw std::logic_error(std::string("Read before write: ") + resource.name);
-            if (resource.imported &&
+            if (resource.imported.handle &&
                 (usage == Usage::DepthAttachment || resource.initial == Usage::DepthAttachment ||
                  resource.initial == Usage::ShadowSample))
                 resource.desc.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -186,13 +187,13 @@ void FrameGraph::allocateTextures()
         for (const auto& access : pass.accesses)
         {
             auto& resource = resources_[access.texture.index];
-            if (!resource.imported && resource.first == i)
+            if (!resource.imported.handle && resource.first == i)
                 resource.slot = pool_.acquire(resource.desc);
         }
         for (const auto& access : pass.accesses)
         {
             const auto& resource = resources_[access.texture.index];
-            if (!resource.imported && resource.last == i)
+            if (!resource.imported.handle && resource.last == i)
                 pool_.release(resource.slot);
         }
     }
@@ -208,7 +209,7 @@ void FrameGraph::buildBarriers()
     };
     std::vector<State> states(pool_.size());
     for (auto& resource : resources_)
-        if (resource.imported)
+        if (resource.imported.handle)
         {
             resource.slot = static_cast<uint32_t>(states.size());
             states.push_back({resource.initial});
@@ -230,7 +231,7 @@ void FrameGraph::buildBarriers()
 
             VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
             // The first swapchain transition must wait at the acquire semaphore's stage.
-            barrier.srcStageMask = resource.imported && previous.usage == Usage::Discard
+            barrier.srcStageMask = resource.imported.handle && previous.usage == Usage::Discard
                                        ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
                                        : before.stages;
             barrier.srcAccessMask = before.access;
@@ -243,7 +244,7 @@ void FrameGraph::buildBarriers()
             barrier.oldLayout = before.layout;
             barrier.newLayout = after.layout;
             barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image = resource.imported ? resource.imported : image(texture).handle;
+            barrier.image = image(texture).handle;
             barrier.subresourceRange = {resource.desc.aspect, 0, 1, resource.layer, 1};
             pass.barriers.push_back(barrier);
         }

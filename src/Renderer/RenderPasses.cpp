@@ -398,7 +398,7 @@ void Renderer::recordTransmissionBackground(VkImage hdr)
 }
 
 void Renderer::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
-                             VkImageView depthView, VkImageView msaaView, bool ssao)
+                             VkImageView depthView, VkImageView msaaView)
 {
     const bool hasTransmission = draws.needsTransmissionBackground;
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -436,7 +436,7 @@ void Renderer::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
     // Bind valid fallback textures even when a shader branch skips sampling.
-    const std::array screenSets{transmissionSets_[0], ssao ? aoSet_ : transmissionSets_[0]};
+    const std::array screenSets{transmissionSets_[0], screenSet_};
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 2,
                             screenSets.data(), 0, nullptr);
     recordGeometry(draws.opaque, PipelineType::Mesh);
@@ -511,7 +511,7 @@ void Renderer::recordPostprocess(uint32_t imageIndex, VkRect2D region,
 }
 
 void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D region,
-                           bool bloom, bool meterExposure, glm::vec4 aoProjection,
+                           bool bloom, bool meterExposure, const GpuScene& scene,
                            const ShadowUpdates& shadows,
                            const std::function<void(VkCommandBuffer)>& overlay)
 {
@@ -538,9 +538,9 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
                                    });
         for (const auto& layer : layers)
         {
-            const auto image = layer.type == DepthPass::Directional ? shadowMap_.handle
-                               : layer.type == DepthPass::Point     ? pointShadowMap_.handle
-                                                                    : spotShadowMap_.handle;
+            const auto& image = layer.type == DepthPass::Directional ? shadowMap_
+                                : layer.type == DepthPass::Point     ? pointShadowMap_
+                                                                     : spotShadowMap_;
             auto texture = graph.importTexture(name, image, Usage::ShadowSample, layer.layer);
             pass.write(texture, Usage::DepthAttachment);
             shadowLayers.push_back(texture);
@@ -577,26 +577,34 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
         return input;
     };
 
-    const bool ssao = aoProjection.w > 0.0f;
-    FrameGraph::Texture ao;
-    if (ssao)
+    const bool ssao = scene.renderOptions.w != 0;
+    const bool ssr = scene.ssrParams.z > 0.0f;
+    FrameGraph::Texture cameraDepth, ao, history;
+    if (ssao || ssr)
     {
-        const auto depth = graph.createTexture("AO depth", {halfExtent_, depthFormat_,
-                                                            depthUsage | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                                            VK_IMAGE_ASPECT_DEPTH_BIT});
+        cameraDepth = graph.createTexture("Camera depth", {halfExtent_, depthFormat_,
+                                                           depthUsage | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                                           VK_IMAGE_ASPECT_DEPTH_BIT});
         graph
             .addPass("Depth",
-                     [&, depth]
+                     [&]
                      {
-                         recordDepth(draws.opaque, DepthPass::Camera, 0, graph.image(depth).view);
+                         recordDepth(draws.opaque, DepthPass::Camera, 0,
+                                     graph.image(cameraDepth).view);
                      })
-            .write(depth, Usage::DepthAttachment);
-        ao = addFilter("SSAO", ssao_, depth, aoFormat, shadowSampler_, aoProjection);
+            .write(cameraDepth, Usage::DepthAttachment);
     }
+    if (ssao)
+        ao =
+            addFilter("SSAO", ssao_, cameraDepth, aoFormat, shadowSampler_, scene.cameraProjection);
+    if (ssr)
+        history = graph.importTexture("Previous HDR", reflections_.previous, Usage::FragmentSample);
 
     // MSAA resolve, transmission mip generation and resuming with LOAD stay inside Forward.
     constexpr auto readableColor = sampledColor | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    const auto hdr = graph.createTexture("HDR", {sceneExtent_, hdrFormat, readableColor});
+    const auto hdr = reflections_.current.handle
+                         ? graph.importTexture("HDR", reflections_.current, Usage::Discard)
+                         : graph.createTexture("HDR", {sceneExtent_, hdrFormat, readableColor});
     const auto depth =
         graph.createTexture("Scene depth", {sceneExtent_, depthFormat_, depthUsage,
                                             VK_IMAGE_ASPECT_DEPTH_BIT, sceneSamples_});
@@ -606,17 +614,19 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
         msaa = graph.createTexture("MSAA color", {sceneExtent_, hdrFormat, msaaColorUsage,
                                                   VK_IMAGE_ASPECT_COLOR_BIT, sceneSamples_});
     const bool transparent = draws.needsTransmissionBackground || !draws.blended.empty();
-    auto& forward = graph.addPass(
-        transparent ? "Transparent" : "Opaque",
-        [&]
-        {
-            recordForward(draws, graph.image(hdr), graph.image(depth).view,
-                          multisampled ? graph.image(msaa).view : VK_NULL_HANDLE, ssao);
-        });
+    auto& forward =
+        graph.addPass(transparent ? "Transparent" : "Opaque",
+                      [&]
+                      {
+                          recordForward(draws, graph.image(hdr), graph.image(depth).view,
+                                        multisampled ? graph.image(msaa).view : VK_NULL_HANDLE);
+                      });
     for (auto layer : shadowLayers)
         forward.read(layer, Usage::ShadowSample);
     if (ssao)
         forward.read(ao);
+    if (ssr)
+        forward.read(cameraDepth).read(history);
     forward.write(hdr).write(depth, Usage::DepthAttachment);
     if (multisampled)
         forward.write(msaa);
@@ -653,7 +663,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
         glow = addFilter("Bloom", bloom_, hdr, hdrFormat, clampSampler_,
                          {0, 0, settings.bloomThreshold, 1});
 
-    const auto output = graph.importTexture("Swapchain", images_[imageIndex], Usage::Discard);
+    const auto output = graph.importTexture("Swapchain", {images_[imageIndex]}, Usage::Discard);
     auto& post = graph.addPass(overlay ? "UI" : "Post-process",
                                [&]
                                {
@@ -684,8 +694,12 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     writeSampledImage(postprocessSet_, 0, graph.image(hdr).view, clampSampler_);
     writeSampledImage(postprocessSet_, 2, graph.image(bloom ? glow : hdr).view, clampSampler_);
     writeSampledImage(postprocessSet_, 3, graph.image(ids).view, VK_NULL_HANDLE);
-    if (ssao)
-        writeSampledImage(aoSet_, 0, graph.image(ao).view, clampSampler_);
+    // Vulkan requires valid bindings even when the corresponding effect is disabled.
+    const auto fallback = brdfLut_.view;
+    writeSampledImage(screenSet_, 0, ssao ? graph.image(ao).view : fallback, clampSampler_);
+    writeSampledImage(screenSet_, 1, ssr ? graph.image(cameraDepth).view : fallback,
+                      shadowSampler_);
+    writeSampledImage(screenSet_, 2, ssr ? graph.image(history).view : fallback, clampSampler_);
 
     graph.execute(commandBuffer_, profiler_);
     checkVk(vkEndCommandBuffer(commandBuffer_), "End command buffer");

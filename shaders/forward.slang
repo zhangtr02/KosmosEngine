@@ -67,7 +67,7 @@ struct VertexOutput
 float screenVisibility(float3 worldPosition)
 {
     const float4 clip = mul(scene.viewProjection, float4(worldPosition, 1.0));
-    const float2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    const float2 uv = screenUV(clip);
     uint width, height, levels;
     ssaoMap.GetDimensions(0, width, height, levels);
     const float2 size = float2(width, height);
@@ -361,18 +361,19 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     }
 #endif
     float3 radiance = 0.0;
-    if (any(scene.lighting.xz > 0.0))
+    // Only opaque and masked surfaces participate in the camera depth pass.
+    const bool inDepth = (constants.flags & BlendFlag) == 0 && material.transmission.x == 0.0;
+    const bool useSsr = inDepth && scene.ssrParams.z > 0.0 && surface.roughness < SsrRoughnessLimit;
+    if (any(scene.lighting.xz > 0.0) || useSsr)
     {
         const float baked = constants.materialParams.w > 0.0
             ? lerp(1.0, occlusionMap.Sample(input.occlusionEmissiveUV.xy).r, constants.materialParams.w)
             : 1.0;
-        // Only surfaces drawn into the camera depth pass can receive screen-space AO.
-        const bool useSsao = scene.renderOptions.w != 0 && (constants.flags & BlendFlag) == 0 &&
-                             material.transmission.x == 0.0;
+        const bool useSsao = inDepth && scene.renderOptions.w != 0;
         const float visibility = useSsao ? screenVisibility(input.worldPosition) : 1.0;
         // Avoid double-counting cavities already darkened by the material's AO map.
         const float2 strengths = scene.lighting.xz * float2(min(baked, visibility), baked);
-        radiance = environmentSurface(surface, strengths);
+        radiance = environmentSurface(surface, strengths, input.worldPosition, useSsr);
     }
     radiance += refraction;
     const float3 faceNormal = geometricNormal * faceSign;

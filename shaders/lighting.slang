@@ -2,6 +2,7 @@
 
 #include "brdf.slang"
 #include "material.slang"
+#include "ssr.slang"
 
 [[vk::binding(4, 0)]] Sampler2D prefilteredSheenMap;
 struct IrradianceSH
@@ -311,7 +312,7 @@ float3 evaluateDiffuseSH(float3 n)
     return max(result, 0.0);
 }
 
-float3 environmentSurface(Surface surface, float2 strengths)
+float3 environmentSurface(Surface surface, float2 strengths, float3 position, bool useSsr)
 {
     const float nDotV = surface.nDotV;
     const float3 front = evaluateDiffuseSH(surface.normal);
@@ -335,13 +336,22 @@ float3 environmentSurface(Surface surface, float2 strengths)
     }
     // The dominant direction of a rough GGX lobe moves towards the normal.
     const float alpha = surface.roughness * surface.roughness;
-    const float3 reflection = lerp(reflect(-surface.view, reflectionNormal), surface.normal, alpha * alpha);
+    const float3 ray = reflect(-surface.view, reflectionNormal);
+    const float3 reflection = lerp(ray, surface.normal, alpha * alpha);
     float3 specular = filteredReflection(prefilteredMap, safeNormal(reflection, surface.normal),
                                          surface.roughness);
     if (surface.retroreflection > 0.0)
         specular = lerp(specular, filteredReflection(prefilteredMap, surface.view, surface.roughness),
                         surface.retroreflection);
-    result += specular * surface.specularDfg * surface.energyCompensation * strengths.y;
+    float3 indirect = specular * surface.specularDfg * surface.energyCompensation * strengths.y;
+    if (useSsr && surface.retroreflection == 0.0)
+    {
+        // History is already lit. Only the environment sample needs the IBL intensity.
+        const float4 hit = screenReflection(position, ray, surface.roughness);
+        const float3 reflected = hit.rgb * surface.specularDfg * surface.energyCompensation;
+        indirect = lerp(indirect, reflected, hit.a);
+    }
+    result += indirect;
     if (maxComponent(surface.sheen) > 0.0)
     {
         const float energy = brdfLut.SampleLevel(float2(nDotV, surface.sheenRoughness), 0).b;

@@ -110,6 +110,15 @@ void Renderer::createDescriptors()
     checkVk(
         vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &filterDescriptorLayout_),
         "Create filter descriptor layout");
+    // Forward screen-space inputs: AO, camera depth and previous linear HDR.
+    std::array<VkDescriptorSetLayoutBinding, 3> screenBindings{};
+    for (uint32_t i = 0; i < screenBindings.size(); ++i)
+        screenBindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+                             VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    layout.bindingCount = static_cast<uint32_t>(screenBindings.size());
+    layout.pBindings = screenBindings.data();
+    checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &screenLayout_),
+            "Create screen descriptor layout");
     const std::array<VkDescriptorSetLayoutBinding, 5> frameBindings{{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
@@ -123,13 +132,13 @@ void Renderer::createDescriptors()
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &frameLayout_),
             "Create frame layout");
     const std::array<VkDescriptorPoolSize, 4> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 14},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 11; // Frame, postprocess, six filter inputs, AO and two transmission sets.
+    pool.maxSets = 11; // Frame, postprocess, six filter inputs, screen and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &descriptorPool_),
@@ -158,11 +167,13 @@ void Renderer::createDescriptors()
             "Allocate Bloom sets");
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, ssao_.sets.data()),
             "Allocate SSAO sets");
-    allocate.descriptorSetCount = 1;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &aoSet_), "Allocate AO set");
     allocate.descriptorSetCount = static_cast<uint32_t>(transmissionSets_.size());
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, transmissionSets_.data()),
             "Allocate transmission sets");
+    allocate.descriptorSetCount = 1;
+    allocate.pSetLayouts = &screenLayout_;
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &screenSet_),
+            "Allocate screen set");
     // Opaque draws share the transmission shader and need a valid fallback descriptor.
     writeSampledImage(transmissionSets_[0], 0, prefilteredEnvironment_.view, transmissionSampler_);
 }
@@ -359,7 +370,7 @@ void Renderer::createPipeline(PipelineType type)
             0, filter ? uint32_t(sizeof(glm::vec4)) : uint32_t(sizeof(DrawConstants))};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         const std::array sceneLayouts{descriptorLayout_, frameLayout_, filterDescriptorLayout_,
-                                      filterDescriptorLayout_};
+                                      screenLayout_};
         layout.setLayoutCount = geometry ? static_cast<uint32_t>(sceneLayouts.size()) : 1;
         layout.pSetLayouts = filter        ? &filterDescriptorLayout_
                              : postprocess ? &postprocessDescriptorLayout_

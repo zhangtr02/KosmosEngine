@@ -31,6 +31,9 @@ struct GpuScene
     float4x4 spotViewProjection;
     uint4 renderOptions; // Local light count, selected object ID, cascade count, SSAO enabled.
     float4x4 worldToEnvironment;
+    float4x4 previousViewProjection;
+    float4 cameraProjection; // Inverse focal lengths and reversed-Z coefficients.
+    float4 ssrParams; // Thickness, bias, maximum distance (zero skips tracing), stride.
 };
 
 [[vk::binding(1, 0)]] ConstantBuffer<GpuScene> scene;

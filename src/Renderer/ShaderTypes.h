@@ -83,18 +83,21 @@ struct GpuScene
     glm::uvec4
         renderOptions{}; // Local light count, selected object ID, cascade count, SSAO enabled.
     glm::mat4 worldToEnvironment{1.0f};
+    glm::mat4 previousViewProjection{1.0f};
+    glm::vec4 cameraProjection{}; // Inverse focal lengths and reversed-Z coefficients.
+    glm::vec4 ssrParams{};        // Thickness, bias, maximum distance (zero skips tracing), stride.
 };
-static_assert(sizeof(GpuScene) == 1088 && offsetof(GpuScene, cameraPosition) == 64 &&
-              offsetof(GpuScene, lighting) == 80 &&
-              offsetof(GpuScene, directionalViewProjections) == 96 &&
-              offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
-              offsetof(GpuScene, cascadeBias) == 384 &&
-              offsetof(GpuScene, cascadeTexelSize) == 400 &&
-              offsetof(GpuScene, shadowParams) == 416 && offsetof(GpuScene, directional) == 432 &&
-              offsetof(GpuScene, clusterGrid) == 496 && offsetof(GpuScene, clusterDepth) == 512 &&
-              offsetof(GpuScene, localShadowParams) == 528 &&
-              offsetof(GpuScene, localShadowProjection) == 544 &&
-              offsetof(GpuScene, pointViewProjections) == 560 &&
-              offsetof(GpuScene, spotViewProjection) == 944 &&
-              offsetof(GpuScene, renderOptions) == 1008 &&
-              offsetof(GpuScene, worldToEnvironment) == 1024);
+static_assert(
+    sizeof(GpuScene) == 1184 && offsetof(GpuScene, cameraPosition) == 64 &&
+    offsetof(GpuScene, lighting) == 80 && offsetof(GpuScene, directionalViewProjections) == 96 &&
+    offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
+    offsetof(GpuScene, cascadeBias) == 384 && offsetof(GpuScene, cascadeTexelSize) == 400 &&
+    offsetof(GpuScene, shadowParams) == 416 && offsetof(GpuScene, directional) == 432 &&
+    offsetof(GpuScene, clusterGrid) == 496 && offsetof(GpuScene, clusterDepth) == 512 &&
+    offsetof(GpuScene, localShadowParams) == 528 &&
+    offsetof(GpuScene, localShadowProjection) == 544 &&
+    offsetof(GpuScene, pointViewProjections) == 560 &&
+    offsetof(GpuScene, spotViewProjection) == 944 && offsetof(GpuScene, renderOptions) == 1008 &&
+    offsetof(GpuScene, worldToEnvironment) == 1024 &&
+    offsetof(GpuScene, previousViewProjection) == 1088 &&
+    offsetof(GpuScene, cameraProjection) == 1152 && offsetof(GpuScene, ssrParams) == 1168);

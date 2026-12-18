@@ -1,4 +1,5 @@
 #include "fullscreen.slang"
+#include "screenSpace.slang"
 
 // First pass reads camera depth. The two blur passes read (visibility, view depth).
 [[vk::binding(0, 0)]] Sampler2D source;
@@ -8,14 +9,9 @@ struct Parameters
 };
 [[vk::push_constant]] ConstantBuffer<Parameters> parameters;
 
-// Camera space with +Y down and positive distance along +Z.
 float3 viewPosition(float2 uv)
 {
-    const float4 p = parameters.filter;
-    const float depth = source.SampleLevel(uv, 0.0).r;
-    // Reversed Z stores p.w / viewDistance - p.z. Zero is the cleared background.
-    const float z = depth > 0.0 ? p.w / (depth + p.z) : 0.0;
-    return float3((2.0 * uv - 1.0) * p.xy, 1.0) * z;
+    return reconstructViewPosition(uv, source.SampleLevel(uv, 0.0).r, parameters.filter);
 }
 
 // Prefer the neighbor on the same surface at silhouettes.

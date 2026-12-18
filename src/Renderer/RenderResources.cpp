@@ -409,9 +409,54 @@ void Renderer::uploadPose(std::span<const RenderInstance> instances, size_t join
     vkUnmapMemory(context_.device, materialBuffer_.memory);
 }
 
+void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances)
+{
+    auto& history = reflections_;
+    if (!settings.ssr || instances.empty())
+    {
+        if (history.current.handle)
+            destroyReflections();
+        return;
+    }
+
+    if (!history.current.handle)
+    {
+        // Render directly into the next history image, including the MSAA resolve.
+        constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        for (auto* image : {&history.current, &history.previous})
+            *image =
+                context_.createImage(sceneExtent_, hdrFormat, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    // A camera cut or a different set of models makes reprojection unreliable.
+    const bool sameScene = std::ranges::equal(history.models, instances, {}, {},
+                                              [](const ModelInstance& i)
+                                              {
+                                                  return i.model.index;
+                                              });
+    const bool cameraCut =
+        glm::dot(history.forward, glm::vec3(scene.cameraDepth)) < 0.707f ||
+        glm::distance(history.position, glm::vec3(scene.cameraPosition)) > settings.ssrMaxDistance;
+    if (sameScene && !cameraCut)
+    {
+        scene.previousViewProjection = history.viewProjection;
+        scene.ssrParams = {settings.ssrThickness, settings.ssrBias, settings.ssrMaxDistance,
+                           std::max(settings.ssrStride, 1.0f)};
+    }
+}
+
+void Renderer::destroyReflections()
+{
+    context_.destroyImage(reflections_.current);
+    context_.destroyImage(reflections_.previous);
+    reflections_ = {};
+}
+
 void Renderer::destroyRenderTargets()
 {
     texturePool_.clear();
+    destroyReflections();
     context_.destroyImage(transmissionBackground_);
     sceneExtent_ = {};
 }

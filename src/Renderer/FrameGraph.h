@@ -55,9 +55,9 @@ class FrameGraph
 
     // Frame-local contents start undefined. Imports can carry data across frames.
     Texture createTexture(const char* name, const TextureDesc& desc);
-    // Resolve a live transient texture after compile().
+    // Resolve a live transient or imported texture after compile().
     const VulkanImage& image(Texture texture) const;
-    Texture importTexture(const char* name, VkImage image, Usage initial, uint32_t layer = 0);
+    Texture importTexture(const char* name, VulkanImage image, Usage initial, uint32_t layer = 0);
 
     // The returned pass is valid until the next addPass().
     // Setup is immediate. The callback runs later, only if the pass survives compilation.
@@ -71,7 +71,7 @@ class FrameGraph
     {
         const char* name;
         TextureDesc desc{};
-        VkImage imported{};
+        VulkanImage imported{}; // Borrowed for the duration of the frame.
         uint32_t layer{};
         Usage initial = Usage::Discard;
         bool written = false;

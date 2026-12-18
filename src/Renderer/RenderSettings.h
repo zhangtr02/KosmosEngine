@@ -17,6 +17,10 @@ struct RenderSettings
     float bloomThreshold = 1.0f;
     float diffuseIblStrength = 1.0f;
     float specularIblStrength = 1.0f;
+    float ssrThickness = 0.1f;      // View-space depth tolerance.
+    float ssrBias = 0.01f;          // World-space offset along the reflection ray.
+    float ssrMaxDistance = 3.0f;    // World units.
+    float ssrStride = 2.0f;         // Camera depth texels.
     float shadowBias = 0.001f;      // World-space distance.
     float shadowNormalBias = 1.0f;  // Multiple of a shadow texel at the receiver.
     float shadowDistance = 0.0f;    // Directional shadow distance. Zero fits the scene.
@@ -32,6 +36,7 @@ struct RenderSettings
     bool specularIbl = true;
     bool ambientOcclusion = true;
     bool ssao = true;
+    bool ssr = false;
     bool shadows = true;
     bool shadowPcf = true;
     bool msaa = true;

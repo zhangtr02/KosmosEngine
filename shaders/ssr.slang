@@ -1,0 +1,84 @@
+#pragma once
+
+#include "screenSpace.slang"
+
+[[vk::binding(1, 3)]] Sampler2D cameraDepth;
+[[vk::binding(2, 3)]] Sampler2D previousHdr;
+
+static const float SsrRoughnessLimit = 0.4;
+static const int SsrMaxSteps = 48;
+
+// Screen-space DDA. Return the distance along the world-space ray, or zero on a miss.
+float traceScreenRay(float3 origin, float3 direction, out float budgetFade)
+{
+    budgetFade = 0.0;
+    const float4 start = mul(scene.viewProjection, float4(origin, 1.0));
+    const float4 delta = mul(scene.viewProjection, float4(direction, 0.0));
+    const float nearPlane = linearizeDepth(1.0, scene.cameraProjection);
+    if (start.w <= nearPlane)
+        return 0.0;
+
+    float distance = scene.ssrParams.z;
+    if (start.w + delta.w * distance < nearPlane)
+        distance = (nearPlane - start.w) / delta.w;
+    const float4 end = start + delta * distance;
+
+    uint width, height, levels;
+    cameraDepth.GetDimensions(0, width, height, levels);
+    const float2 size = float2(width, height);
+    const float2 pixel = screenUV(start) * size;
+    const float2 span = screenUV(end) * size - pixel;
+    const float major = max(abs(span.x), abs(span.y));
+    const float stride = scene.ssrParams.w;
+    if (major < stride)
+        return 0.0;
+
+    // Both 1/w and distance/w interpolate linearly along the projected segment.
+    // Compare each step's entire depth interval against the depth texel's thickness.
+    const float step = stride / major;
+    const float k0 = rcp(start.w), k1 = rcp(end.w);
+    float previousZ = rcp(lerp(k0, k1, 0.5 * step));
+    [loop]
+    for (int i = 1; i <= SsrMaxSteps; ++i)
+    {
+        const float t = i * step;
+        const float2 samplePixel = pixel + span * t;
+        if (t > 1.0 || any(samplePixel < 0.0) || any(samplePixel >= size))
+            break;
+        const float raw = cameraDepth.Load(int3(int2(samplePixel), 0)).r;
+        const float sceneZ = linearizeDepth(raw, scene.cameraProjection);
+        const float nextZ = rcp(lerp(k0, k1, min(t + 0.5 * step, 1.0)));
+        if (sceneZ > 0.0 && max(previousZ, nextZ) >= sceneZ &&
+            min(previousZ, nextZ) <= sceneZ + scene.ssrParams.x)
+        {
+            // Long projected rays can run out of samples before reaching the distance limit.
+            budgetFade = saturate(4.0 * (1.0 - float(i) / SsrMaxSteps));
+            return distance * t * k1 / lerp(k0, k1, t);
+        }
+        previousZ = nextZ;
+    }
+    return 0.0;
+}
+
+// RGB is linear scene radiance. Alpha measures how much of the IBL to replace.
+float4 screenReflection(float3 position, float3 direction, float roughness)
+{
+    const float3 origin = position + direction * scene.ssrParams.y;
+    float budgetFade;
+    const float distance = traceScreenRay(origin, direction, budgetFade);
+    if (distance <= 0.0)
+        return 0.0;
+
+    const float3 hit = origin + direction * distance;
+    const float4 clip = mul(scene.previousViewProjection, float4(hit, 1.0));
+    if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w || any(abs(clip.xy) >= clip.w))
+        return 0.0;
+
+    const float2 uv = screenUV(clip);
+    const float2 edge = max(12.0 * abs(uv - 0.5) - 5.0, 0.0);
+    float confidence = budgetFade * saturate(1.0 - dot(edge, edge));
+    confidence *= saturate(4.0 * (1.0 - distance / scene.ssrParams.z));
+    confidence *= 1.0 + min(0.0, dot(direction, scene.cameraDepth.xyz));
+    confidence *= 1.0 - smoothstep(0.2, SsrRoughnessLimit, roughness);
+    return float4(previousHdr.SampleLevel(uv, 0.0).rgb, confidence);
+}

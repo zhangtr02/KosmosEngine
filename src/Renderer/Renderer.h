@@ -73,6 +73,13 @@ class Renderer
         VkPipeline pipeline{};
         std::array<VkDescriptorSet, 3> sets{};
     };
+    struct ReflectionHistory
+    {
+        VulkanImage current, previous;
+        glm::mat4 viewProjection{1.0f};
+        glm::vec3 position{}, forward{};
+        std::vector<size_t> models;
+    };
     struct ModelResources
     {
         VulkanBuffer vertices;
@@ -115,8 +122,10 @@ class Renderer
                     size_t materialCount);
     std::vector<RenderInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareTargets(VkRect2D& viewport, bool meterExposure);
+    void prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances);
+    void destroyReflections();
     void recordForward(const RenderQueue& draws, const VulkanImage& hdr, VkImageView depthView,
-                       VkImageView msaaView, bool ssao);
+                       VkImageView msaaView);
     void recordPostprocess(uint32_t imageIndex, VkRect2D region,
                            const std::function<void(VkCommandBuffer)>& overlay);
     void submitAndPresent(uint32_t imageIndex, bool suboptimal, bool meterExposure);
@@ -134,7 +143,7 @@ class Renderer
     void recordFilter(VkPipeline pipeline, VkDescriptorSet input, VkImageView target,
                       glm::vec4 parameters);
     void recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D viewport, bool bloom,
-                     bool meterExposure, glm::vec4 aoProjection, const ShadowUpdates& shadows,
+                     bool meterExposure, const GpuScene& scene, const ShadowUpdates& shadows,
                      const std::function<void(VkCommandBuffer)>& overlay);
 
     GLFWwindow* window_;
@@ -166,7 +175,9 @@ class Renderer
     bool pickPending_ = false;
     VkExtent2D halfExtent_{};
     ScreenFilter ssao_;
-    VkDescriptorSet aoSet_{};
+    ReflectionHistory reflections_;
+    VkDescriptorSetLayout screenLayout_{};
+    VkDescriptorSet screenSet_{};
     ScreenFilter bloom_;
     std::vector<ModelResources> models_;
     std::mutex modelsMutex_;
