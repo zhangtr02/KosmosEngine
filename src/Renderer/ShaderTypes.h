@@ -17,6 +17,7 @@ inline constexpr uint32_t materialBindingCount =
     advancedTextureBase + MaterialTextureCount - BaseTextureCount;
 inline constexpr uint32_t materialSamplerCount =
     materialBindingCount - 3; // Scene, SH and geometry buffers.
+inline constexpr uint32_t screenSamplerCount = 4; // AO, depth, previous HDR and Hi-Z.
 
 struct DrawConstants
 {

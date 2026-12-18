@@ -47,6 +47,7 @@ class Renderer
 
   private:
     static constexpr VkFormat objectIdFormat = VK_FORMAT_R32_UINT;
+    static constexpr VkFormat hiZFormat = VK_FORMAT_R32_SFLOAT;
     static constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
     static constexpr VkFormat aoFormat =
         VK_FORMAT_R16G16_SFLOAT; // Visibility and linear view depth.
@@ -64,6 +65,7 @@ class Renderer
         Picking,
         Depth,
         Ssao,
+        HiZ,
         Bloom,
         Postprocess
     };
@@ -147,7 +149,7 @@ class Renderer
     void updateExposure(bool enabled);
     void recordExposureMeter();
     void recordFilter(VkPipeline pipeline, VkDescriptorSet input, VkImageView target,
-                      glm::vec4 parameters);
+                      VkExtent2D extent, glm::vec4 parameters = {});
     void recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D viewport, bool bloom,
                      bool meterExposure, const GpuScene& scene, const ShadowUpdates& shadows,
                      const std::function<void(VkCommandBuffer)>& overlay);
@@ -181,6 +183,8 @@ class Renderer
     bool pickPending_ = false;
     VkExtent2D halfExtent_{};
     ScreenFilter ssao_;
+    VkPipeline hiZPipeline_{};
+    VkDescriptorSet hiZSet_{};
     ReflectionHistory reflections_;
     VkDescriptorSetLayout screenLayout_{};
     VkDescriptorSet screenSet_{};

@@ -111,7 +111,7 @@ void Renderer::createDescriptors()
         vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &filterDescriptorLayout_),
         "Create filter descriptor layout");
     // Forward screen-space inputs: AO, camera depth and previous linear HDR.
-    std::array<VkDescriptorSetLayoutBinding, 3> screenBindings{};
+    std::array<VkDescriptorSetLayoutBinding, screenSamplerCount> screenBindings{};
     for (uint32_t i = 0; i < screenBindings.size(); ++i)
         screenBindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
@@ -132,13 +132,13 @@ void Renderer::createDescriptors()
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &frameLayout_),
             "Create frame layout");
     const std::array<VkDescriptorPoolSize, 4> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 14},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12 + screenSamplerCount},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 11; // Frame, postprocess, six filter inputs, screen and two transmission sets.
+    pool.maxSets = 12; // Frame, postprocess, seven filter inputs, screen and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &descriptorPool_),
@@ -171,6 +171,7 @@ void Renderer::createDescriptors()
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, transmissionSets_.data()),
             "Allocate transmission sets");
     allocate.descriptorSetCount = 1;
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &hiZSet_), "Allocate Hi-Z set");
     allocate.pSetLayouts = &screenLayout_;
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &screenSet_),
             "Allocate screen set");
@@ -357,7 +358,8 @@ void Renderer::createPipeline(PipelineType type)
     const bool geometry = mesh || picking || depthOnly;
     const bool ssao = type == PipelineType::Ssao;
     const bool bloom = type == PipelineType::Bloom;
-    const bool filter = bloom || ssao;
+    const bool hiZ = type == PipelineType::HiZ;
+    const bool filter = bloom || ssao || hiZ;
     const bool postprocess = type == PipelineType::Postprocess;
     auto& pipelineLayout = filter        ? filterPipelineLayout_
                            : postprocess ? postprocessPipelineLayout_
@@ -389,6 +391,7 @@ void Renderer::createPipeline(PipelineType type)
                                    : picking   ? "picking"
                                    : mesh      ? "forward"
                                    : ssao      ? "ssao"
+                                   : hiZ       ? "hiz"
                                    : bloom     ? "bloom"
                                                : "postprocess";
         modules[0] = loadShader(context_.device, (shader + ".vertex.spv").c_str());
@@ -486,6 +489,7 @@ void Renderer::createPipeline(PipelineType type)
         rendering.pColorAttachmentFormats = postprocess ? &format_
                                             : picking   ? &objectIdFormat
                                             : ssao      ? &aoFormat
+                                            : hiZ       ? &hiZFormat
                                                         : &hdrFormat;
         rendering.depthAttachmentFormat = geometry ? depthFormat_ : VK_FORMAT_UNDEFINED;
         VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
@@ -528,7 +532,10 @@ void Renderer::createPipeline(PipelineType type)
         }
         else
         {
-            auto& pipeline = ssao ? ssao_.pipeline : bloom ? bloom_.pipeline : postprocessPipeline_;
+            auto& pipeline = ssao    ? ssao_.pipeline
+                             : hiZ   ? hiZPipeline_
+                             : bloom ? bloom_.pipeline
+                                     : postprocessPipeline_;
             checkVk(vkCreateGraphicsPipelines(context_.device, VK_NULL_HANDLE, 1, &info, nullptr,
                                               &pipeline),
                     "Create graphics pipeline");

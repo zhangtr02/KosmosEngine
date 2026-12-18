@@ -253,6 +253,7 @@ void FrameGraph::buildBarriers()
 
 void FrameGraph::execute(VkCommandBuffer command, FrameProfiler& profiler) const
 {
+    profiler.beginGpu(command);
     // Close each interval just before the next pass. Include the final present barrier.
     const char* interval = nullptr;
     for (const auto& pass : passes_)

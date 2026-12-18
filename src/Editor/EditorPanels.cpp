@@ -383,7 +383,7 @@ void Editor::drawPerformance()
         row("Present", profile_.presentMs);
     }
     const bool gpu = ImGui::TreeNodeEx("GPU", flags | ImGuiTreeNodeFlags_DefaultOpen);
-    drawPropertyTooltip({"GPU", "Executed passes only. Cached shadows skip rendering."});
+    drawPropertyTooltip({"GPU", "Executed frame graph passes. Post-process includes UI."});
     value(profile_.passCount ? total(profile_.gpuMs) : "N/A");
     if (gpu)
         for (uint32_t i = 0; i < profile_.passCount; ++i)

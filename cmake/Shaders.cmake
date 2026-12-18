@@ -7,12 +7,17 @@ function(add_shader name source)
     set(defines ${SHADER_DEFINES})
     list(TRANSFORM defines PREPEND "-D")
     foreach(stage IN LISTS SHADER_STAGES)
+        set(profile spirv_1_6)
+        # Slang requires this profile for GatherRed. No dynamic gather offsets are used.
+        if(stage STREQUAL "fragment" AND (source STREQUAL "forward" OR source STREQUAL "hiz"))
+            set(profile spirv_1_6+spvImageGatherExtended)
+        endif()
         set(output "${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.${stage}.spv")
         add_custom_command(
             OUTPUT "${output}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
             COMMAND "${SLANGC_EXECUTABLE}" "${input}" ${defines}
-                -entry "${stage}Main" -stage "${stage}" -target spirv -profile spirv_1_6
+                -entry "${stage}Main" -stage "${stage}" -target spirv -profile "${profile}"
                 -matrix-layout-column-major -fvk-use-entrypoint-name
                 -depfile "${output}.d" -o "${output}"
             DEPENDS "${input}" "${SLANGC_EXECUTABLE}"
@@ -24,10 +29,14 @@ function(add_shader name source)
     set(SHADER_OUTPUTS ${SHADER_OUTPUTS} ${outputs} PARENT_SCOPE)
 endfunction()
 
-add_shader(forward forward STAGES vertex fragment)
-add_shader(standard forward STAGES vertex fragment DEFINES STANDARD_MATERIAL)
+# One depth tile size for the frame graph, depth reduction and SSR traversal.
+set(hiz_tile HIZ_TILE_SIZE=8)
+target_compile_definitions(KosmosRenderer PRIVATE ${hiz_tile})
+add_shader(hiz hiz STAGES vertex fragment DEFINES ${hiz_tile})
+add_shader(forward forward STAGES vertex fragment DEFINES ${hiz_tile})
+add_shader(standard forward STAGES vertex fragment DEFINES STANDARD_MATERIAL ${hiz_tile})
 # Masked materials share the standard vertex shader.
-add_shader(standard_masked forward STAGES fragment DEFINES STANDARD_MATERIAL ALPHA_MASK)
+add_shader(standard_masked forward STAGES fragment DEFINES STANDARD_MATERIAL ALPHA_MASK ${hiz_tile})
 add_shader(depth depth STAGES vertex fragment)
 add_shader(picking depth STAGES vertex fragment DEFINES PICKING)
 add_shader(ssao ssao STAGES vertex fragment)

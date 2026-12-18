@@ -4,9 +4,19 @@
 
 [[vk::binding(1, 3)]] Sampler2D cameraDepth;
 [[vk::binding(2, 3)]] Sampler2D previousHdr;
+[[vk::binding(3, 3)]] Sampler2D hiZ;
 
 static const float SsrRoughnessLimit = sqrt(0.5);
 static const int SsrMaxSteps = 48;
+
+// A four-sample run spans at most three strides. With four strides per tile
+// or more, the 2x2 tiles around the midpoint cover every sample in the run.
+bool canSkipDepth(float2 midpoint, float2 invTiles, float farZ)
+{
+    const float4 depths = hiZ.GatherRed(midpoint * invTiles / HIZ_TILE_SIZE);
+    const float nearest = max(max(depths.x, depths.y), max(depths.z, depths.w));
+    return nearest == 0.0 || farZ < linearizeDepth(nearest, scene.cameraProjection);
+}
 
 // Screen-space DDA. Return the distance along the world-space ray, or zero on a miss.
 float traceScreenRay(float3 origin, float3 direction, out float budgetFade)
@@ -38,24 +48,50 @@ float traceScreenRay(float3 origin, float3 direction, out float budgetFade)
     const float step = stride / major;
     const float k0 = rcp(start.w), k1 = rcp(end.w);
     float previousZ = rcp(lerp(k0, k1, 0.5 * step));
+    const float2 invTiles = rcp(ceil(size / HIZ_TILE_SIZE));
+
+    // Process four adjacent DDA samples together so their loads can overlap.
     [loop]
-    for (int i = 1; i <= SsrMaxSteps; ++i)
+    for (int i = 1; i <= SsrMaxSteps; i += 4)
     {
-        const float t = i * step;
-        const float2 samplePixel = pixel + span * t;
-        if (t > 1.0 || any(samplePixel < 0.0) || any(samplePixel >= size))
+        const float4 t = (i + float4(0, 1, 2, 3)) * step;
+        const float2 first = pixel + span * t.x;
+        if (t.x > 1.0 || any(first < 0.0) || any(first >= size))
             break;
-        const float raw = cameraDepth.Load(int3(int2(samplePixel), 0)).r;
-        const float sceneZ = linearizeDepth(raw, scene.cameraProjection);
-        const float nextZ = rcp(lerp(k0, k1, min(t + 0.5 * step, 1.0)));
-        if (sceneZ > 0.0 && max(previousZ, nextZ) >= sceneZ &&
-            min(previousZ, nextZ) <= sceneZ + scene.ssrParams.x)
+
+        const float4 nextZ = rcp(lerp(k0, k1, min(t + 0.5 * step, 1.0)));
+        // Trace the first four steps directly. Hi-Z can only rule out hits.
+        const float2 last = pixel + span * t.w;
+        if (i > 4 && 4.0 * stride <= HIZ_TILE_SIZE &&
+            canSkipDepth((first + last) * 0.5, invTiles, max(previousZ, nextZ.w)))
         {
-            // Long projected rays can run out of samples before reaching the distance limit.
-            budgetFade = saturate(4.0 * (1.0 - float(i) / SsrMaxSteps));
-            return distance * t * k1 / lerp(k0, k1, t);
+            previousZ = nextZ.w;
+            continue;
         }
-        previousZ = nextZ;
+
+        float4 sceneZ;
+        [ForceUnroll]
+        for (int j = 0; j < 4; ++j)
+        {
+            const float2 p = pixel + span * t[j];
+            const int2 texel = int2(clamp(p, 0.0, size - 1.0));
+            const float raw = cameraDepth.Load(int3(texel, 0)).r;
+            sceneZ[j] = linearizeDepth(raw, scene.cameraProjection);
+        }
+        const float4 startZ = float4(previousZ, nextZ.xyz);
+        const bool4 hits = (sceneZ > 0.0) & (max(startZ, nextZ) >= sceneZ) &
+                           (min(startZ, nextZ) <= sceneZ + scene.ssrParams.x);
+        if (any(hits))
+        {
+            // Resolve the first intersection in the original DDA order.
+            const int j = hits.x ? 0 : hits.y ? 1 : hits.z ? 2 : 3;
+            const float2 p = pixel + span * t[j];
+            if (t[j] > 1.0 || any(p < 0.0) || any(p >= size))
+                break;
+            budgetFade = saturate(4.0 * (1.0 - float(i + j) / SsrMaxSteps));
+            return distance * t[j] * k1 / lerp(k0, k1, t[j]);
+        }
+        previousZ = nextZ.w;
     }
     return 0.0;
 }

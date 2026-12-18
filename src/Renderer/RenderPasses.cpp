@@ -315,11 +315,10 @@ void Renderer::recordExposureMeter()
 }
 
 void Renderer::recordFilter(VkPipeline pipeline, VkDescriptorSet input, VkImageView target,
-                            glm::vec4 parameters)
+                            VkExtent2D extent, glm::vec4 parameters)
 {
-    const VkViewport viewport{0.0f, 0.0f, float(halfExtent_.width), float(halfExtent_.height),
-                              0.0f, 1.0f};
-    const VkRect2D scissor{{0, 0}, halfExtent_};
+    const VkViewport viewport{0.0f, 0.0f, float(extent.width), float(extent.height), 0.0f, 1.0f};
+    const VkRect2D scissor{{0, 0}, extent};
     vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -329,7 +328,7 @@ void Renderer::recordFilter(VkPipeline pipeline, VkDescriptorSet input, VkImageV
     color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    rendering.renderArea.extent = halfExtent_;
+    rendering.renderArea.extent = extent;
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &color;
@@ -438,9 +437,6 @@ void Renderer::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 2, 2,
                             screenSets.data(), 0, nullptr);
     recordGeometry(draws.opaque, PipelineType::Mesh);
-    const bool transparent = hasTransmission || !draws.blended.empty();
-    if (transparent)
-        profiler_.endPass(commandBuffer_, "Opaque");
     if (hasTransmission)
     {
         vkCmdEndRendering(commandBuffer_);
@@ -501,10 +497,7 @@ void Renderer::recordPostprocess(uint32_t imageIndex, VkRect2D region,
                             postprocessPipelineLayout_, 0, 1, &postprocessSet_, 0, nullptr);
     vkCmdDraw(commandBuffer_, 3, 1, 0, 0);
     if (overlay)
-    {
-        profiler_.endPass(commandBuffer_, "Post-process");
         overlay(commandBuffer_);
-    }
     vkCmdEndRendering(commandBuffer_);
 }
 
@@ -517,7 +510,6 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     checkVk(vkBeginCommandBuffer(commandBuffer_, &begin), "Begin command buffer");
-    profiler_.beginGpu(commandBuffer_);
 
     using Usage = FrameGraph::Usage;
     FrameGraph graph(texturePool_);
@@ -565,7 +557,8 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
                          [&, input, output, set, sampler, step = steps[i]]
                          {
                              writeSampledImage(set, 0, graph.image(input).view, sampler);
-                             recordFilter(filter.pipeline, set, graph.image(output).view, step);
+                             recordFilter(filter.pipeline, set, graph.image(output).view,
+                                          halfExtent_, step);
                          })
                 .read(input)
                 .write(output);
@@ -577,7 +570,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
 
     const bool ssao = scene.renderOptions.w != 0;
     const bool ssr = scene.ssrParams.z > 0.0f;
-    FrameGraph::Texture cameraDepth, ao, history;
+    FrameGraph::Texture cameraDepth, ao, hiZ, history;
     if (ssao || ssr)
     {
         cameraDepth = graph.createTexture("Camera depth", {halfExtent_, depthFormat_,
@@ -597,6 +590,20 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
             addFilter("SSAO", ssao_, cameraDepth, aoFormat, shadowSampler_, scene.cameraProjection);
     if (ssr)
     {
+        constexpr uint32_t tile = HIZ_TILE_SIZE;
+        const VkExtent2D size{(halfExtent_.width + tile - 1) / tile,
+                              (halfExtent_.height + tile - 1) / tile};
+        hiZ = graph.createTexture("Hi-Z", {size, hiZFormat, sampledColor});
+        graph
+            .addPass("Hi-Z",
+                     [&, size]
+                     {
+                         writeSampledImage(hiZSet_, 0, graph.image(cameraDepth).view, shadowSampler_);
+                         recordFilter(hiZPipeline_, hiZSet_, graph.image(hiZ).view, size);
+                     })
+            .read(cameraDepth)
+            .write(hiZ);
+
         history =
             graph.importTexture("Previous HDR", reflections_.previous.image, Usage::FragmentSample);
         // The graph tracks mip 0. The blits transition the rest of the chain for Forward.
@@ -627,9 +634,8 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     if (multisampled)
         msaa = graph.createTexture("MSAA color", {sceneExtent_, hdrFormat, msaaColorUsage,
                                                   VK_IMAGE_ASPECT_COLOR_BIT, sceneSamples_});
-    const bool transparent = draws.needsTransmissionBackground || !draws.blended.empty();
     auto& forward =
-        graph.addPass(transparent ? "Transparent" : "Opaque",
+        graph.addPass("Forward",
                       [&]
                       {
                           recordForward(draws, graph.image(hdr), graph.image(depth).view,
@@ -640,7 +646,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     if (ssao)
         forward.read(ao);
     if (ssr)
-        forward.read(cameraDepth).read(history);
+        forward.read(cameraDepth).read(hiZ).read(history);
     forward.write(hdr).write(depth, Usage::DepthAttachment);
     if (multisampled)
         forward.write(msaa);
@@ -678,7 +684,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
                          {0, 0, settings.bloomThreshold, 1});
 
     const auto output = graph.importTexture("Swapchain", {images_[imageIndex]}, Usage::Discard);
-    auto& post = graph.addPass(overlay ? "UI" : "Post-process",
+    auto& post = graph.addPass("Post-process",
                                [&]
                                {
                                    recordPostprocess(imageIndex, region, overlay);
@@ -714,6 +720,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     writeSampledImage(screenSet_, 1, ssr ? graph.image(cameraDepth).view : fallback,
                       shadowSampler_);
     writeSampledImage(screenSet_, 2, ssr ? graph.image(history).view : fallback, linearMipSampler_);
+    writeSampledImage(screenSet_, 3, ssr ? graph.image(hiZ).view : fallback, shadowSampler_);
 
     graph.execute(commandBuffer_, profiler_);
     checkVk(vkEndCommandBuffer(commandBuffer_), "End command buffer");

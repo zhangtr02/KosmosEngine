@@ -81,6 +81,7 @@ void VulkanContext::createInstance()
 
 void VulkanContext::createDevice()
 {
+    constexpr uint32_t samplers = materialSamplerCount + screenSamplerCount + 1; // Transmission.
     uint32_t count = 0;
     checkVk(vkEnumeratePhysicalDevices(instance, &count, nullptr), "Enumerate GPUs");
     std::vector<VkPhysicalDevice> devices(count);
@@ -95,8 +96,8 @@ void VulkanContext::createDevice()
         features.pNext = &features13;
         vkGetPhysicalDeviceFeatures2(candidate, &features);
         if (properties.apiVersion < VK_API_VERSION_1_3 ||
-            properties.limits.maxPerStageDescriptorSamplers < materialSamplerCount + 4 ||
-            properties.limits.maxPerStageDescriptorSampledImages < materialSamplerCount + 4 ||
+            properties.limits.maxPerStageDescriptorSamplers < samplers ||
+            properties.limits.maxPerStageDescriptorSampledImages < samplers ||
             properties.limits.maxVertexOutputComponents < 76 ||
             properties.limits.maxFragmentInputComponents < 76 || !features13.dynamicRendering ||
             !features13.synchronization2 || !features13.shaderDemoteToHelperInvocation)

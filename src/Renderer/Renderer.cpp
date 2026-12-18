@@ -235,6 +235,8 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
             createPipeline(PipelineType::Depth);
         if (ssao && !ssao_.pipeline)
             createPipeline(PipelineType::Ssao);
+        if (scene.ssrParams.z > 0.0f && !hiZPipeline_)
+            createPipeline(PipelineType::HiZ);
         scene.renderOptions.w = ssao;
         if (pickPixel && uint32_t(pickPixel->x) < sceneExtent_.width &&
             uint32_t(pickPixel->y) < sceneExtent_.height)
@@ -331,6 +333,7 @@ void Renderer::destroy()
         destroyPipelines(pickingPipelines_);
         vkDestroyPipeline(context_.device, bloom_.pipeline, nullptr);
         vkDestroyPipeline(context_.device, ssao_.pipeline, nullptr);
+        vkDestroyPipeline(context_.device, hiZPipeline_, nullptr);
         vkDestroyPipeline(context_.device, postprocessPipeline_, nullptr);
         vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
         vkDestroyPipelineLayout(context_.device, pipelineLayout_, nullptr);
