@@ -82,9 +82,10 @@ class Renderer
     struct GpuCulling
     {
         VkPipelineLayout layout{};
-        VkPipeline pipeline{};
-        VulkanBuffer inputs, commands, stats;
-        VkDeviceSize inputBytes{}, commandBytes{}, statsBytes{};
+        VkPipeline pipeline{}, compactPipeline{};
+        VulkanBuffer inputs, commands, stats, batches;
+        VkDeviceSize inputBytes{}, commandBytes{}, statsBytes{}, batchBytes{};
+        uint32_t batchCount{};
         std::span<const glm::uvec2> groups;
         uint32_t count{};
     };
@@ -148,7 +149,7 @@ class Renderer
                              VkBufferUsageFlags extraUsage = 0);
     void* mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
                            uint32_t binding, bool hasData);
-    void prepareCulling(const RenderQueue& draws, bool hasDepth);
+    void prepareCulling(RenderQueue& draws, bool hasDepth);
     void recordCulling(const glm::mat4& viewProjection);
     void collectCulling();
     void uploadLights(std::span<const GpuLight> lights);

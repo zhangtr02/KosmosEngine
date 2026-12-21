@@ -354,6 +354,7 @@ void Renderer::destroy()
         vkDestroyPipeline(context_.device, postprocessPipeline_, nullptr);
         vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
         vkDestroyPipeline(context_.device, culling_.pipeline, nullptr);
+        vkDestroyPipeline(context_.device, culling_.compactPipeline, nullptr);
         vkDestroyPipelineLayout(context_.device, culling_.layout, nullptr);
         vkDestroyPipelineLayout(context_.device, pipelineLayout_, nullptr);
         vkDestroyPipelineLayout(context_.device, filterPipelineLayout_, nullptr);
@@ -385,6 +386,7 @@ void Renderer::destroy()
         context_.destroyBuffer(culling_.stats);
         context_.destroyBuffer(culling_.inputs);
         context_.destroyBuffer(culling_.commands);
+        context_.destroyBuffer(culling_.batches);
         context_.destroyBuffer(emptyGeometryBuffer_);
         vkDestroySampler(context_.device, sampler_, nullptr);
         vkDestroySampler(context_.device, shadowSampler_, nullptr);

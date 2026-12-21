@@ -92,6 +92,9 @@ void VulkanContext::createDevice()
         vkGetPhysicalDeviceProperties(candidate, &properties);
         VkPhysicalDeviceVulkan13Features features13{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceVulkan12Features features12{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        features13.pNext = &features12;
         VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         features.pNext = &features13;
         vkGetPhysicalDeviceFeatures2(candidate, &features);
@@ -168,6 +171,10 @@ void VulkanContext::createDevice()
                        limits.maxDescriptorSetSampledImages >= totalSamplers &&
                        limits.maxDescriptorSetStorageBuffers >= 10 &&
                        limits.maxPerStageResources >= totalSamplers + 6;
+            // The optional compaction pass adds one storage buffer to the frame set.
+            if (features12.drawIndirectCount &&
+                limits.maxDescriptorSetStorageBuffers >= 10u + bindless)
+                maxCompactBatches = limits.maxComputeWorkGroupCount[0];
             maxCullingInputs = static_cast<uint32_t>(
                 std::min<uint64_t>(limits.maxStorageBufferRange / sizeof(GpuDraw),
                                    uint64_t(limits.maxComputeWorkGroupCount[0]) * 64));
@@ -199,6 +206,10 @@ void VulkanContext::createDevice()
     features.dynamicRendering = VK_TRUE;
     features.synchronization2 = VK_TRUE;
     features.shaderDemoteToHelperInvocation = VK_TRUE; // Slang discard keeps helper derivatives.
+    VkPhysicalDeviceVulkan12Features features12{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    features12.drawIndirectCount = maxCompactBatches != 0;
+    features.pNext = &features12;
     VkPhysicalDeviceFeatures enabled{};
     enabled.textureCompressionBC = bcTextures;
     enabled.multiDrawIndirect = maxIndirectDraws != 0;

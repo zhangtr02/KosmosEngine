@@ -65,6 +65,8 @@ struct DrawItem
     // Only batch heads need counts. A single indirect draw still has count 1.
     uint32_t forwardCount{}, depthCount{};
     uint32_t firstCommand{};
+    // Nonzero offsets point to a GPU count followed by the packed commands.
+    uint32_t forwardCompact{}, depthCompact{};
 };
 
 struct RenderQueue

@@ -135,7 +135,7 @@ void Renderer::createDescriptors()
     layout.pBindings = screenBindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &screenLayout_),
             "Create screen descriptor layout");
-    const std::array<VkDescriptorSetLayoutBinding, 8> frameBindings{{
+    const std::array<VkDescriptorSetLayoutBinding, 9> frameBindings{{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
@@ -146,8 +146,9 @@ void Renderer::createDescriptors()
          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
         {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
         {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+        {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
     }};
-    layout.bindingCount = supportsGpuDriven() ? static_cast<uint32_t>(frameBindings.size()) : 5;
+    layout.bindingCount = supportsGpuDriven() ? 8u + (context_.maxCompactBatches != 0) : 5u;
     layout.pBindings = frameBindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &frameLayout_),
             "Create frame layout");
@@ -155,7 +156,7 @@ void Renderer::createDescriptors()
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16 + screenSamplerCount},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = 13; // Frame, postprocess, SSR, seven filters, screen and two transmission sets.

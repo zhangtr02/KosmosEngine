@@ -53,6 +53,7 @@ add_shader(bloom bloom STAGES vertex fragment)
 add_shader(postprocess postprocess STAGES vertex fragment)
 add_shader(exposure_metering exposure_metering STAGES compute)
 add_shader(culling culling STAGES compute)
+add_shader(compact compact STAGES compute)
 add_shader(ibl_prefilter ibl_prefilter STAGES compute)
 add_shader(brdf_lut brdf_lut STAGES compute)
 

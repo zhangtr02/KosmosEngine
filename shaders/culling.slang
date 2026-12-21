@@ -1,15 +1,5 @@
 #include "gpuDraw.slang"
 
-// Matches VkDrawIndexedIndirectCommand. Each candidate owns one slot in Z bucket order.
-struct DrawCommand
-{
-    uint indexCount;
-    uint instanceCount;
-    uint firstIndex;
-    int vertexOffset;
-    uint firstInstance;
-};
-
 struct CullParams
 {
     float4x4 viewProjection;

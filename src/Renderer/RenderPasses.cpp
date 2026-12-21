@@ -147,13 +147,25 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         if (indirect)
         {
             constexpr auto stride = sizeof(VkDrawIndexedIndirectCommand);
-            for (uint32_t offset = 0; offset < count;)
+            const auto compact =
+                type == PipelineType::Mesh ? item.forwardCompact : item.depthCompact;
+            if (compact)
             {
-                const auto size = std::min(count - offset, context_.maxIndirectDraws);
-                vkCmdDrawIndexedIndirect(commandBuffer_, culling_.commands.handle,
-                                         (item.firstCommand + offset) * stride, size, stride);
+                const auto buffer = culling_.commands.handle;
+                vkCmdDrawIndexedIndirectCount(commandBuffer_, buffer, (compact + 1) * stride,
+                                              buffer, compact * stride, count, stride);
                 ++profiler_.current.meshDraws;
-                offset += size;
+            }
+            else
+            {
+                for (uint32_t offset = 0; offset < count;)
+                {
+                    const auto size = std::min(count - offset, context_.maxIndirectDraws);
+                    vkCmdDrawIndexedIndirect(commandBuffer_, culling_.commands.handle,
+                                             (item.firstCommand + offset) * stride, size, stride);
+                    ++profiler_.current.meshDraws;
+                    offset += size;
+                }
             }
             draws = draws.subspan(count);
         }

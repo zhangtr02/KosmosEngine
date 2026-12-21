@@ -12,3 +12,13 @@ struct GpuDraw
     uint materialIndex;
     uint objectId;
 };
+
+// Matches VkDrawIndexedIndirectCommand.
+struct DrawCommand
+{
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int vertexOffset;
+    uint firstInstance;
+};
