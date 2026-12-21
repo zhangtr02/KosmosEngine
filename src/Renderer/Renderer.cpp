@@ -226,11 +226,9 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         auto draws = buildRenderQueue(renderables, view);
         const bool surface = scene.ssrParams.z > 0.0f;
         if (gpuLimit)
-            draws.batchOpaque(scene.viewProjection, settings.ssao && !surface);
+            draws.batchOpaque(surface);
         if (draws.hasBindless && !bindlessPipelines_.front())
             createPipeline(PipelineType::Bindless);
-        if (supportsGpuDriven())
-            prepareCulling(draws, settings.ssao || surface);
         for (const auto& instance : drawInstances)
             if (instance.source->selected)
                 draws.selectedId = instance.objectId;
@@ -255,6 +253,8 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         if (pickPixel && uint32_t(pickPixel->x) < sceneExtent_.width &&
             uint32_t(pickPixel->y) < sceneExtent_.height)
             draws.pickPixel = glm::ivec2(pickPixel->x, pickPixel->y);
+        if (supportsGpuDriven())
+            prepareCulling(draws, ssao || ssr);
         if (draws.needsPicking())
             preparePicking(draws);
         scene.renderOptions.y = draws.selectedId;

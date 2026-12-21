@@ -23,13 +23,12 @@ void Renderer::prepareCulling(const RenderQueue& draws, bool hasDepth)
     if (!inputs)
         return;
 
-    // Depth and Forward consume this same compact sequence of candidates in queue order.
+    // All camera passes share the same visibility result, including Picking.
+    const uint32_t passes = 1u + hasDepth + draws.needsPicking();
     for (const auto& item : draws.opaque)
     {
         const auto& draw = *item.renderable;
-        const uint32_t passes =
-            uint32_t(item.forwardCount() != 0) + uint32_t(hasDepth && item.depthCount);
-        if (!passes)
+        if (draw.path == DrawPath::Direct)
             continue;
         const auto& part = *draw.part;
         inputs[item.firstCommand] = {draw.transform,
@@ -40,7 +39,7 @@ void Renderer::prepareCulling(const RenderQueue& draws, bool hasDepth)
                                      part.vertexOffset,
                                      passes,
                                      part.materialIndex,
-                                     uint32_t(item.sharedCount != 0)};
+                                     draw.instance->objectId};
     }
     vkUnmapMemory(context_.device, gpu.inputs.memory);
     ensureStorageBuffer(gpu.commands, gpu.commandBytes,

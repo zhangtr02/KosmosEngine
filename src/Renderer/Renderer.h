@@ -168,8 +168,7 @@ class Renderer
     void recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer,
                      VkImageView cameraDepth = VK_NULL_HANDLE,
                      VkImageView surface = VK_NULL_HANDLE);
-    void recordPicking(const RenderQueue& draws, const glm::mat4& clip, VkImageView idsView,
-                       VkImageView depthView);
+    void recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView);
     void recordPickCopy(VkImage ids, VkOffset2D pixel);
     void recordTransmissionBackground(VkImage hdr);
     void updateColorLut();

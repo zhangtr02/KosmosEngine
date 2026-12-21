@@ -40,8 +40,7 @@ bool outsideFrustum(GpuDraw draw)
 void cull(uint index)
 {
     GpuDraw draw = draws[index];
-    // Cross-material batches can also contain draws already culled by the CPU.
-    bool culled = draw.cull != 0 && outsideFrustum(draw);
+    bool culled = outsideFrustum(draw);
 
     DrawCommand command = { draw.indexCount, culled ? 0u : 1u, draw.firstIndex,
                             draw.vertexOffset, index };

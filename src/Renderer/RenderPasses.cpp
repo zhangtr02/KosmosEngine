@@ -36,15 +36,15 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
     VkDescriptorSet boundDescriptor{}, boundTable{};
     VkCullModeFlags boundCull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
     VkFrontFace boundWinding = VK_FRONT_FACE_MAX_ENUM;
-    const bool camera = type == PipelineType::Mesh || type == PipelineType::Surface ||
-                        (type == PipelineType::Depth && shadowView == cameraDepthView);
     while (!draws.empty())
     {
         const auto& item = draws.front();
         const auto& renderable = *item.renderable;
-        const bool bindless = type == PipelineType::Mesh && item.bindlessCount;
-        const auto count = type == PipelineType::Mesh ? item.forwardCount() : item.depthCount;
-        const bool indirect = camera && count != 0;
+        // Only the camera queue has indirect batches. Shadow queues stay direct.
+        const auto count = type == PipelineType::Mesh ? item.forwardCount : item.depthCount;
+        const bool indirect = count != 0;
+        const bool bindless =
+            type == PipelineType::Mesh && indirect && renderable.supportsBindless();
         const auto& instance = *renderable.instance;
         const auto& part = *renderable.part;
         const auto& source = *instance.source;
@@ -214,18 +214,8 @@ void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type, uint
     vkCmdEndRendering(commandBuffer_);
 }
 
-void Renderer::recordPicking(const RenderQueue& draws, const glm::mat4& clip, VkImageView idsView,
-                             VkImageView depthView)
+void Renderer::recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView)
 {
-    // Picking stays direct. Test deferred candidates only when the editor needs object IDs.
-    std::vector<DrawItem> visible;
-    if (draws.hasDeferredCulling)
-    {
-        visible.reserve(draws.opaque.size());
-        for (const auto& item : draws.opaque)
-            if (!item.sharedCount || item.renderable->intersects(clip))
-                visible.push_back(item);
-    }
     // Single-sample visibility, independent of the scene's MSAA and depth buffer.
     VkRenderingAttachmentInfo ids{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     ids.imageView = idsView;
@@ -253,7 +243,7 @@ void Renderer::recordPicking(const RenderQueue& draws, const glm::mat4& clip, Vk
     }
     vkCmdSetScissor(commandBuffer_, 0, 1, &rendering.renderArea);
     vkCmdBeginRendering(commandBuffer_, &rendering);
-    recordGeometry(draws.hasDeferredCulling ? visible : draws.opaque, PipelineType::Picking);
+    recordGeometry(draws.opaque, PipelineType::Picking);
     recordGeometry(draws.transmissive, PipelineType::Picking);
     recordGeometry(draws.blended, PipelineType::Picking);
     vkCmdEndRendering(commandBuffer_);
@@ -762,8 +752,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
             .addPass("Picking",
                      [&, pickDepth]
                      {
-                         recordPicking(draws, scene.viewProjection, graph.image(ids).view,
-                                       graph.image(pickDepth).view);
+                         recordPicking(draws, graph.image(ids).view, graph.image(pickDepth).view);
                      })
             .write(ids)
             .write(pickDepth, Usage::DepthAttachment);

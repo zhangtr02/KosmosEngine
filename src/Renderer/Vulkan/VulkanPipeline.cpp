@@ -517,7 +517,7 @@ void Renderer::createPipeline(PipelineType type)
                                    : ssr             ? "ssr"
                                    : bloom           ? "bloom"
                                                      : "postprocess";
-        const bool directOnly = geometry && !picking && !supportsGpuDriven();
+        const bool directOnly = geometry && !supportsGpuDriven();
         const auto vertexShader = directOnly ? "direct_" + shader : shader;
         modules[0] = loadShader(context_.device, (vertexShader + ".vertex.spv").c_str());
         const std::string fragment = type == PipelineType::StandardMasked ? "standard_masked"

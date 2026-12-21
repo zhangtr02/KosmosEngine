@@ -30,7 +30,7 @@ struct GpuDraw
     int32_t vertexOffset;
     uint32_t cameraPasses; // Number of passes using the indirect command.
     uint32_t materialIndex;
-    uint32_t cull;
+    uint32_t objectId;
 };
 static_assert(sizeof(GpuDraw) == 112 && offsetof(GpuDraw, vertexOffset) == 96);
 

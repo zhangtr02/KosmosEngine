@@ -20,6 +20,13 @@ struct RenderInstance
     std::span<const uint8_t> indexedMaterials{};
 };
 
+// The camera path is fixed before visibility testing, independent of batch size.
+enum class DrawPath : uint8_t
+{
+    Direct,
+    Indirect
+};
+
 // Frame-local data shared by camera, picking and shadow draws. Bit 0 is the camera,
 // the remaining bits identify individual shadow views.
 struct Renderable
@@ -33,10 +40,14 @@ struct Renderable
     bool doubleSided;
     bool blend;
     bool transmission;
-    bool batchable = false;
-    bool deferCull = false;
-    bool indexed = false;
+    DrawPath path = DrawPath::Direct;
     uint32_t visibility = 0;
+
+    bool supportsBindless() const
+    {
+        const auto table = instance->indexedMaterials;
+        return !table.empty() && table[part->materialIndex];
+    }
 
     // Material groups on a rigid node share its local bounds and transform.
     bool sharesBounds(const Renderable& other) const
@@ -51,10 +62,8 @@ struct DrawItem
 {
     const Renderable* renderable;
     float viewDepth{};
-    // A same-material batch defers culling to the GPU. Forward may combine these
-    // with CPU-visible draws, while Surface keeps the original material boundaries.
-    uint32_t sharedCount{}, depthCount{}, bindlessCount{};
-    uint32_t forwardCount() const { return bindlessCount ? bindlessCount : sharedCount; }
+    // Only batch heads need counts. A single indirect draw still has count 1.
+    uint32_t forwardCount{}, depthCount{};
     uint32_t firstCommand{};
 };
 
@@ -62,7 +71,6 @@ struct RenderQueue
 {
     uint32_t culled = 0;
     uint32_t commandCount = 0;
-    bool hasDeferredCulling = false;
     bool hasBindless = false;
     std::vector<DrawItem> opaque;
     std::vector<DrawItem> transmissive;
@@ -72,7 +80,7 @@ struct RenderQueue
     std::optional<glm::ivec2> pickPixel;
 
     bool needsPicking() const { return selectedId != 0 || pickPixel.has_value(); }
-    void batchOpaque(const glm::mat4& clip, bool plainDepth);
+    void batchOpaque(bool surface);
 };
 
 // Keep both the instances and renderables alive through command recording.

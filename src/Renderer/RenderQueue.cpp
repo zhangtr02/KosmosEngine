@@ -38,20 +38,14 @@ bool compatible(const Renderable& a, const Renderable& b, Batch batch)
 // Merge consecutive draws only. Reordering inside a Z bucket can change coplanar pixels.
 uint32_t batchSize(std::span<const DrawItem> draws, Batch batch)
 {
-    const auto eligible = [batch](const Renderable& item)
-    {
-        if (batch == Batch::Bindless)
-            return item.indexed;
-        return batch == Batch::Depth ? item.batchable : item.deferCull;
-    };
     const auto& first = *draws.front().renderable;
-    if (!eligible(first))
-        return 1;
     uint32_t count = 1;
     while (count < draws.size())
     {
         const auto& next = *draws[count].renderable;
-        if (!eligible(next) || !compatible(first, next, batch))
+        if (next.path == DrawPath::Direct ||
+            (batch == Batch::Bindless && !next.supportsBindless()) ||
+            !compatible(first, next, batch))
             break;
         ++count;
     }
@@ -104,34 +98,21 @@ std::vector<Renderable> prepareRenderables(std::span<const RenderInstance> insta
                             material.doubleSided && values.advanced.transmission.y == 0.0f,
                             material.alphaMode == AlphaMode::Blend,
                             values.advanced.transmission.x > 0.0f};
-            // Defer only rigid camera draws. Shadow views still test every caster independently.
-            item.batchable = gpuLimit && item.bounds && !item.blend && !item.transmission &&
-                             part.topology == PrimitiveTopology::Triangles && !part.firstInstance &&
-                             part.instanceCount == 1;
-            if (item.batchable)
+            // Only rigid, single-instance triangles can use firstInstance as a draw index.
+            if (gpuLimit && item.bounds && !item.blend && !item.transmission &&
+                part.topology == PrimitiveTopology::Triangles && !part.firstInstance &&
+                part.instanceCount == 1)
             {
                 --gpuLimit;
-                item.indexed = !instance.indexedMaterials.empty() &&
-                               instance.indexedMaterials[part.materialIndex];
-                // Only defer likely Forward batches. Isolated materials can be rejected
-                // before sorting, but still participate in cross-material depth batches.
-                if (!result.empty() && result.back().batchable &&
-                    compatible(result.back(), item, Batch::Material))
-                    result.back().deferCull = item.deferCull = true;
+                item.path = DrawPath::Indirect;
             }
+            else if (!result.empty() && result.back().path == DrawPath::Direct &&
+                     item.sharesBounds(result.back()))
+                item.visibility = result.back().visibility;
+            else if (item.intersects(clip))
+                item.visibility = Renderable::cameraBit;
             result.push_back(item);
         }
-    }
-    const Renderable* previous = nullptr;
-    for (auto& item : result)
-    {
-        if (item.deferCull)
-            continue;
-        if (previous && item.sharesBounds(*previous))
-            item.visibility = previous->visibility;
-        else if (item.intersects(clip))
-            item.visibility = Renderable::cameraBit;
-        previous = &item;
     }
     return result;
 }
@@ -141,9 +122,7 @@ RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm:
     RenderQueue lists;
     for (const auto& item : renderables)
     {
-        if (item.deferCull)
-            lists.hasDeferredCulling = true;
-        else if (!(item.visibility & Renderable::cameraBit))
+        if (item.path == DrawPath::Direct && !(item.visibility & Renderable::cameraBit))
         {
             ++lists.culled;
             continue;
@@ -176,63 +155,34 @@ RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm:
     return lists;
 }
 
-void RenderQueue::batchOpaque(const glm::mat4& clip, bool plainDepth)
+void RenderQueue::batchOpaque(bool surface)
 {
-    // Sorting can split a run. Resolve any newly isolated candidate on the CPU.
-    if (hasDeferredCulling)
-    {
-        auto remaining = std::span(opaque);
-        size_t kept = 0;
-        while (!remaining.empty())
-        {
-            const auto count = batchSize(remaining, Batch::Material);
-            for (auto item : remaining.first(count))
-            {
-                if (count > 1)
-                    item.sharedCount = count;
-                else if (item.renderable->deferCull && !item.renderable->intersects(clip))
-                {
-                    ++culled;
-                    continue;
-                }
-                opaque[kept++] = item;
-            }
-            remaining = remaining.subspan(count);
-        }
-        opaque.resize(kept);
-    }
-
-    // Only widen batches after CPU culling. Offscreen singletons must not come
-    // back just because the model happens to support descriptor indexing.
+    // Every GPU candidate owns a command, even when no neighbour can join its batch.
+    // Both passes read these commands in the same stable Z order.
+    uint32_t forwardLeft = 0, depthLeft = 0;
     auto remaining = std::span(opaque);
     while (!remaining.empty())
     {
-        auto& first = remaining.front();
-        const auto count = first.renderable->indexed ? batchSize(remaining, Batch::Bindless)
-                                                     : std::max(1u, first.sharedCount);
-        if (count > 1 && count > first.sharedCount)
+        auto& item = remaining.front();
+        if (item.renderable->path == DrawPath::Indirect)
         {
-            hasBindless = true;
-            for (auto& item : remaining.first(count))
-                item.bindlessCount = count;
+            item.firstCommand = commandCount++;
+            if (!forwardLeft)
+            {
+                const bool bindless = item.renderable->supportsBindless();
+                hasBindless |= bindless;
+                forwardLeft = batchSize(remaining, bindless ? Batch::Bindless : Batch::Material);
+                item.forwardCount = forwardLeft;
+            }
+            // Picking can reuse either depth batch. SSR Surface needs material bindings.
+            if (!depthLeft)
+            {
+                depthLeft = batchSize(remaining, surface ? Batch::Material : Batch::Depth);
+                item.depthCount = depthLeft;
+            }
+            --forwardLeft;
+            --depthLeft;
         }
-        remaining = remaining.subspan(count);
-    }
-
-    // Depth can merge opaque materials. SSR Surface still samples the original
-    // material. Both passes share one compact sequence of commands with Forward.
-    remaining = std::span(opaque);
-    while (!remaining.empty())
-    {
-        const auto count = plainDepth ? batchSize(remaining, Batch::Depth)
-                                      : std::max(1u, remaining.front().sharedCount);
-        for (auto& item : remaining.first(count))
-        {
-            if (count > 1)
-                item.depthCount = count;
-            if (item.depthCount || item.forwardCount())
-                item.firstCommand = commandCount++;
-        }
-        remaining = remaining.subspan(count);
+        remaining = remaining.subspan(1);
     }
 }

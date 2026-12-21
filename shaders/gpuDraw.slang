@@ -10,5 +10,5 @@ struct GpuDraw
     int vertexOffset;
     uint cameraPasses;
     uint materialIndex;
-    uint cull;
+    uint objectId;
 };

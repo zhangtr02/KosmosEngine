@@ -19,6 +19,9 @@ struct VertexOutput
     float2 uv : TEXCOORD0;
     float3 worldPosition : TEXCOORD1;
     float4 color : COLOR0;
+#ifdef PICKING
+    nointerpolation uint objectId : TEXCOORD3;
+#endif
 };
 
 [shader("vertex")]
@@ -32,6 +35,11 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
     const float4x4 transform = skinnedTransform(model, constants.jointOffset, input.joints, input.weights);
     const float4 world = mul(transform, float4(input.position + delta, 1.0));
 #ifdef PICKING
+    output.objectId = constants.objectId;
+#ifndef DIRECT_ONLY
+    if ((constants.flags & IndirectFlag) != 0)
+        output.objectId = draws[instance].objectId;
+#endif
     output.position = mul(scene.viewProjection, world);
 #else
     output.position = constants.shadowView == CameraDepthView ? mul(scene.viewProjection, world) :
@@ -56,7 +64,7 @@ float fragmentMain(VertexOutput input) : SV_Depth
     if (constants.alphaCutoff >= 0.0)
         alphaTest(sampleBaseColor(input.uv, input.color).a);
 #ifdef PICKING
-    return constants.objectId;
+    return input.objectId;
 #else
     if (constants.shadowView < 0 && constants.shadowView != SpotShadowView)
         return input.position.z;

@@ -42,7 +42,8 @@ add_shader(bindless forward STAGES vertex fragment DEFINES STANDARD_MATERIAL BIN
 # Masked materials share the standard vertex shader.
 add_shader(standard_masked forward STAGES fragment DEFINES STANDARD_MATERIAL ALPHA_MASK)
 add_shader(depth depth STAGES vertex fragment)
-add_shader(picking depth STAGES vertex fragment DEFINES PICKING DIRECT_ONLY)
+add_shader(picking depth STAGES vertex fragment DEFINES PICKING)
+add_shader(direct_picking depth STAGES vertex DEFINES PICKING DIRECT_ONLY)
 # Devices with a smaller storage buffer limit use the same vertices without the draw buffer.
 add_shader(direct_depth depth STAGES vertex DEFINES DIRECT_ONLY)
 add_shader(direct_forward forward STAGES vertex DEFINES DIRECT_ONLY)
