@@ -46,6 +46,7 @@ add_library(KosmosRenderer STATIC
     src/Renderer/SphericalHarmonics.cpp src/Renderer/SphericalHarmonics.h
     src/Renderer/RenderTypes.h src/Renderer/RenderSettings.h src/Renderer/ShaderTypes.h
     src/Renderer/RenderQueue.cpp src/Renderer/RenderQueue.h
+    src/Renderer/GpuCulling.cpp
     src/Renderer/Environment.cpp src/Renderer/Environment.h
     src/Renderer/Shadow.cpp src/Renderer/Shadow.h
     src/Renderer/RenderPasses.cpp src/Renderer/RenderResources.cpp

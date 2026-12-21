@@ -169,6 +169,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     checkVk(vkWaitForFences(context_.device, 1, &frameFence_, VK_TRUE, UINT64_MAX),
             "Wait for frame");
     const double prepareStart = glfwGetTime();
+    collectCulling();
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
@@ -217,10 +218,16 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
             instance.parts = model.draws;
             instance.definitions = model.materials;
         }
-        auto renderables = prepareRenderables(drawInstances, scene.viewProjection);
+        const uint32_t gpuLimit = settings.gpuDriven ? context_.maxCullingInputs : 0;
+        auto renderables = prepareRenderables(drawInstances, scene.viewProjection, gpuLimit);
         const auto shadowUpdates =
             shadowCache_.update(scene, renderables, camera, settings, lights);
         auto draws = buildRenderQueue(renderables, view);
+        const bool surface = scene.ssrParams.z > 0.0f;
+        if (gpuLimit)
+            draws.batchOpaque(scene.viewProjection, settings.ssao && !surface);
+        if (supportsGpuDriven())
+            prepareCulling(draws, settings.ssao || surface);
         for (const auto& instance : drawInstances)
             if (instance.source->selected)
                 draws.selectedId = instance.objectId;
@@ -342,6 +349,8 @@ void Renderer::destroy()
         vkDestroyPipeline(context_.device, ssrPipeline_, nullptr);
         vkDestroyPipeline(context_.device, postprocessPipeline_, nullptr);
         vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
+        vkDestroyPipeline(context_.device, culling_.pipeline, nullptr);
+        vkDestroyPipelineLayout(context_.device, culling_.layout, nullptr);
         vkDestroyPipelineLayout(context_.device, pipelineLayout_, nullptr);
         vkDestroyPipelineLayout(context_.device, filterPipelineLayout_, nullptr);
         vkDestroyPipelineLayout(context_.device, ssrPipelineLayout_, nullptr);
@@ -366,6 +375,11 @@ void Renderer::destroy()
         context_.destroyBuffer(jointBuffer_);
         context_.destroyBuffer(morphWeightBuffer_);
         context_.destroyBuffer(materialBuffer_);
+        if (!culling_.groups.empty())
+            vkUnmapMemory(context_.device, culling_.stats.memory);
+        context_.destroyBuffer(culling_.stats);
+        context_.destroyBuffer(culling_.inputs);
+        context_.destroyBuffer(culling_.commands);
         context_.destroyBuffer(emptyGeometryBuffer_);
         vkDestroySampler(context_.device, sampler_, nullptr);
         vkDestroySampler(context_.device, shadowSampler_, nullptr);

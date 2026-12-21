@@ -51,6 +51,8 @@ struct VulkanContext
     VkSurfaceKHR surface{};
     VkPhysicalDevice physicalDevice{};
     bool bcTextures{};
+    uint32_t maxIndirectDraws{}; // Zero keeps the direct path on unsupported devices.
+    uint32_t maxCullingInputs{};
     VkDevice device{};
     uint32_t graphicsFamily{};
     uint32_t presentFamily{};

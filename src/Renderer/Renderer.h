@@ -33,6 +33,7 @@ class Renderer
     Renderer& operator=(const Renderer&) = delete;
 
     RenderSettings settings;
+    bool supportsGpuDriven() const { return context_.maxIndirectDraws != 0; }
     const FrameProfile& lastFrame() const { return profiler_.lastFrame(); }
     void resetSettings() { settings = defaultSettings_; }
     OverlayTarget overlayTarget() const;
@@ -76,6 +77,15 @@ class Renderer
     {
         VkPipeline pipeline{};
         std::array<VkDescriptorSet, 3> sets{};
+    };
+    struct GpuCulling
+    {
+        VkPipelineLayout layout{};
+        VkPipeline pipeline{};
+        VulkanBuffer inputs, commands, stats;
+        VkDeviceSize inputBytes{}, commandBytes{}, statsBytes{};
+        std::span<const glm::uvec2> groups;
+        uint32_t count{};
     };
     struct HistoryImage
     {
@@ -125,8 +135,14 @@ class Renderer
     void createSwapchain();
     void destroySwapchain();
     void destroy();
+    void ensureStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
+                             uint32_t binding, VkMemoryPropertyFlags memory,
+                             VkBufferUsageFlags extraUsage = 0);
     void* mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
                            uint32_t binding, bool hasData);
+    void prepareCulling(const RenderQueue& draws, bool hasDepth);
+    void recordCulling(const glm::mat4& viewProjection);
+    void collectCulling();
     void uploadLights(std::span<const GpuLight> lights);
     void uploadPose(std::span<const RenderInstance> instances, size_t jointCount, size_t morphCount,
                     size_t materialCount);
@@ -144,7 +160,8 @@ class Renderer
     void recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer,
                      VkImageView cameraDepth = VK_NULL_HANDLE,
                      VkImageView surface = VK_NULL_HANDLE);
-    void recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView);
+    void recordPicking(const RenderQueue& draws, const glm::mat4& clip, VkImageView idsView,
+                       VkImageView depthView);
     void recordPickCopy(VkImage ids, VkOffset2D pixel);
     void recordTransmissionBackground(VkImage hdr);
     void updateColorLut();
@@ -175,6 +192,7 @@ class Renderer
     std::array<VkImageView, 6> pointShadowFaces_{};
     VkSampler shadowSampler_{};
     ShadowCache shadowCache_;
+    GpuCulling culling_;
     VkPipeline meteringPipeline_{};
     VulkanBuffer exposureReadback_;
     void* exposureMapped_{};

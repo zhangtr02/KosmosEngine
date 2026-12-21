@@ -36,9 +36,14 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
     VkDescriptorSet boundDescriptor{};
     VkCullModeFlags boundCull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
     VkFrontFace boundWinding = VK_FRONT_FACE_MAX_ENUM;
-    for (const auto& item : draws)
+    const bool camera = type == PipelineType::Mesh || type == PipelineType::Surface ||
+                        (type == PipelineType::Depth && shadowView == cameraDepthView);
+    while (!draws.empty())
     {
+        const auto& item = draws.front();
         const auto& renderable = *item.renderable;
+        const auto count = type == PipelineType::Depth ? item.depthCount : item.forwardCount;
+        const bool indirect = camera && count != 0;
         const auto& instance = *renderable.instance;
         const auto& part = *renderable.part;
         const auto& source = *instance.source;
@@ -97,7 +102,8 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             skinned ? instance.jointOffset + part.skin : 0,
             alphaCutoff,
             type == PipelineType::Picking ? static_cast<int32_t>(instance.objectId) : shadowView,
-            (transparent ? blendFlag : 0) | (material.unlit ? unlitFlag : 0) |
+            (indirect ? indirectFlag : 0) | (transparent ? blendFlag : 0) |
+                (material.unlit ? unlitFlag : 0) |
                 (part.flatMorphNormals ? flatMorphNormalsFlag : 0) |
                 (part.deriveTangent ? deriveTangentFlag : 0) |
                 (part.topology != PrimitiveTopology::Triangles ? nonTriangleFlag : 0) |
@@ -120,11 +126,28 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             vkCmdSetFrontFace(commandBuffer_, winding);
             boundWinding = winding;
         }
-        vkCmdDrawIndexed(commandBuffer_, part.indexCount, part.instanceCount, part.firstIndex,
-                         part.vertexOffset, part.firstInstance);
-        ++profiler_.current.meshDraws;
-        if (part.topology == PrimitiveTopology::Triangles)
-            profiler_.current.triangles += uint64_t(part.indexCount / 3) * part.instanceCount;
+        if (indirect)
+        {
+            constexpr auto stride = sizeof(VkDrawIndexedIndirectCommand);
+            for (uint32_t offset = 0; offset < count;)
+            {
+                const auto size = std::min(count - offset, context_.maxIndirectDraws);
+                vkCmdDrawIndexedIndirect(commandBuffer_, culling_.commands.handle,
+                                         (item.firstCommand + offset) * stride, size, stride);
+                ++profiler_.current.meshDraws;
+                offset += size;
+            }
+            draws = draws.subspan(count);
+        }
+        else
+        {
+            ++profiler_.current.meshDraws;
+            vkCmdDrawIndexed(commandBuffer_, part.indexCount, part.instanceCount, part.firstIndex,
+                             part.vertexOffset, part.firstInstance);
+            if (part.topology == PrimitiveTopology::Triangles)
+                profiler_.current.triangles += uint64_t(part.indexCount / 3) * part.instanceCount;
+            draws = draws.subspan(1);
+        }
     }
 }
 
@@ -173,8 +196,18 @@ void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type, uint
     vkCmdEndRendering(commandBuffer_);
 }
 
-void Renderer::recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView)
+void Renderer::recordPicking(const RenderQueue& draws, const glm::mat4& clip, VkImageView idsView,
+                             VkImageView depthView)
 {
+    // Picking stays direct. Test deferred candidates only when the editor needs object IDs.
+    std::vector<DrawItem> visible;
+    if (draws.hasDeferredCulling)
+    {
+        visible.reserve(draws.opaque.size());
+        for (const auto& item : draws.opaque)
+            if (!item.forwardCount || item.renderable->intersects(clip))
+                visible.push_back(item);
+    }
     // Single-sample visibility, independent of the scene's MSAA and depth buffer.
     VkRenderingAttachmentInfo ids{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     ids.imageView = idsView;
@@ -202,7 +235,7 @@ void Renderer::recordPicking(const RenderQueue& draws, VkImageView idsView, VkIm
     }
     vkCmdSetScissor(commandBuffer_, 0, 1, &rendering.renderArea);
     vkCmdBeginRendering(commandBuffer_, &rendering);
-    recordGeometry(draws.opaque, PipelineType::Picking);
+    recordGeometry(draws.hasDeferredCulling ? visible : draws.opaque, PipelineType::Picking);
     recordGeometry(draws.transmissive, PipelineType::Picking);
     recordGeometry(draws.blended, PipelineType::Picking);
     vkCmdEndRendering(commandBuffer_);
@@ -551,6 +584,16 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     addShadows("Directional shadows", shadows.sun);
     addShadows(shadows.localIsSpot ? "Spot shadows" : "Point shadows", shadows.local);
 
+    // Buffer dependencies are synchronized inside the pass. The graph tracks images.
+    if (culling_.count)
+        graph
+            .addPass("Culling",
+                     [&]
+                     {
+                         recordCulling(scene.viewProjection);
+                     })
+            .sideEffect();
+
     constexpr auto sampledColor = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     constexpr auto depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     const auto addFilter = [&](const char* name, const ScreenFilter& filter,
@@ -701,7 +744,8 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
             .addPass("Picking",
                      [&, pickDepth]
                      {
-                         recordPicking(draws, graph.image(ids).view, graph.image(pickDepth).view);
+                         recordPicking(draws, scene.viewProjection, graph.image(ids).view,
+                                       graph.image(pickDepth).view);
                      })
             .write(ids)
             .write(pickDepth, Usage::DepthAttachment);

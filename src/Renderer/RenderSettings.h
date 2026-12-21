@@ -40,5 +40,6 @@ struct RenderSettings
     bool shadows = true;
     bool shadowPcf = true;
     bool msaa = true;
+    bool gpuDriven = false;
     bool emissive = true;
 };

@@ -309,8 +309,9 @@ void Renderer::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits sam
             createPipeline(type);
 }
 
-void* Renderer::mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
-                                 uint32_t binding, bool hasData)
+void Renderer::ensureStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
+                                   uint32_t binding, VkMemoryPropertyFlags memory,
+                                   VkBufferUsageFlags extraUsage)
 {
     if (bytes > capacity)
     {
@@ -320,9 +321,8 @@ void* Renderer::mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, V
             throw std::runtime_error("Frame data exceeds the device storage buffer limit");
         const auto size = std::min<VkDeviceSize>(std::max(bytes, capacity * 2),
                                                  properties.limits.maxStorageBufferRange);
-        auto replacement = context_.createBuffer(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        auto replacement =
+            context_.createBuffer(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | extraUsage, memory);
         context_.destroyBuffer(buffer);
         buffer = replacement;
         capacity = size;
@@ -335,6 +335,13 @@ void* Renderer::mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, V
         write.pBufferInfo = &info;
         vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
     }
+}
+
+void* Renderer::mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
+                                 uint32_t binding, bool hasData)
+{
+    ensureStorageBuffer(buffer, capacity, bytes, binding,
+                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (!hasData)
         return nullptr;
     void* mapped = nullptr;

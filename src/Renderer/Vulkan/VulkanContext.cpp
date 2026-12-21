@@ -151,6 +151,17 @@ void VulkanContext::createDevice()
         timestampBits = families[graphics].timestampValidBits;
         timestampPeriod = properties.limits.timestampPeriod;
         bcTextures = features.features.textureCompressionBC != VK_FALSE;
+        // The shared vertex shader needs a fifth storage buffer for the per-draw data.
+        const auto& limits = properties.limits;
+        if (features.features.multiDrawIndirect && features.features.drawIndirectFirstInstance &&
+            limits.maxPerStageDescriptorStorageBuffers >= 5 &&
+            limits.maxDescriptorSetStorageBuffers >= 9)
+        {
+            maxIndirectDraws = limits.maxDrawIndirectCount;
+            maxCullingInputs = static_cast<uint32_t>(
+                std::min<uint64_t>(limits.maxStorageBufferRange / sizeof(GpuDraw),
+                                   uint64_t(limits.maxComputeWorkGroupCount[0]) * 64));
+        }
         graphicsFamily = graphics;
         presentFamily = present;
         std::cout << "Vulkan GPU: " << properties.deviceName << std::endl;
@@ -180,6 +191,8 @@ void VulkanContext::createDevice()
     features.shaderDemoteToHelperInvocation = VK_TRUE; // Slang discard keeps helper derivatives.
     VkPhysicalDeviceFeatures enabled{};
     enabled.textureCompressionBC = bcTextures;
+    enabled.multiDrawIndirect = maxIndirectDraws != 0;
+    enabled.drawIndirectFirstInstance = maxIndirectDraws != 0;
     const char* extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     info.pNext = &features;

@@ -32,6 +32,8 @@ struct Renderable
     bool doubleSided;
     bool blend;
     bool transmission;
+    bool batchable = false;
+    bool deferCull = false;
     uint32_t visibility = 0;
 
     // Material groups on a rigid node share its local bounds and transform.
@@ -47,11 +49,16 @@ struct DrawItem
 {
     const Renderable* renderable;
     float viewDepth{};
+    // Zero means direct. Depth can merge across materials, Surface uses the forward batch.
+    uint32_t forwardCount{}, depthCount{};
+    uint32_t firstCommand{};
 };
 
 struct RenderQueue
 {
     uint32_t culled = 0;
+    uint32_t commandCount = 0;
+    bool hasDeferredCulling = false;
     std::vector<DrawItem> opaque;
     std::vector<DrawItem> transmissive;
     std::vector<DrawItem> blended;
@@ -60,9 +67,10 @@ struct RenderQueue
     std::optional<glm::ivec2> pickPixel;
 
     bool needsPicking() const { return selectedId != 0 || pickPixel.has_value(); }
+    void batchOpaque(const glm::mat4& clip, bool plainDepth);
 };
 
 // Keep both the instances and renderables alive through command recording.
 std::vector<Renderable> prepareRenderables(std::span<const RenderInstance> instances,
-                                           const glm::mat4& clip);
+                                           const glm::mat4& clip, uint32_t gpuLimit);
 RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm::mat4& view);

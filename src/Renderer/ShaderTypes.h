@@ -11,13 +11,26 @@ inline constexpr int cameraDepthView = spotShadowView - 1;
 inline constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4,
                           deriveTangentFlag = 8, animatedUvFlag = 16, nonTriangleFlag = 32,
                           noNormalsFlag = 64, bc5NormalFlag = 128, authoredIblFlag = 256,
-                          materialIndexShift = 9;
+                          indirectFlag = 512, materialIndexShift = 10;
 inline constexpr uint32_t advancedTextureBase = 14;
 inline constexpr uint32_t materialBindingCount =
     advancedTextureBase + MaterialTextureCount - BaseTextureCount;
 inline constexpr uint32_t materialSamplerCount =
     materialBindingCount - 3; // Scene, SH and geometry buffers.
 inline constexpr uint32_t screenSamplerCount = 4; // AO, depth, normal/roughness and reflections.
+
+struct GpuDraw
+{
+    glm::mat4 model;
+    glm::vec3 center;
+    uint32_t indexCount;
+    glm::vec3 extent;
+    uint32_t firstIndex;
+    int32_t vertexOffset;
+    uint32_t cameraPasses; // Zero for a CPU-visible draw batched only in Depth.
+    uint32_t padding[2]{};
+};
+static_assert(sizeof(GpuDraw) == 112 && offsetof(GpuDraw, vertexOffset) == 96);
 
 struct DrawConstants
 {

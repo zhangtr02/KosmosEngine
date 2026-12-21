@@ -9,7 +9,8 @@ static const uint NonTriangleFlag = 32;
 static const uint NoNormalsFlag = 64;
 static const uint Bc5NormalFlag = 128;
 static const uint AuthoredIblFlag = 256;
-static const uint MaterialIndexShift = 9;
+static const uint IndirectFlag = 512;
+static const uint MaterialIndexShift = 10;
 
 static const uint BaseColorSlot = 0;
 static const uint NormalSlot = 1;

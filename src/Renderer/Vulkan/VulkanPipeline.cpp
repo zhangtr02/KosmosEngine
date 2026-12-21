@@ -123,15 +123,19 @@ void Renderer::createDescriptors()
     layout.pBindings = screenBindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &screenLayout_),
             "Create screen descriptor layout");
-    const std::array<VkDescriptorSetLayoutBinding, 5> frameBindings{{
+    const std::array<VkDescriptorSetLayoutBinding, 8> frameBindings{{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
+         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+        {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+        {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
     }};
-    layout.bindingCount = static_cast<uint32_t>(frameBindings.size());
+    layout.bindingCount = supportsGpuDriven() ? static_cast<uint32_t>(frameBindings.size()) : 5;
     layout.pBindings = frameBindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &frameLayout_),
             "Create frame layout");
@@ -139,7 +143,7 @@ void Renderer::createDescriptors()
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16 + screenSamplerCount},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = 13; // Frame, postprocess, SSR, seven filters, screen and two transmission sets.
@@ -410,7 +414,9 @@ void Renderer::createPipeline(PipelineType type)
                                    : ssr             ? "ssr"
                                    : bloom           ? "bloom"
                                                      : "postprocess";
-        modules[0] = loadShader(context_.device, (shader + ".vertex.spv").c_str());
+        const bool directOnly = geometry && !picking && !supportsGpuDriven();
+        const auto vertexShader = directOnly ? "direct_" + shader : shader;
+        modules[0] = loadShader(context_.device, (vertexShader + ".vertex.spv").c_str());
         const std::string fragment = type == PipelineType::StandardMasked ? "standard_masked"
                                      : surface                            ? "surface"
                                                                           : shader;

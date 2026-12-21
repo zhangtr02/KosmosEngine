@@ -396,8 +396,8 @@ void Editor::drawPerformance()
     };
     const bool geometry = ImGui::TreeNodeEx("Geometry", flags);
     drawPropertyTooltip({"Geometry",
-                         "Visibility counts camera draws. Mesh draws and triangles "
-                         "include repeated passes, excluding fullscreen and UI draws."});
+                         "Visibility counts camera draws. Mesh draws count submissions, "
+                         "including one per indirect batch. Triangles include repeated passes."});
     if (geometry)
     {
         count("Visible", profile_.visible);
@@ -493,6 +493,12 @@ void Editor::drawRenderingSettings()
                 0.5f,
                 "%.1f deg"},
                settings.environmentRotationDegrees);
+    const bool supported = renderer_.supportsGpuDriven();
+    ImGui::BeginDisabled(!supported);
+    drawPropertyCheckbox({"GPU Driven", supported ? "Cull and batch rigid meshes on the GPU."
+                                                  : "Indirect drawing unavailable on this GPU."},
+                         settings.gpuDriven);
+    ImGui::EndDisabled();
     drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
                          settings.ssao);
     drawPropertyCheckbox({"SSR", "Reflect visible objects on smooth surfaces."}, settings.ssr);
