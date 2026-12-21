@@ -217,6 +217,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
             const auto& model = models_[instance.source->model.index];
             instance.parts = model.draws;
             instance.definitions = model.materials;
+            instance.indexedMaterials = model.indexedMaterials;
         }
         const uint32_t gpuLimit = settings.gpuDriven ? context_.maxCullingInputs : 0;
         auto renderables = prepareRenderables(drawInstances, scene.viewProjection, gpuLimit);
@@ -226,6 +227,8 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         const bool surface = scene.ssrParams.z > 0.0f;
         if (gpuLimit)
             draws.batchOpaque(scene.viewProjection, settings.ssao && !surface);
+        if (draws.hasBindless && !bindlessPipelines_.front())
+            createPipeline(PipelineType::Bindless);
         if (supportsGpuDriven())
             prepareCulling(draws, settings.ssao || surface);
         for (const auto& instance : drawInstances)
@@ -337,6 +340,7 @@ void Renderer::destroy()
             destroyModel(model);
         destroyPipelines(meshPipelines_);
         destroyPipelines(standardPipelines_);
+        destroyPipelines(bindlessPipelines_);
         destroyPipelines(maskedPipelines_);
         destroyPipelines(transparentPipelines_);
         destroyPipelines(depthPipelines_);
@@ -357,6 +361,7 @@ void Renderer::destroy()
         vkDestroyPipelineLayout(context_.device, postprocessPipelineLayout_, nullptr);
         vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, descriptorLayout_, nullptr);
+        vkDestroyDescriptorSetLayout(context_.device, materialTableLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, frameLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, screenLayout_, nullptr);
         vkDestroyDescriptorSetLayout(context_.device, ssrDescriptorLayout_, nullptr);

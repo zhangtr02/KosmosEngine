@@ -74,7 +74,8 @@ VulkanBuffer VulkanContext::uploadBuffer(const void* data, VkDeviceSize size,
         barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         if (usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
         {
-            barrier.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+            barrier.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                                   VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
             barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
         }
         else

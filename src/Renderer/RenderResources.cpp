@@ -112,7 +112,7 @@ ModelHandle Renderer::uploadModel(Model&& model, const ImportProgress& progress)
         }
         if (progress)
             progress(ImportStage::Finalizing);
-        createModelDescriptors(replacement);
+        createModelDescriptors(replacement, model.scene, upload);
         if (progress)
             progress(ImportStage::Finalizing);
         std::lock_guard lock(modelsMutex_);
@@ -131,6 +131,7 @@ ModelHandle Renderer::uploadModel(Model&& model, const ImportProgress& progress)
 void Renderer::destroyModel(ModelResources& model)
 {
     vkDestroyDescriptorPool(context_.device, model.pool, nullptr);
+    context_.destroyBuffer(model.standardMaterials);
     context_.destroyImage(model.environment);
     context_.destroyBuffer(model.irradiance);
     for (const auto& entry : model.samplers)
@@ -290,6 +291,7 @@ void Renderer::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits sam
     {
         destroyPipelines(meshPipelines_);
         destroyPipelines(standardPipelines_);
+        destroyPipelines(bindlessPipelines_);
         destroyPipelines(maskedPipelines_);
         destroyPipelines(transparentPipelines_);
         sceneSamples_ = samples;

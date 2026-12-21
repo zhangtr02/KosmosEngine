@@ -18,6 +18,7 @@ inline constexpr uint32_t materialBindingCount =
 inline constexpr uint32_t materialSamplerCount =
     materialBindingCount - 3; // Scene, SH and geometry buffers.
 inline constexpr uint32_t screenSamplerCount = 4; // AO, depth, normal/roughness and reflections.
+inline constexpr uint32_t textureTableSize = 512; // Matches material.slang.
 
 struct GpuDraw
 {
@@ -27,8 +28,9 @@ struct GpuDraw
     glm::vec3 extent;
     uint32_t firstIndex;
     int32_t vertexOffset;
-    uint32_t cameraPasses; // Zero for a CPU-visible draw batched only in Depth.
-    uint32_t padding[2]{};
+    uint32_t cameraPasses; // Number of passes using the indirect command.
+    uint32_t materialIndex;
+    uint32_t cull;
 };
 static_assert(sizeof(GpuDraw) == 112 && offsetof(GpuDraw, vertexOffset) == 96);
 
@@ -57,6 +59,18 @@ struct GpuUvTransform
     glm::vec4 axes;
     glm::vec4 offset;
 };
+// Static model data, independent of the per-instance UV and extension buffer below.
+struct GpuStandardMaterial
+{
+    glm::vec4 baseColorFactor;
+    glm::vec4 materialParams;
+    glm::vec4 emissiveFactor;
+    std::array<uint32_t, BaseTextureCount> textures;
+    uint32_t flags;
+    uint32_t padding[2]{};
+};
+static_assert(sizeof(GpuStandardMaterial) == 80 && offsetof(GpuStandardMaterial, flags) == 68);
+
 struct GpuMaterial
 {
     std::array<GpuUvTransform, MaterialTextureCount> uv;

@@ -17,6 +17,7 @@ struct RenderInstance
     std::span<const MaterialValues> materials;
     std::span<const Draw> parts{};
     std::span<const Material> definitions{};
+    std::span<const uint8_t> indexedMaterials{};
 };
 
 // Frame-local data shared by camera, picking and shadow draws. Bit 0 is the camera,
@@ -34,6 +35,7 @@ struct Renderable
     bool transmission;
     bool batchable = false;
     bool deferCull = false;
+    bool indexed = false;
     uint32_t visibility = 0;
 
     // Material groups on a rigid node share its local bounds and transform.
@@ -49,8 +51,10 @@ struct DrawItem
 {
     const Renderable* renderable;
     float viewDepth{};
-    // Zero means direct. Depth can merge across materials, Surface uses the forward batch.
-    uint32_t forwardCount{}, depthCount{};
+    // A same-material batch defers culling to the GPU. Forward may combine these
+    // with CPU-visible draws, while Surface keeps the original material boundaries.
+    uint32_t sharedCount{}, depthCount{}, bindlessCount{};
+    uint32_t forwardCount() const { return bindlessCount ? bindlessCount : sharedCount; }
     uint32_t firstCommand{};
 };
 
@@ -59,6 +63,7 @@ struct RenderQueue
     uint32_t culled = 0;
     uint32_t commandCount = 0;
     bool hasDeferredCulling = false;
+    bool hasBindless = false;
     std::vector<DrawItem> opaque;
     std::vector<DrawItem> transmissive;
     std::vector<DrawItem> blended;

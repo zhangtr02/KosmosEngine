@@ -27,13 +27,20 @@ void Renderer::prepareCulling(const RenderQueue& draws, bool hasDepth)
     for (const auto& item : draws.opaque)
     {
         const auto& draw = *item.renderable;
-        if (!item.depthCount)
+        const uint32_t passes =
+            uint32_t(item.forwardCount() != 0) + uint32_t(hasDepth && item.depthCount);
+        if (!passes)
             continue;
         const auto& part = *draw.part;
-        const uint32_t passes = item.forwardCount ? 1u + hasDepth : 0u;
-        inputs[item.firstCommand] = {
-            draw.transform,  draw.bounds->center(), part.indexCount, draw.bounds->extent(),
-            part.firstIndex, part.vertexOffset,     passes};
+        inputs[item.firstCommand] = {draw.transform,
+                                     draw.bounds->center(),
+                                     part.indexCount,
+                                     draw.bounds->extent(),
+                                     part.firstIndex,
+                                     part.vertexOffset,
+                                     passes,
+                                     part.materialIndex,
+                                     uint32_t(item.sharedCount != 0)};
     }
     vkUnmapMemory(context_.device, gpu.inputs.memory);
     ensureStorageBuffer(gpu.commands, gpu.commandBytes,

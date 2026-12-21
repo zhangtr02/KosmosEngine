@@ -40,8 +40,8 @@ bool outsideFrustum(GpuDraw draw)
 void cull(uint index)
 {
     GpuDraw draw = draws[index];
-    // Depth-only commands already passed CPU culling. Forward counts its own direct draws.
-    bool culled = draw.cameraPasses != 0 && outsideFrustum(draw);
+    // Cross-material batches can also contain draws already culled by the CPU.
+    bool culled = draw.cull != 0 && outsideFrustum(draw);
 
     DrawCommand command = { draw.indexCount, culled ? 0u : 1u, draw.firstIndex,
                             draw.vertexOffset, index };
@@ -49,7 +49,7 @@ void cull(uint index)
     if (culled)
         InterlockedAdd(culledCount, 1u);
     else
-        InterlockedAdd(triangleCount, (draw.indexCount / 3) * max(1u, draw.cameraPasses));
+        InterlockedAdd(triangleCount, (draw.indexCount / 3) * draw.cameraPasses);
 }
 
 [shader("compute")]

@@ -7,7 +7,14 @@
 
 namespace
 {
-bool compatible(const Renderable& a, const Renderable& b, bool plainDepth)
+enum class Batch
+{
+    Material,
+    Depth,
+    Bindless
+};
+
+bool compatible(const Renderable& a, const Renderable& b, Batch batch)
 {
     if (a.instance->source->model.index != b.instance->source->model.index ||
         a.mirrored != b.mirrored || a.doubleSided != b.doubleSided)
@@ -17,22 +24,25 @@ bool compatible(const Renderable& a, const Renderable& b, bool plainDepth)
     const auto& right = *b.part;
     // Depth can ignore material bindings only if neither draw tests alpha.
     const auto materials = a.instance->definitions;
-    if (plainDepth && materials[left.materialIndex].alphaMode == AlphaMode::Opaque)
+    if (batch == Batch::Depth && materials[left.materialIndex].alphaMode == AlphaMode::Opaque)
         return materials[right.materialIndex].alphaMode == AlphaMode::Opaque;
 
     // Instances may share rest materials, but animated material values can differ.
-    return left.materialIndex == right.materialIndex &&
-           a.instance->materials.data() == b.instance->materials.data() &&
-           left.hasNormals == right.hasNormals && left.deriveTangent == right.deriveTangent &&
+    if (batch != Batch::Bindless && (left.materialIndex != right.materialIndex ||
+                                     a.instance->materials.data() != b.instance->materials.data()))
+        return false;
+    return left.hasNormals == right.hasNormals && left.deriveTangent == right.deriveTangent &&
            left.flatMorphNormals == right.flatMorphNormals;
 }
 
 // Merge consecutive draws only. Reordering inside a Z bucket can change coplanar pixels.
-uint32_t batchSize(std::span<const DrawItem> draws, bool plainDepth)
+uint32_t batchSize(std::span<const DrawItem> draws, Batch batch)
 {
-    const auto eligible = [plainDepth](const Renderable& item)
+    const auto eligible = [batch](const Renderable& item)
     {
-        return plainDepth ? item.batchable : item.deferCull;
+        if (batch == Batch::Bindless)
+            return item.indexed;
+        return batch == Batch::Depth ? item.batchable : item.deferCull;
     };
     const auto& first = *draws.front().renderable;
     if (!eligible(first))
@@ -41,7 +51,7 @@ uint32_t batchSize(std::span<const DrawItem> draws, bool plainDepth)
     while (count < draws.size())
     {
         const auto& next = *draws[count].renderable;
-        if (!eligible(next) || !compatible(first, next, plainDepth))
+        if (!eligible(next) || !compatible(first, next, batch))
             break;
         ++count;
     }
@@ -101,10 +111,12 @@ std::vector<Renderable> prepareRenderables(std::span<const RenderInstance> insta
             if (item.batchable)
             {
                 --gpuLimit;
+                item.indexed = !instance.indexedMaterials.empty() &&
+                               instance.indexedMaterials[part.materialIndex];
                 // Only defer likely Forward batches. Isolated materials can be rejected
                 // before sorting, but still participate in cross-material depth batches.
                 if (!result.empty() && result.back().batchable &&
-                    compatible(result.back(), item, false))
+                    compatible(result.back(), item, Batch::Material))
                     result.back().deferCull = item.deferCull = true;
             }
             result.push_back(item);
@@ -173,11 +185,11 @@ void RenderQueue::batchOpaque(const glm::mat4& clip, bool plainDepth)
         size_t kept = 0;
         while (!remaining.empty())
         {
-            const auto count = batchSize(remaining, false);
+            const auto count = batchSize(remaining, Batch::Material);
             for (auto item : remaining.first(count))
             {
                 if (count > 1)
-                    item.forwardCount = count;
+                    item.sharedCount = count;
                 else if (item.renderable->deferCull && !item.renderable->intersects(clip))
                 {
                     ++culled;
@@ -189,23 +201,37 @@ void RenderQueue::batchOpaque(const glm::mat4& clip, bool plainDepth)
         }
         opaque.resize(kept);
     }
-    else if (!plainDepth)
-        return;
 
-    // Depth batches are supersets of Forward batches. Assign one slot per draw
-    // in the shared command buffer and skip direct-only draws.
+    // Only widen batches after CPU culling. Offscreen singletons must not come
+    // back just because the model happens to support descriptor indexing.
     auto remaining = std::span(opaque);
     while (!remaining.empty())
     {
-        const auto count =
-            plainDepth ? batchSize(remaining, true) : std::max(1u, remaining.front().forwardCount);
-        if (count > 1)
+        auto& first = remaining.front();
+        const auto count = first.renderable->indexed ? batchSize(remaining, Batch::Bindless)
+                                                     : std::max(1u, first.sharedCount);
+        if (count > 1 && count > first.sharedCount)
         {
+            hasBindless = true;
             for (auto& item : remaining.first(count))
-            {
+                item.bindlessCount = count;
+        }
+        remaining = remaining.subspan(count);
+    }
+
+    // Depth can merge opaque materials. SSR Surface still samples the original
+    // material. Both passes share one compact sequence of commands with Forward.
+    remaining = std::span(opaque);
+    while (!remaining.empty())
+    {
+        const auto count = plainDepth ? batchSize(remaining, Batch::Depth)
+                                      : std::max(1u, remaining.front().sharedCount);
+        for (auto& item : remaining.first(count))
+        {
+            if (count > 1)
                 item.depthCount = count;
+            if (item.depthCount || item.forwardCount())
                 item.firstCommand = commandCount++;
-            }
         }
         remaining = remaining.subspan(count);
     }

@@ -33,7 +33,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                             &frameSet_, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
     const ModelResources* boundModel = nullptr;
-    VkDescriptorSet boundDescriptor{};
+    VkDescriptorSet boundDescriptor{}, boundTable{};
     VkCullModeFlags boundCull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
     VkFrontFace boundWinding = VK_FRONT_FACE_MAX_ENUM;
     const bool camera = type == PipelineType::Mesh || type == PipelineType::Surface ||
@@ -42,7 +42,8 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
     {
         const auto& item = draws.front();
         const auto& renderable = *item.renderable;
-        const auto count = type == PipelineType::Depth ? item.depthCount : item.forwardCount;
+        const bool bindless = type == PipelineType::Mesh && item.bindlessCount;
+        const auto count = type == PipelineType::Mesh ? item.forwardCount() : item.depthCount;
         const bool indirect = camera && count != 0;
         const auto& instance = *renderable.instance;
         const auto& part = *renderable.part;
@@ -57,7 +58,17 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         const auto topology = static_cast<size_t>(part.topology);
         auto pipeline = depthOnly ? opaqueDepth : pipelines[topology];
         // Index zero uses default material extensions. Animated UVs also need the full path.
-        if (type == PipelineType::Mesh && materialIndex == 0)
+        if (bindless)
+        {
+            pipeline = bindlessPipelines_[topology];
+            if (model.materialTable != boundTable)
+            {
+                boundTable = model.materialTable;
+                vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                        pipelineLayout_, 4, 1, &boundTable, 0, nullptr);
+            }
+        }
+        else if (type == PipelineType::Mesh && materialIndex == 0)
             pipeline = material.alphaMode == AlphaMode::Mask ? maskedPipelines_[topology]
                                                              : standardPipelines_[topology];
         if (pipeline != boundPipeline)
@@ -92,7 +103,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         // A blended pixel has no unique owner. Pick the nearest non-negligible layer.
         if (type == PipelineType::Picking && material.alphaMode == AlphaMode::Blend)
             alphaCutoff = 0.01f;
-        const DrawConstants constants{
+        DrawConstants constants{
             renderable.transform,
             values.baseColorFactor,
             glm::vec4(values.normalScale, values.metallicFactor, values.roughnessFactor,
@@ -117,6 +128,13 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             part.morphCount
                 ? instance.morphOffset + source.model.scene->nodes[part.node].morphOffset
                 : 0};
+        if (bindless)
+        {
+            // Only the editor multipliers are shared by the whole material batch.
+            constants.materialParams.w = settings.ambientOcclusion ? 1.0f : 0.0f;
+            constants.emissiveFactor =
+                glm::vec3(settings.emissive ? settings.emissiveStrength : 0.0f);
+        }
         vkCmdPushConstants(commandBuffer_, pipelineLayout_,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(constants), &constants);
@@ -205,7 +223,7 @@ void Renderer::recordPicking(const RenderQueue& draws, const glm::mat4& clip, Vk
     {
         visible.reserve(draws.opaque.size());
         for (const auto& item : draws.opaque)
-            if (!item.forwardCount || item.renderable->intersects(clip))
+            if (!item.sharedCount || item.renderable->intersects(clip))
                 visible.push_back(item);
     }
     // Single-sample visibility, independent of the scene's MSAA and depth buffer.

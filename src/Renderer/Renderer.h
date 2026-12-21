@@ -61,6 +61,7 @@ class Renderer
     {
         Mesh,
         Standard,
+        Bindless,
         StandardMasked,
         Transparent,
         Picking,
@@ -113,6 +114,9 @@ class Renderer
         std::vector<Draw> draws;
         VkDescriptorPool pool{};
         std::vector<VkDescriptorSet> sets;
+        VulkanBuffer standardMaterials;
+        VkDescriptorSet materialTable{};
+        std::vector<uint8_t> indexedMaterials;
     };
     VulkanImage createTexture(const TextureSource& source, const UploadCommands& upload);
     void createEnvironment();
@@ -122,7 +126,11 @@ class Renderer
     void createDescriptors();
     void writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
                            VkSampler sampler);
-    void createModelDescriptors(ModelResources& model);
+    VkSampler materialSampler(ModelResources& model, const TextureSampler& state);
+    void createMaterialTable(ModelResources& model, const ModelScene& scene,
+                             const UploadCommands& upload);
+    void createModelDescriptors(ModelResources& model, const ModelScene& scene,
+                                const UploadCommands& upload);
     void destroyModel(ModelResources& model);
     void createShadowResources();
     void createPipeline(PipelineType type);
@@ -228,6 +236,7 @@ class Renderer
     VkSampler linearMipSampler_{};
     VkSampler sampler_{};
     VkDescriptorSetLayout descriptorLayout_{};
+    VkDescriptorSetLayout materialTableLayout_{};
     VkDescriptorSetLayout frameLayout_{};
     VkDescriptorPool descriptorPool_{};
     VkDescriptorSet frameSet_{};
@@ -235,6 +244,7 @@ class Renderer
     VkPipelineLayout pipelineLayout_{};
     TopologyPipelines meshPipelines_{}; // Full material extensions and transmission.
     TopologyPipelines standardPipelines_{};
+    TopologyPipelines bindlessPipelines_{};
     TopologyPipelines maskedPipelines_{};
     TopologyPipelines transparentPipelines_{};
     TopologyPipelines pickingPipelines_{};

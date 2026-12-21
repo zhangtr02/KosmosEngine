@@ -9,5 +9,6 @@ struct GpuDraw
     uint firstIndex;
     int vertexOffset;
     uint cameraPasses;
-    uint padding0, padding1;
+    uint materialIndex;
+    uint cull;
 };

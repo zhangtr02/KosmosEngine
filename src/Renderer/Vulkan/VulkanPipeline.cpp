@@ -93,6 +93,18 @@ void Renderer::createDescriptors()
     layout.pBindings = bindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &descriptorLayout_),
             "Create descriptor layout");
+    if (context_.bindless)
+    {
+        const VkDescriptorSetLayoutBinding table[] = {
+            {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+            {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, textureTableSize,
+             VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        info.bindingCount = 2;
+        info.pBindings = table;
+        checkVk(vkCreateDescriptorSetLayout(context_.device, &info, nullptr, &materialTableLayout_),
+                "Create material table layout");
+    }
     // SSR reads depth, scene uniforms, normal/roughness, Hi-Z and previous HDR.
     layout.bindingCount = 5;
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &ssrDescriptorLayout_),
@@ -206,16 +218,138 @@ void Renderer::writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageV
     vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
 }
 
-void Renderer::createModelDescriptors(ModelResources& model)
+VkSampler Renderer::materialSampler(ModelResources& model, const TextureSampler& state)
+{
+    if (state == TextureSampler{})
+        return sampler_;
+    const auto found = std::ranges::find_if(model.samplers,
+                                            [&](const auto& entry)
+                                            {
+                                                return entry.first == state;
+                                            });
+    if (found != model.samplers.end())
+        return found->second;
+
+    const auto addressMode = [](TextureWrap wrap)
+    {
+        switch (wrap)
+        {
+        case TextureWrap::MirroredRepeat:
+            return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+        case TextureWrap::ClampToEdge:
+            return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        default:
+            return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        }
+    };
+    VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    info.magFilter = state.nearestMag ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+    info.minFilter = state.nearestMin ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+    info.mipmapMode = state.mip == MipFilter::Linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR
+                                                     : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    info.addressModeU = addressMode(state.wrapU);
+    info.addressModeV = addressMode(state.wrapV);
+    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    // A positive clamp keeps minification active while choosing mip level zero.
+    info.maxLod = state.mip == MipFilter::None ? 0.25f : VK_LOD_CLAMP_NONE;
+    auto& handle = model.samplers.emplace_back(state, VK_NULL_HANDLE).second;
+    checkVk(vkCreateSampler(context_.device, &info, nullptr, &handle), "Create material sampler");
+    return handle;
+}
+
+void Renderer::createMaterialTable(ModelResources& model, const ModelScene& scene,
+                                   const UploadCommands& upload)
+{
+    // Keep the original material index so the same Draw works with either binding path.
+    const auto bytes = model.materials.size() * sizeof(GpuStandardMaterial);
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(context_.physicalDevice, &properties);
+    if (bytes > properties.limits.maxStorageBufferRange)
+        return;
+
+    std::vector<uint8_t> indexed(model.materials.size());
+    for (size_t i = 0; i < indexed.size(); ++i)
+    {
+        const auto& m = model.materials[i];
+        indexed[i] = m.alphaMode == AlphaMode::Opaque && !m.gpuIndex && !m.animatedUv;
+    }
+    // A base color track can animate a standard material without an extension buffer.
+    for (const auto& clip : scene.clips)
+        for (const auto& track : clip.tracks)
+            if (track.binding.target == AnimationTarget::BaseColor)
+                indexed[track.binding.index] = false;
+
+    std::vector<GpuStandardMaterial> materials(indexed.size());
+    std::vector<VkDescriptorImageInfo> images;
+    for (size_t i = 0; i < indexed.size(); ++i)
+    {
+        if (!indexed[i])
+            continue;
+        const auto& m = model.materials[i];
+        auto& gpu = materials[i];
+        gpu.baseColorFactor = m.baseColorFactor;
+        gpu.materialParams = {m.normalScale, m.metallicFactor, m.roughnessFactor,
+                              m.occlusionStrength};
+        gpu.emissiveFactor = glm::vec4(m.emissiveFactor * m.emissiveStrength, 0.0f);
+        const bool bc5 =
+            model.textures[m.textures[NormalSlot].image].format == VK_FORMAT_BC5_UNORM_BLOCK;
+        gpu.flags = (m.unlit ? unlitFlag : 0) | (bc5 ? bc5NormalFlag : 0);
+        for (size_t slot = 0; slot < BaseTextureCount; ++slot)
+        {
+            const auto& texture = m.textures[slot];
+            const auto view = model.textures[texture.image].view;
+            const auto sampler = materialSampler(model, texture.sampler);
+            const auto entry =
+                std::ranges::find_if(images,
+                                     [&](const auto& image)
+                                     {
+                                         return image.imageView == view && image.sampler == sampler;
+                                     });
+            gpu.textures[slot] = static_cast<uint32_t>(entry - images.begin());
+            if (entry == images.end())
+            {
+                if (images.size() == textureTableSize)
+                    return; // Keep the per-material sets for the entire model.
+                images.push_back({sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+            }
+        }
+    }
+    if (images.empty())
+        return;
+
+    // Populate all slots so the device needs neither partial binding nor update-after-bind.
+    images.resize(textureTableSize, images.front());
+    model.standardMaterials =
+        context_.uploadBuffer(materials.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, upload);
+    VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    allocate.descriptorPool = model.pool;
+    allocate.descriptorSetCount = 1;
+    allocate.pSetLayouts = &materialTableLayout_;
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &model.materialTable),
+            "Allocate material table");
+    const VkDescriptorBufferInfo buffer{model.standardMaterials.handle, 0, bytes};
+    const VkWriteDescriptorSet writes[] = {
+        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, model.materialTable, 0, 0, 1,
+         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffer, nullptr},
+        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, model.materialTable, 1, 0,
+         textureTableSize, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images.data(), nullptr,
+         nullptr}};
+    vkUpdateDescriptorSets(context_.device, 2, writes, 0, nullptr);
+    model.indexedMaterials = std::move(indexed);
+}
+
+void Renderer::createModelDescriptors(ModelResources& model, const ModelScene& scene,
+                                      const UploadCommands& upload)
 {
     const auto count = static_cast<uint32_t>(model.materials.size());
     const std::array<VkDescriptorPoolSize, 3> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count * materialSamplerCount},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+         count * materialSamplerCount + (context_.bindless ? textureTableSize : 0)},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count * 2},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, count},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, count + context_.bindless},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = count;
+    pool.maxSets = count + context_.bindless;
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &model.pool),
@@ -249,45 +383,6 @@ void Renderer::createModelDescriptors(ModelResources& model)
                                             VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
     const VkDescriptorImageInfo spotShadow{shadowSampler_, spotShadowMap_.view,
                                            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
-    const auto getSampler = [&](const TextureSampler& state)
-    {
-        if (state == TextureSampler{})
-            return sampler_;
-        const auto found = std::ranges::find_if(model.samplers,
-                                                [&](const auto& entry)
-                                                {
-                                                    return entry.first == state;
-                                                });
-        if (found != model.samplers.end())
-            return found->second;
-
-        const auto addressMode = [](TextureWrap wrap)
-        {
-            switch (wrap)
-            {
-            case TextureWrap::MirroredRepeat:
-                return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
-            case TextureWrap::ClampToEdge:
-                return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-            default:
-                return VK_SAMPLER_ADDRESS_MODE_REPEAT;
-            }
-        };
-        VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        info.magFilter = state.nearestMag ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-        info.minFilter = state.nearestMin ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-        info.mipmapMode = state.mip == MipFilter::Linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR
-                                                         : VK_SAMPLER_MIPMAP_MODE_NEAREST;
-        info.addressModeU = addressMode(state.wrapU);
-        info.addressModeV = addressMode(state.wrapV);
-        info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        // A positive clamp keeps minification active while choosing mip level zero.
-        info.maxLod = state.mip == MipFilter::None ? 0.25f : VK_LOD_CLAMP_NONE;
-        auto& handle = model.samplers.emplace_back(state, VK_NULL_HANDLE).second;
-        checkVk(vkCreateSampler(context_.device, &info, nullptr, &handle),
-                "Create material sampler");
-        return handle;
-    };
     for (size_t i = 0; i < model.materials.size(); ++i)
     {
         const auto& material = model.materials[i];
@@ -295,7 +390,8 @@ void Renderer::createModelDescriptors(ModelResources& model)
         for (size_t slot = 0; slot < materialImages.size(); ++slot)
         {
             const auto& texture = material.textures[slot];
-            materialImages[slot] = {getSampler(texture.sampler), model.textures[texture.image].view,
+            materialImages[slot] = {materialSampler(model, texture.sampler),
+                                    model.textures[texture.image].view,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
         std::array<const VkDescriptorImageInfo*, materialBindingCount> images{
@@ -338,6 +434,8 @@ void Renderer::createModelDescriptors(ModelResources& model)
         vkUpdateDescriptorSets(context_.device, static_cast<uint32_t>(writes.size()), writes.data(),
                                0, nullptr);
     }
+    if (context_.bindless)
+        createMaterialTable(model, scene, upload);
 }
 
 Renderer::TopologyPipelines& Renderer::geometryPipelines(PipelineType type)
@@ -348,6 +446,8 @@ Renderer::TopologyPipelines& Renderer::geometryPipelines(PipelineType type)
         return meshPipelines_;
     case PipelineType::Standard:
         return standardPipelines_;
+    case PipelineType::Bindless:
+        return bindlessPipelines_;
     case PipelineType::StandardMasked:
         return maskedPipelines_;
     case PipelineType::Transparent:
@@ -365,7 +465,9 @@ Renderer::TopologyPipelines& Renderer::geometryPipelines(PipelineType type)
 
 void Renderer::createPipeline(PipelineType type)
 {
-    const bool standard = type == PipelineType::Standard || type == PipelineType::StandardMasked;
+    const bool bindless = type == PipelineType::Bindless;
+    const bool standard =
+        bindless || type == PipelineType::Standard || type == PipelineType::StandardMasked;
     const bool transparent = type == PipelineType::Transparent;
     const bool mesh = type == PipelineType::Mesh || standard || transparent;
     const bool picking = type == PipelineType::Picking;
@@ -390,8 +492,8 @@ void Renderer::createPipeline(PipelineType type)
             0, filter ? uint32_t(sizeof(glm::vec4)) : uint32_t(sizeof(DrawConstants))};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         const std::array sceneLayouts{descriptorLayout_, frameLayout_, filterDescriptorLayout_,
-                                      screenLayout_};
-        layout.setLayoutCount = geometry ? static_cast<uint32_t>(sceneLayouts.size()) : 1;
+                                      screenLayout_, materialTableLayout_};
+        layout.setLayoutCount = geometry ? (context_.bindless ? 5u : 4u) : 1u;
         layout.pSetLayouts = filter        ? &filterDescriptorLayout_
                              : ssr         ? &ssrDescriptorLayout_
                              : postprocess ? &postprocessDescriptorLayout_
@@ -405,7 +507,8 @@ void Renderer::createPipeline(PipelineType type)
     std::array<VkShaderModule, 2> modules{};
     try
     {
-        const std::string shader = standard          ? "standard"
+        const std::string shader = bindless          ? "bindless"
+                                   : standard        ? "standard"
                                    : depthOnly       ? "depth"
                                    : picking         ? "picking"
                                    : mesh || surface ? "forward"
@@ -535,7 +638,7 @@ void Renderer::createPipeline(PipelineType type)
                                             VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
                                             VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
             static_assert(topologies.size() == TopologyPipelines{}.size());
-            for (size_t i = 0; i < pipelines.size(); ++i)
+            for (size_t i = 0; i < (bindless ? 1u : pipelines.size()); ++i)
             {
                 assembly.topology = topologies[i];
                 checkVk(vkCreateGraphicsPipelines(context_.device, VK_NULL_HANDLE, 1, &info,

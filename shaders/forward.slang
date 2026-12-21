@@ -36,6 +36,9 @@ struct VertexOutput
     float4 normalMetalUV : TEXCOORD4;
     float4 occlusionEmissiveUV : TEXCOORD5;
     float4 color : COLOR0;
+#ifdef BINDLESS
+    nointerpolation uint materialIndex : TEXCOORD6;
+#endif
 #ifndef STANDARD_MATERIAL
     float4 advancedUv[AdvancedUvPairs] : TEXCOORD6;
     float3 inverseX : TEXCOORD14;
@@ -44,10 +47,12 @@ struct VertexOutput
 #endif
 };
 
+#ifndef BINDLESS
 [[vk::binding(2, 0)]] Sampler2D normalMap;
 [[vk::binding(3, 0)]] Sampler2D metallicRoughnessMap;
 [[vk::binding(8, 0)]] Sampler2D occlusionMap;
 [[vk::binding(10, 0)]] Sampler2D emissiveMap;
+#endif
 [[vk::binding(14, 0)]] Sampler2D specularMap;
 [[vk::binding(15, 0)]] Sampler2D specularColorMap;
 [[vk::binding(16, 0)]] Sampler2D clearcoatMap;
@@ -94,6 +99,9 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
 {
     pointSize = 1.0;
     VertexOutput output;
+#ifdef BINDLESS
+    output.materialIndex = draws[instance].materialIndex;
+#endif
     const MorphDelta morph = morphVertex(input.morph, constants.morphWeightOffset);
     const float4x4 model = instancedTransform(constants.model, instance);
     const float4x4 transform = skinnedTransform(model, constants.jointOffset, input.joints, input.weights);
@@ -188,29 +196,45 @@ float3 mappedNormal(float3 normal, TangentFrame frame, float3 sample, float scal
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
 {
+#ifdef BINDLESS
+    // Each indirect subdraw has one instance and one dynamically uniform material index.
+    const GpuStandardMaterial m = standardMaterials[input.materialIndex];
+    const uint flags = (constants.flags & ~(UnlitFlag | Bc5NormalFlag)) | m.flags;
+    const float4 params = float4(m.materialParams.xyz, m.materialParams.w * constants.materialParams.w);
+    const float3 emission = m.emissiveFactor.rgb * constants.emissiveFactor;
+    const float4 color = textureTable[m.textureIndices.x].Sample(input.baseUV) * m.baseColorFactor * input.color;
+    Sampler2D normalMap = textureTable[m.textureIndices.y];
+    Sampler2D metallicRoughnessMap = textureTable[m.textureIndices.z];
+    Sampler2D occlusionMap = textureTable[m.textureIndices.w];
+    Sampler2D emissiveMap = textureTable[m.emissiveTexture];
+#else
+    const uint flags = constants.flags;
+    const float4 params = constants.materialParams;
+    const float3 emission = constants.emissiveFactor;
     const float4 color = sampleBaseColor(input.baseUV, input.color);
+#endif
 #if !defined(STANDARD_MATERIAL) || defined(ALPHA_MASK)
     alphaTest(color.a);
 #endif
 #ifdef SSR_SURFACE
     // Non-reflective surfaces still occlude rays. Zero roughness marks an invalid receiver.
-    if ((constants.flags & (UnlitFlag | NoNormalsFlag)) != 0)
+    if ((flags & (UnlitFlag | NoNormalsFlag)) != 0)
         return 0.0;
 #else
-    const float outputAlpha = (constants.flags & BlendFlag) != 0 ? color.a : 1.0;
-    if ((constants.flags & UnlitFlag) != 0)
+    const float outputAlpha = (flags & BlendFlag) != 0 ? color.a : 1.0;
+    if ((flags & UnlitFlag) != 0)
         return float4(color.rgb, outputAlpha);
-    const float3 emissive = any(constants.emissiveFactor != 0.0)
-        ? emissiveMap.Sample(input.occlusionEmissiveUV.zw).rgb * constants.emissiveFactor : 0.0;
-    if ((constants.flags & NoNormalsFlag) != 0)
+    const float3 emissive = any(emission != 0.0)
+        ? emissiveMap.Sample(input.occlusionEmissiveUV.zw).rgb * emission : 0.0;
+    if ((flags & NoNormalsFlag) != 0)
         return float4(color.rgb + emissive, outputAlpha);
 #endif
-    const bool triangles = (constants.flags & NonTriangleFlag) == 0;
+    const bool triangles = (flags & NonTriangleFlag) == 0;
     const bool useNormalTextures = triangles || input.worldTangent.w != 0.0;
     const float faceSign = !triangles || frontFacing ? 1.0 : -1.0;
     const float3 dx = ddx(input.worldPosition), dy = ddy(input.worldPosition);
     float3 geometricNormal = normalize(input.worldNormal);
-    if ((constants.flags & FlatMorphNormalsFlag) != 0)
+    if ((flags & FlatMorphNormalsFlag) != 0)
     {
         const float3 faceNormal = cross(dy, dx);
         if (dot(faceNormal, faceNormal) > 0.0)
@@ -219,20 +243,20 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     Surface surface = (Surface)0;
     surface.color = color.rgb;
     surface.normal = geometricNormal;
-    if (useNormalTextures && constants.materialParams.x != 0.0)
+    if (useNormalTextures && params.x != 0.0)
     {
         const float2 uv = input.normalMetalUV.xy;
         const TangentFrame frame = tangentFrame(geometricNormal, input.worldTangent, dx, dy,
                                                ddx(uv), ddy(uv),
-                                               (constants.flags & DeriveTangentFlag) != 0);
+                                               (flags & DeriveTangentFlag) != 0);
         float3 texel = normalMap.Sample(uv).xyz;
-        if ((constants.flags & Bc5NormalFlag) != 0)
+        if ((flags & Bc5NormalFlag) != 0)
         {
             const float2 xy = texel.xy * 2.0 - 1.0;
             texel = float3(texel.xy,
                            sqrt(saturate(1.0 - dot(xy, xy))) * 0.5 + 0.5);
         }
-        surface.normal = mappedNormal(geometricNormal, frame, texel, constants.materialParams.x);
+        surface.normal = mappedNormal(geometricNormal, frame, texel, params.x);
     }
     const AdvancedMaterial material = readAdvancedMaterial();
     const float4 packedPbr = metallicRoughnessMap.Sample(input.normalMetalUV.zw);
@@ -245,14 +269,14 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     }
     else
     {
-        surface.metallic = saturate(packedPbr.b * constants.materialParams.y);
-        surface.roughness = clamp(packedPbr.g * constants.materialParams.z, 0.045, 1.0);
+        surface.metallic = saturate(packedPbr.b * params.y);
+        surface.roughness = clamp(packedPbr.g * params.z, 0.045, 1.0);
         const float ior = max(material.workflow.x, 0.0);
         const float ratio = (ior - 1.0) / (ior + 1.0);
         float3 specularColor = material.specular.rgb;
         float weight = material.specular.a;
 #ifndef STANDARD_MATERIAL
-        if ((constants.flags >> MaterialIndexShift) != 0)
+        if ((flags >> MaterialIndexShift) != 0)
         {
             specularColor *= specularColorMap.Sample(extraUv(input, SpecularColorSlot)).rgb;
             weight *= specularMap.Sample(extraUv(input, SpecularSlot)).a;
@@ -373,12 +397,12 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
 #endif
     float3 radiance = 0.0;
     // Only opaque and masked surfaces participate in the camera depth pass.
-    const bool inDepth = (constants.flags & BlendFlag) == 0 && material.transmission.x == 0.0;
+    const bool inDepth = (flags & BlendFlag) == 0 && material.transmission.x == 0.0;
     const bool useSsr = inDepth && scene.ssrParams.z > 0.0 && surface.roughness < SsrRoughnessLimit;
     if (any(scene.lighting.xz > 0.0) || useSsr)
     {
-        const float baked = constants.materialParams.w > 0.0
-            ? lerp(1.0, occlusionMap.Sample(input.occlusionEmissiveUV.xy).r, constants.materialParams.w)
+        const float baked = params.w > 0.0
+            ? lerp(1.0, occlusionMap.Sample(input.occlusionEmissiveUV.xy).r, params.w)
             : 1.0;
         const bool useSsao = inDepth && scene.renderOptions.w != 0;
         const float visibility = useSsao ? screenVisibility(input.worldPosition) : 1.0;

@@ -158,6 +158,16 @@ void VulkanContext::createDevice()
             limits.maxDescriptorSetStorageBuffers >= 9)
         {
             maxIndirectDraws = limits.maxDrawIndirectCount;
+            // Set 4 adds a fragment SSBO and a fully populated combined sampler array.
+            constexpr auto totalSamplers = samplers + textureTableSize;
+            bindless = features.features.shaderSampledImageArrayDynamicIndexing &&
+                       limits.maxBoundDescriptorSets >= 5 &&
+                       limits.maxPerStageDescriptorSamplers >= totalSamplers &&
+                       limits.maxPerStageDescriptorSampledImages >= totalSamplers &&
+                       limits.maxDescriptorSetSamplers >= totalSamplers &&
+                       limits.maxDescriptorSetSampledImages >= totalSamplers &&
+                       limits.maxDescriptorSetStorageBuffers >= 10 &&
+                       limits.maxPerStageResources >= totalSamplers + 6;
             maxCullingInputs = static_cast<uint32_t>(
                 std::min<uint64_t>(limits.maxStorageBufferRange / sizeof(GpuDraw),
                                    uint64_t(limits.maxComputeWorkGroupCount[0]) * 64));
@@ -193,6 +203,7 @@ void VulkanContext::createDevice()
     enabled.textureCompressionBC = bcTextures;
     enabled.multiDrawIndirect = maxIndirectDraws != 0;
     enabled.drawIndirectFirstInstance = maxIndirectDraws != 0;
+    enabled.shaderSampledImageArrayDynamicIndexing = bindless;
     const char* extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     info.pNext = &features;

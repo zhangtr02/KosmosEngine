@@ -56,6 +56,22 @@ struct DrawConstants
 [[vk::push_constant]] ConstantBuffer<DrawConstants> constants;
 [[vk::binding(0, 0)]] Sampler2D albedo;
 
+#ifdef BINDLESS
+struct GpuStandardMaterial
+{
+    float4 baseColorFactor;
+    float4 materialParams;
+    float4 emissiveFactor;
+    uint4 textureIndices;
+    uint emissiveTexture;
+    uint flags;
+    uint2 padding;
+};
+
+[[vk::binding(0, 4)]] StructuredBuffer<GpuStandardMaterial> standardMaterials;
+[[vk::binding(1, 4)]] Sampler2D textureTable[512];
+#endif
+
 struct GpuUvTransform
 {
     float4 axes;
