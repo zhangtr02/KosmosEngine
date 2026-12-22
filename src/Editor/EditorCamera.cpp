@@ -23,6 +23,15 @@ EditorCamera::EditorCamera()
     pitch_ = glm::degrees(glm::asin(direction.y));
 }
 
+void EditorCamera::setPose(const CameraPose& pose)
+{
+    *this = EditorCamera{};
+    position_ = pose.position;
+    yaw_ = pose.yaw;
+    pitch_ = pose.pitch;
+    nearPlane_ = pose.nearPlane;
+}
+
 glm::vec3 EditorCamera::forward() const
 {
     const float yaw = glm::radians(yaw_);

@@ -39,7 +39,7 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
 
 add_library(KosmosScene STATIC
     src/Scene/Scene.cpp src/Scene/Scene.h src/Scene/ModelInstance.h
-    src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h)
+    src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h src/Scene/SceneSettings.h)
 target_link_libraries(KosmosScene PUBLIC KosmosAssets PRIVATE nlohmann_json::nlohmann_json)
 
 add_library(KosmosRenderer STATIC

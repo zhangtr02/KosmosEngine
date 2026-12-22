@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Scene/SceneSettings.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
@@ -9,6 +10,8 @@ class EditorCamera
 {
   public:
     EditorCamera();
+    CameraPose pose() const { return {position_, yaw_, pitch_, nearPlane_}; }
+    void setPose(const CameraPose& pose);
     void frameModel(glm::vec3 center, float radius, float aspect, float verticalFovDegrees);
     void update(GLFWwindow* window, float deltaTime, float navigationDistance, float panPixelScale,
                 float wheel, bool captureMouse, bool captureKeyboard);

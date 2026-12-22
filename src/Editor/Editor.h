@@ -2,7 +2,7 @@
 
 #include "EditorCamera.h"
 #include "Renderer.h"
-#include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
 #include "TransformGizmo.h"
 
 #include <atomic>
@@ -45,7 +45,7 @@ class Editor
     std::filesystem::path chooseFile(FileAction action);
     bool drawFileMenu();
     bool saveScene(bool saveAs);
-    void replaceScene(Scene scene, std::filesystem::path path);
+    void replaceScene(SceneDocument document, std::filesystem::path path);
     void updateTitle();
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
@@ -75,7 +75,7 @@ class Editor
     OverlayTarget overlay_{};
     std::atomic<ImportStage> importStage_{ImportStage::Reading};
     std::atomic<bool> stopImport_{false};
-    std::future<std::optional<Scene>> importJob_;
+    std::future<std::optional<SceneDocument>> importJob_;
     std::vector<Asset> pendingAssets_; // Only the worker writes until the future is ready.
     std::filesystem::path openingScene_;
     std::string importName_;
@@ -87,6 +87,7 @@ class Editor
     FileAction pendingAction_ = FileAction::None;
     bool dirty_ = false;
     bool frameScene_ = false;
+    bool sceneJustLoaded_ = false;
     std::optional<size_t> selectedAsset_;
     Entity selected_;
     size_t metadataAsset_ = 0;

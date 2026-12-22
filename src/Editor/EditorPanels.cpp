@@ -476,6 +476,7 @@ void Editor::drawPerformance()
 
 void Editor::drawRenderingSettings()
 {
+    const auto before = renderer_.sceneSettings();
     auto& settings = renderer_.settings;
     auto& exposure = settings.exposure;
     ImGui::SeparatorText("Camera");
@@ -523,7 +524,7 @@ void Editor::drawRenderingSettings()
     float sunKlux = settings.sunIntensity / 1000.0f;
     if (drawNumber({{"Sun", "Editor sun in kilolux. The strongest directional light wins."},
                     0.0f,
-                    150.0f,
+                    std::max(150.0f, renderer_.defaultSettings().sunIntensity / 1000.0f),
                     0.5f,
                     "%.1f klx"},
                    sunKlux))
@@ -575,4 +576,6 @@ void Editor::drawRenderingSettings()
     drawPropertyCheckbox({"Bloom", "Glow around bright pixels."}, settings.bloom);
     if (drawPropertyButton({"Reset##Rendering", "Restore rendering defaults."}))
         renderer_.resetSettings();
+    if (before != renderer_.sceneSettings())
+        dirty_ = true;
 }

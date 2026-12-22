@@ -1,15 +1,7 @@
 #pragma once
 
+#include "Scene/SceneSettings.h"
 #include <optional>
-
-struct ExposureSettings
-{
-    bool automatic = true;
-    float compensation = 0.7f; // Stops, applied only to automatic exposure.
-    float aperture = 16.0f;    // f-number
-    float shutterSeconds = 1.0f / 125.0f;
-    float iso = 100.0f;
-};
 
 class Exposure
 {

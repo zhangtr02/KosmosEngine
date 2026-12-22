@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Exposure.h"
 #include "FrameProfiler.h"
 #include "LightClusters.h"
 #include "RenderQueue.h"
@@ -35,7 +36,9 @@ class Renderer
     RenderSettings settings;
     bool supportsGpuDriven() const { return context_.maxIndirectDraws != 0; }
     const FrameProfile& lastFrame() const { return profiler_.lastFrame(); }
-    void resetSettings() { settings = defaultSettings_; }
+    const SceneSettings& defaultSettings() const { return defaultSettings_; }
+    SceneSettings& sceneSettings() { return settings; }
+    void resetSettings() { sceneSettings() = defaultSettings_; }
     void resetSceneHistory();
     OverlayTarget overlayTarget() const;
     ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
@@ -227,7 +230,7 @@ class Renderer
     ScreenFilter bloom_;
     std::vector<ModelResources> models_;
     std::mutex modelsMutex_;
-    RenderSettings defaultSettings_;
+    SceneSettings defaultSettings_;
     VulkanImage environment_;
     VulkanBuffer irradiance_;
     VulkanImage prefilteredEnvironment_;

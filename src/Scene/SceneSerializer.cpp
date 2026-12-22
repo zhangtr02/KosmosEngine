@@ -4,6 +4,9 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -32,8 +35,122 @@ float readNumber(const Json& value)
 glm::vec3 readVector(const Json& value)
 {
     if (!value.is_array() || value.size() != 3)
-        throw std::runtime_error("Expected three transform components");
+        throw std::runtime_error("Expected three vector components");
     return {readNumber(value[0]), readNumber(value[1]), readNumber(value[2])};
+}
+
+Json describeSettings(const CameraPose& pose, const SceneSettings& s)
+{
+    const auto vector = [](glm::vec3 v)
+    {
+        return Json::array({v.x, v.y, v.z});
+    };
+    const auto& e = s.exposure;
+    Json result;
+    result["camera"] = {{"position", vector(pose.position)},
+                        {"yaw", pose.yaw},
+                        {"pitch", pose.pitch},
+                        {"nearPlane", pose.nearPlane},
+                        {"verticalFovDegrees", s.verticalFovDegrees},
+                        {"exposure",
+                         {{"automatic", e.automatic},
+                          {"compensation", e.compensation},
+                          {"aperture", e.aperture},
+                          {"shutterSeconds", e.shutterSeconds},
+                          {"iso", e.iso}}}};
+    result["lighting"] = {{"sunDirection", vector(s.sunDirection)},
+                          {"sunColor", vector(s.sunColor)},
+                          {"sunIntensity", s.sunIntensity},
+                          {"environmentIntensity", s.environmentIntensity},
+                          {"environmentRotationDegrees", s.environmentRotationDegrees}};
+    result["rendering"] = {{"temperature", s.whiteBalance.temperature},
+                           {"tint", s.whiteBalance.tint},
+                           {"ssao", s.ssao},
+                           {"ssr", s.ssr},
+                           {"shadows", s.shadows},
+                           {"shadowCascades", s.shadowCascades},
+                           {"shadowDistance", s.shadowDistance},
+                           {"bloom", s.bloom}};
+    return result;
+}
+
+const Json& section(const Json& parent, const char* name)
+{
+    static const Json empty = Json::object();
+    if (!parent.contains(name))
+        return empty;
+    const auto& value = parent.at(name);
+    if (!value.is_object())
+        throw std::runtime_error(std::string("Expected an object for ") + name);
+    return value;
+}
+
+void readSetting(const Json& group, const char* key, float& value, float minimum,
+                 float maximum = std::numeric_limits<float>::max())
+{
+    if (!group.contains(key))
+        return;
+    value = readNumber(group.at(key));
+    if (value < minimum || value > maximum)
+        throw std::runtime_error(std::string("Out of range: ") + key);
+}
+
+// Missing fields keep the current environment's defaults, including in older v1 files.
+void readSettings(const Json& document, SceneDocument& result)
+{
+    auto& s = result.settings;
+    const auto& camera = section(document, "camera");
+    if (camera.contains("position") || camera.contains("yaw") || camera.contains("pitch") ||
+        camera.contains("nearPlane"))
+    {
+        CameraPose pose{readVector(camera.at("position")), readNumber(camera.at("yaw")),
+                        readNumber(camera.at("pitch")), readNumber(camera.at("nearPlane"))};
+        if (std::abs(pose.pitch) > 89.0f || pose.nearPlane <= 0 || pose.nearPlane >= 10.0f)
+            throw std::runtime_error("Invalid camera pitch or near plane");
+        result.cameraPose = pose;
+    }
+    readSetting(camera, "verticalFovDegrees", s.verticalFovDegrees, 10, 120);
+    const auto& exposure = section(camera, "exposure");
+    auto& e = s.exposure;
+    e.automatic = exposure.value("automatic", e.automatic);
+    readSetting(exposure, "compensation", e.compensation, -16, 3);
+    readSetting(exposure, "aperture", e.aperture, 1, 32);
+    readSetting(exposure, "shutterSeconds", e.shutterSeconds, 0.001f, 1);
+    readSetting(exposure, "iso", e.iso, 25, 6400);
+
+    const auto& light = section(document, "lighting");
+    if (light.contains("sunDirection"))
+    {
+        s.sunDirection = readVector(light.at("sunDirection"));
+        const float length = glm::length(s.sunDirection);
+        if (!std::isfinite(length) || length < 1e-6f)
+            throw std::runtime_error("Invalid sun direction");
+    }
+    if (light.contains("sunColor"))
+    {
+        s.sunColor = readVector(light.at("sunColor"));
+        if (glm::any(glm::lessThan(s.sunColor, glm::vec3(0))))
+            throw std::runtime_error("Invalid sun color");
+    }
+    readSetting(light, "sunIntensity", s.sunIntensity, 0);
+    readSetting(light, "environmentIntensity", s.environmentIntensity, 0);
+    readSetting(light, "environmentRotationDegrees", s.environmentRotationDegrees, -360, 360);
+
+    const auto& render = section(document, "rendering");
+    readSetting(render, "temperature", s.whiteBalance.temperature, -1, 1);
+    readSetting(render, "tint", s.whiteBalance.tint, -1, 1);
+    s.ssao = render.value("ssao", s.ssao);
+    s.ssr = render.value("ssr", s.ssr);
+    s.shadows = render.value("shadows", s.shadows);
+    if (render.contains("shadowCascades"))
+    {
+        const auto count = readIndex(render.at("shadowCascades"));
+        if (count < 1 || count > SceneSettings::maxShadowCascades)
+            throw std::runtime_error("Invalid shadow cascade count");
+        s.shadowCascades = static_cast<int>(count);
+    }
+    readSetting(render, "shadowDistance", s.shadowDistance, 0);
+    s.bloom = render.value("bloom", s.bloom);
 }
 
 void checkTransform(const glm::mat4& matrix)
@@ -100,7 +217,9 @@ Json describe(const SceneObject& object, Entity entity, const fs::path& source,
 }
 } // namespace
 
-void SceneSerializer::save(const Scene& scene, const fs::path& path, const ModelPath& source)
+void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose,
+                           const SceneSettings& settings, const fs::path& path,
+                           const ModelPath& source)
 {
     const auto directory = fs::absolute(path).parent_path();
     Json entities = Json::array();
@@ -109,7 +228,9 @@ void SceneSerializer::save(const Scene& scene, const fs::path& path, const Model
         checkTransform(scene.worldTransform(entity));
         entities.push_back(describe(object, entity, source(object.model()), directory));
     }
-    const Json document{{"version", version}, {"entities", std::move(entities)}};
+    Json document{{"version", version}};
+    document.update(describeSettings(cameraPose, settings));
+    document["entities"] = std::move(entities);
 
     // Finish writing beside the destination before replacing a previous save.
     auto temp = path;
@@ -132,7 +253,8 @@ void SceneSerializer::save(const Scene& scene, const fs::path& path, const Model
     }
 }
 
-Scene SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel)
+SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel,
+                                    const SceneSettings& defaults)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input)
@@ -144,7 +266,9 @@ Scene SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel)
     if (!entries.is_array())
         throw std::runtime_error("Expected an array of scene entities");
 
-    Scene scene;
+    SceneDocument result{{}, {}, defaults};
+    readSettings(document, result);
+    auto& scene = result.scene;
     const auto directory = fs::absolute(path).parent_path();
     std::map<uint32_t, Entity> entities;
     for (const auto& item : entries)
@@ -196,5 +320,5 @@ Scene SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel)
     }
     for (const auto& [id, entity] : entities)
         checkTransform(scene.worldTransform(entity));
-    return scene;
+    return result;
 }

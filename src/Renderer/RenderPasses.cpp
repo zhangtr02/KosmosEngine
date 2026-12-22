@@ -1,3 +1,4 @@
+#include "ColorGrading.h"
 #include "FrameGraph.h"
 #include "Renderer.h"
 #include "ShaderTypes.h"

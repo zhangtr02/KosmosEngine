@@ -53,41 +53,6 @@ std::vector<float> makeStudioPanorama(VkExtent2D extent)
 }
 } // namespace
 
-RenderSettings environmentDefaults(const IrradianceSH& sh, bool loadedPanorama)
-{
-    RenderSettings settings;
-    // Daylight defaults for the bundled HDR. Keep the procedural studio neutral.
-    if (loadedPanorama)
-    {
-        settings.environmentIntensity = 3750.0f;
-        settings.whiteBalance.temperature = -0.7f;
-    }
-
-    // Like Filament Viewer, initialize the sun once. The editor can then adjust it independently.
-    if (const auto sun = sh.estimateSun())
-    {
-        settings.sunDirection = sun->direction;
-        settings.sunColor = sun->color;
-        // Calibrate direct light against the sky for this HDR. The gain only
-        // affects the initial sun intensity, never the diffuse or specular IBL.
-        const float sunScale = loadedPanorama ? 4.8f : 1.0f;
-        settings.sunIntensity = sun->intensity * settings.environmentIntensity * sunScale;
-
-        // Rotate the panorama and sun together. Adjust only the sun's elevation
-        // to set the shadow length without tilting the horizon.
-        const float horizontal = glm::length(glm::vec2(sun->direction.x, sun->direction.z));
-        if (loadedPanorama && horizontal > 1e-5f)
-        {
-            settings.environmentRotationDegrees = 90.2f;
-            constexpr float sunElevationDegrees = 28.5f;
-            auto& direction = settings.sunDirection;
-            direction.y = -horizontal * std::tan(glm::radians(sunElevationDegrees));
-            direction = glm::normalize(direction);
-        }
-    }
-    return settings;
-}
-
 SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instances,
                           const RenderSettings& settings, float exposure)
 {
@@ -197,14 +162,12 @@ void Renderer::createEnvironment()
         return sh;
     };
     IrradianceSH sh;
-    bool loadedPanorama = false;
     try
     {
         VkPhysicalDeviceProperties properties;
         vkGetPhysicalDeviceProperties(context_.physicalDevice, &properties);
         const auto panorama = decodeHdrPanorama(path, properties.limits.maxImageDimension2D);
         sh = load(panorama.pixels.get(), {panorama.width, panorama.height});
-        loadedPanorama = true;
         std::clog << "Loaded HDR environment " << pathUtf8(path) << " (" << panorama.width << 'x'
                   << panorama.height << ")\n";
     }
@@ -218,7 +181,13 @@ void Renderer::createEnvironment()
     }
 
     irradiance_ = createIrradianceBuffer(sh);
-    defaultSettings_ = environmentDefaults(sh, loadedPanorama);
+    // As in Filament Viewer, estimate sunlight once from the unrotated environment.
+    if (const auto sun = sh.estimateSun())
+    {
+        defaultSettings_.sunDirection = sun->direction;
+        defaultSettings_.sunColor = sun->color;
+        defaultSettings_.sunIntensity = sun->intensity * defaultSettings_.environmentIntensity;
+    }
     resetSettings();
 
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};

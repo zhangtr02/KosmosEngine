@@ -1,7 +1,6 @@
 #include "AssetPath.h"
 #include "Editor.h"
 #include "ModelImporter.h"
-#include "Scene/SceneSerializer.h"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -137,12 +136,13 @@ void Editor::startImport(FileAction action)
         importStage_.store(ImportStage::Reading, std::memory_order_relaxed);
         importNoticeUntil_ = 0.0;
         openingScene_ = opening ? source : fs::path{};
-        auto load = [this, source, opening]() -> std::optional<Scene>
+        auto load = [this, source, opening, defaults = renderer_.defaultSettings()]()
+            -> std::optional<SceneDocument>
         {
             if (opening)
             {
                 const auto resolve = [this](const fs::path& path) { return loadModel(path); };
-                return SceneSerializer::load(source, resolve);
+                return SceneSerializer::load(source, resolve, defaults);
             }
             loadModel(source);
             return {};

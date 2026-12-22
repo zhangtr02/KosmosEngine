@@ -233,8 +233,10 @@ bool Editor::frame(float deltaTime)
     }
     const bool wasDirty = dirty_;
     const bool opening = !openingScene_.empty();
-    if (!frameScene_)
+    // Show the saved animation time on the first frame, even with a saved camera pose.
+    if (!sceneJustLoaded_)
         scene_.update(deltaTime);
+    sceneJustLoaded_ = false;
     const auto& io = ImGui::GetIO();
     const float width = std::max(io.DisplaySize.x, 1.0f);
     const float top = ImGui::GetFrameHeight();
