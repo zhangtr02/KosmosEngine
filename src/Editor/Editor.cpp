@@ -13,14 +13,64 @@
 
 namespace
 {
-bool beginPanel(const char* title, ImVec2 position, ImVec2 size)
+bool beginPanel(const char* title, ImVec2 position, ImVec2 size, ImGuiWindowFlags flags = 0)
 {
     ImGui::SetNextWindowPos(position);
     ImGui::SetNextWindowSize(size);
     return ImGui::Begin(title, nullptr,
-                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                        flags | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                             ImGuiWindowFlags_NoBringToFrontOnFocus);
+}
+
+Transform lightTransform(const Scene& scene, const EditorCamera& camera,
+                         const LightComponent& light)
+{
+    const auto frame = glm::inverse(camera.view());
+    const Ray ray{camera.position(), -glm::vec3(frame[2])};
+    // Test individual nodes so the camera can be inside a large model.
+    float distance = std::numeric_limits<float>::infinity();
+    const auto consider = [&](const Aabb& bounds)
+    {
+        if (const auto hit = ray.intersect(bounds); hit && *hit > camera.nearPlane())
+            distance = std::min(distance, *hit);
+    };
+    for (const auto& instance : scene.instances().models)
+    {
+        const auto& nodes = instance.model.scene->nodes;
+        bool hasBounds = false;
+        for (uint32_t i = 0; i < nodes.size(); ++i)
+        {
+            if (!nodes[i].meshBounds || !instance.nodeVisible(i))
+                continue;
+            consider(nodes[i].meshBounds->transformed(instance.nodeTransform(i)));
+            hasBounds = true;
+        }
+        // Skinned meshes store their bounds on joints instead of the mesh node.
+        if (!hasBounds && !instance.model.scene->joints.empty())
+        {
+            const auto& bounds = instance.pose ? instance.pose->bounds : instance.model.bounds;
+            consider(bounds.transformed(instance.transform));
+        }
+    }
+
+    Transform local;
+    const auto pose = camera.pose();
+    float pitch = pose.pitch;
+    if (std::isfinite(distance))
+    {
+        // Lift toward camera-up and back toward the eye. Aim local -Z at the hit.
+        const float halfFov = glm::radians(scene.rendering.verticalFovDegrees * 0.5f);
+        const float offset = std::min({0.4f * light.range, 0.25f * (distance - camera.nearPlane()),
+                                       0.6f * distance * std::tan(halfFov)});
+        local.position = ray.at(distance) + glm::normalize(glm::vec3(frame[1] + frame[2])) * offset;
+        pitch -= 45.0f;
+    }
+    else
+        local.position = ray.at(2.0f);
+    if (light.type == LightComponent::Type::Spot)
+        local.rotation = {pitch, -pose.yaw - 90.0f, 0.0f};
+    return local;
 }
 } // namespace
 
@@ -126,18 +176,25 @@ float Editor::updateStyle()
     return scale;
 }
 
-bool Editor::addObject(const ModelAsset& source)
+bool Editor::addObject(const std::string& baseName, std::optional<ModelHandle> model,
+                       std::optional<LightComponent> light)
 {
     try
     {
-        auto name = source.name;
+        auto name = baseName;
         const auto inUse = [&](const auto& entry)
         {
             return entry.second.name == name;
         };
         for (int suffix = 2; std::ranges::any_of(scene_.objects(), inUse); ++suffix)
-            name = source.name + " (" + std::to_string(suffix) + ")";
-        selected_ = scene_.create(std::move(name), source.model);
+            name = baseName + " (" + std::to_string(suffix) + ")";
+        const auto local = light ? lightTransform(scene_, camera_, *light) : Transform{};
+        selected_ = scene_.create(std::move(name), std::move(model));
+        if (light)
+        {
+            scene_.get(selected_).light = light;
+            scene_.setLocalTransform(selected_, local);
+        }
         dirty_ = true;
         error_.clear();
         return true;
@@ -151,30 +208,35 @@ bool Editor::addObject(const ModelAsset& source)
 
 float Editor::navigationDistance() const
 {
-    if (scene_.objects().empty())
-        return 2.0f;
-
     float distance = std::numeric_limits<float>::infinity();
     for (const auto& [entity, object] : scene_.objects())
     {
+        if (!object.model)
+            continue;
         // Measure in the object's oriented frame, with scale baked into the bounds.
         const auto world = scene_.worldTransform(entity);
         const auto scale =
             glm::vec3(glm::length(world[0]), glm::length(world[1]), glm::length(world[2]));
-        const auto bounds = object.bounds().scaled(scale);
+        const auto bounds = object.model->bounds().scaled(scale);
         const auto eye =
             glm::vec3(glm::inverse(world) * glm::vec4(camera_.position(), 1.0f)) * scale;
         // Keep moving inside the box, but cap the influence of very large scenes.
         distance = std::min(distance, bounds.distanceTo(eye) + std::min(bounds.radius(), 10.0f));
     }
-    return std::max(distance, 0.0001f);
+    return std::isfinite(distance) ? std::max(distance, 0.0001f) : 2.0f;
 }
 
 void Editor::frameObject(Entity entity, float aspect)
 {
     const auto& object = scene_.get(entity);
-    const auto& bounds = object.bounds();
     const auto world = scene_.worldTransform(entity);
+    if (!object.model)
+    {
+        camera_.frameModel(glm::vec3(world[3]), 1.0f, aspect, scene_.rendering.verticalFovDegrees);
+        selected_ = entity;
+        return;
+    }
+    const auto& bounds = object.model->bounds();
     const auto center = glm::vec3(world * glm::vec4(bounds.center(), 1.0f));
     // A detached object can still carry shear from its former parent.
     const bool useWorldBounds = object.parent() || glm::length(object.local().skew) > 0.00001f;
@@ -261,7 +323,8 @@ bool Editor::frame(float deltaTime)
     {
         Aabb bounds;
         for (const auto& [entity, object] : scene_.objects())
-            bounds.expand(object.bounds().transformed(scene_.worldTransform(entity)));
+            if (object.model)
+                bounds.expand(object.model->bounds().transformed(scene_.worldTransform(entity)));
         camera_.frameModel(bounds.center(), std::max(bounds.radius(), 0.00001f), aspect,
                            scene_.rendering.verticalFovDegrees);
         frameScene_ = false;
@@ -282,14 +345,17 @@ bool Editor::frame(float deltaTime)
                         uiScale};
     const bool gizmoInput = hovered && !wasNavigating && !camera_.navigating() && !io.AppFocusLost;
     const auto previousSelection = selected_;
-    const auto pickPixel = updatePicking(gizmoInput, viewport);
+    auto pickPixel = updatePicking(gizmoInput, viewport);
 
     ImGui::BeginDisabled(opening);
     const float performanceHeight = std::min(topHeight * 0.65f, ImGui::GetFontSize() * 22.0f);
     const float sceneHeight = std::max(topHeight - performanceHeight - gap, 1.0f);
-    if (beginPanel("Scene", {gap, top + gap}, {left, sceneHeight}))
+    ImGui::PushStyleColor(ImGuiCol_MenuBarBg, ImGui::GetStyleColorVec4(ImGuiCol_TitleBg));
+    if (beginPanel("Scene", {gap, top + gap}, {left, sceneHeight},
+                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_MenuBar))
         drawScene(aspect);
     ImGui::End();
+    ImGui::PopStyleColor();
     if (beginPanel("Performance", {gap, top + sceneHeight + 2.0f * gap}, {left, performanceHeight}))
         drawPerformance();
     ImGui::End();
@@ -303,7 +369,7 @@ bool Editor::frame(float deltaTime)
     view.view = camera_.view();
     view.nearPlane = camera_.nearPlane();
 
-    if (scene_.objects().empty())
+    if (!scene_.hasModels() && !selected_)
     {
         constexpr const char* hint = "Add a model from Assets";
         const auto size = ImGui::CalcTextSize(hint);
@@ -320,18 +386,27 @@ bool Editor::frame(float deltaTime)
     {
         auto& object = scene_.get(selected_);
         // Work in parent space so edits write directly to the local transform.
-        view.view *= scene_.worldTransform(object.parent());
+        auto parentView = view;
+        parentView.view *= scene_.worldTransform(object.parent());
         auto local = object.local();
-        gizmo_.edit(view, gizmoInput, local.position, local.rotation, local.scale);
+        gizmo_.edit(parentView, gizmoInput, local.position, local.rotation, local.scale);
         if (scene_.setLocalTransform(selected_, local))
             dirty_ = true;
     }
     if (gizmoInput && !gizmo_.dragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         pickPress_ = glm::vec2(io.MousePos.x, io.MousePos.y);
+    bool editingLightAngle = false;
     if (beginPanel("Details", {width - right - gap, top + gap}, {right, topHeight}))
-        drawDetails();
+        drawDetails(editingLightAngle);
     ImGui::End();
     ImGui::EndDisabled();
+    const auto light = drawLightGizmos(view, gizmoInput && !gizmo_.dragging(), editingLightAngle);
+    if (light && pickPixel)
+    {
+        // Consume the same click as model picking, before any GPU readback is requested.
+        selected_ = light;
+        pickPixel.reset();
+    }
     if (dirty_ != wasDirty)
         updateTitle();
     drawImportNotification(width - gap * 2.0f, top + height - gap * 2.0f, uiScale);

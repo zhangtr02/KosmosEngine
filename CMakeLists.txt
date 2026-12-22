@@ -38,7 +38,7 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
         mikktspace::mikktspace WebP::webpdecoder)
 
 add_library(KosmosScene STATIC
-    src/Scene/Scene.cpp src/Scene/Scene.h src/Scene/ModelInstance.h
+    src/Scene/Scene.cpp src/Scene/Scene.h src/Scene/SceneInstances.h
     src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h src/Scene/SceneRenderSettings.h)
 target_link_libraries(KosmosScene PUBLIC KosmosAssets PRIVATE nlohmann_json::nlohmann_json)
 
@@ -75,6 +75,7 @@ add_executable(KosmosEditor
     src/Editor/main.cpp src/Editor/Editor.cpp src/Editor/Editor.h
     src/Editor/EditorPanels.cpp src/Editor/EditorImport.cpp src/Editor/EditorScene.cpp
     src/Editor/EditorCamera.cpp src/Editor/EditorCamera.h
+    src/Editor/LightGizmo.cpp
     src/Editor/TransformGizmo.cpp src/Editor/TransformGizmo.h src/Editor/EditorViewport.h)
 set_target_properties(KosmosEditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")

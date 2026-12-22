@@ -29,7 +29,7 @@ void Editor::replaceScene(SceneState state, fs::path path)
         camera_.setPose(*state.cameraPose);
     else
         camera_ = EditorCamera{};
-    frameScene_ = !state.cameraPose && !scene_.objects().empty();
+    frameScene_ = !state.cameraPose && scene_.hasModels();
     sceneJustLoaded_ = true;
     dirty_ = false;
     error_.clear();

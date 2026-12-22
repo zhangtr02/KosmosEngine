@@ -184,8 +184,9 @@ ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> rendera
                                   const RenderSettings& settings, const SceneLights& lights)
 {
     std::vector<View> views;
-    const bool sun = rendering.shadows && !renderables.empty() && lights.directionalShadow;
-    const int local = rendering.shadows ? lights.localShadow : -1;
+    const bool shadows = rendering.shadows && !renderables.empty();
+    const bool sun = shadows && lights.directionalShadow;
+    const int local = shadows ? lights.localShadow : -1;
     scene.shadowParams = {float(sun), settings.shadowNormalBias,
                           settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
     if (sun)

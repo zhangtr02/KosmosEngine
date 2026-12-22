@@ -1,9 +1,10 @@
 #pragma once
 
-#include "ModelInstance.h"
+#include "SceneInstances.h"
 #include "SceneRenderSettings.h"
 #include <compare>
 #include <map>
+#include <optional>
 #include <vector>
 
 // IDs are never reused within a scene, even while a GPU pick is in flight.
@@ -26,18 +27,14 @@ struct Transform
     bool operator==(const Transform&) const = default;
 };
 
-class SceneObject
+class ModelComponent
 {
   public:
-    SceneObject(std::string name, ModelHandle model);
+    explicit ModelComponent(ModelHandle model);
 
-    std::string name;
     uint32_t materialVariant = defaultMaterialVariant;
 
-    const Transform& local() const { return local_; }
-    Entity parent() const { return parent_; }
-    const auto& children() const { return children_; }
-    const ModelHandle& model() const { return model_; }
+    const ModelHandle& asset() const { return model_; }
     const ModelPose* pose() const { return pose_.world.empty() ? nullptr : &pose_; }
     const Aabb& bounds() const { return pose() ? pose_.bounds : model_.bounds; }
 
@@ -48,6 +45,47 @@ class SceneObject
     void setPlaying(bool play);
     void seek(float time);
     void resetAnimation();
+    void update(float deltaTime);
+
+  private:
+    ModelHandle model_;
+    ModelPose pose_;
+    size_t clip_ = 0;
+    float time_ = 0.0f;
+    bool playing_ = false;
+};
+
+struct LightComponent
+{
+    enum class Type
+    {
+        Point,
+        Spot
+    };
+    Type type = Type::Point;
+    glm::vec3 color{1.0f};
+    float intensity = 8000.0f; // Candela.
+    float range = 1.0f;        // Zero means unlimited.
+    float innerAngle = 20.0f;  // Half angles in degrees around local -Z.
+    float outerAngle = 30.0f;
+    bool castsShadows = false;
+
+    PunctualLight parameters() const;
+    bool operator==(const LightComponent&) const = default;
+};
+
+class SceneObject
+{
+  public:
+    SceneObject(std::string name, std::optional<ModelHandle> asset);
+
+    std::string name;
+    std::optional<ModelComponent> model;
+    std::optional<LightComponent> light;
+
+    const Transform& local() const { return local_; }
+    Entity parent() const { return parent_; }
+    const auto& children() const { return children_; }
 
   private:
     friend class Scene;
@@ -60,11 +98,6 @@ class SceneObject
     glm::mat4 localMatrix_{1.0f};
     mutable glm::mat4 worldMatrix_{1.0f};
     mutable bool transformDirty_ = false;
-    ModelHandle model_;
-    ModelPose pose_;
-    size_t clip_ = 0;
-    float time_ = 0.0f;
-    bool playing_ = false;
 };
 
 class Scene
@@ -75,10 +108,11 @@ class Scene
 
     SceneRenderSettings rendering;
 
-    Entity create(std::string name, ModelHandle model);
+    Entity create(std::string name, std::optional<ModelHandle> model = {});
     void destroy(Entity entity);
     const auto& objects() const { return objects_; }
     const auto& roots() const { return roots_; }
+    bool hasModels() const;
     bool uses(ModelId model) const;
     SceneObject& get(Entity entity) { return objects_.at(entity); }
     const SceneObject& get(Entity entity) const { return objects_.at(entity); }
@@ -91,7 +125,7 @@ class Scene
     void update(float deltaTime);
 
     // The renderer borrows poses until the next scene change.
-    std::vector<ModelInstance> instances(Entity selected = {}) const;
+    SceneInstances instances(Entity selected = {}) const;
 
   private:
     std::vector<Entity>& childrenOf(Entity parent);

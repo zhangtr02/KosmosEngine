@@ -3,6 +3,7 @@
 #include "Model.h"
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 struct ModelId
 {
@@ -36,4 +37,17 @@ struct ModelInstance
     {
         return pose ? pose->visibility[node] != 0 : model.scene->restVisibility[node] != 0;
     }
+};
+
+struct LightInstance
+{
+    // Both imported nodes and independent lights arrive with their world transform resolved.
+    PunctualLight light;
+    glm::mat4 world;
+};
+
+struct SceneInstances
+{
+    std::vector<ModelInstance> models;
+    std::vector<LightInstance> lights;
 };

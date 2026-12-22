@@ -35,11 +35,10 @@ bool Transform::setMatrix(const glm::dmat4& matrix)
     return true;
 }
 
-SceneObject::SceneObject(std::string name, ModelHandle model)
-    : name(std::move(name)), model_(std::move(model))
+ModelComponent::ModelComponent(ModelHandle model) : model_(std::move(model))
 {
     if (!model_.scene)
-        throw std::invalid_argument("Scene object requires a model");
+        throw std::invalid_argument("Invalid model component");
     const auto& clips = model_.scene->clips;
     for (size_t i = 0; i < clips.size(); ++i)
         if (clips[i].duration > 0.0f)
@@ -47,6 +46,71 @@ SceneObject::SceneObject(std::string name, ModelHandle model)
             playClip(i);
             break;
         }
+}
+
+void ModelComponent::playClip(size_t index)
+{
+    const auto& animation = model_.scene->clips.at(index);
+    clip_ = index;
+    time_ = 0.0f;
+    playing_ = animation.duration > 0.0f;
+    evaluatePose(*model_.scene, animation, time_, pose_);
+}
+
+void ModelComponent::setPlaying(bool play)
+{
+    if (!play || model_.scene->clips.empty())
+    {
+        playing_ = false;
+        return;
+    }
+    if (!pose() || time_ >= model_.scene->clips[clip_].duration)
+        playClip(clip_);
+    else
+        playing_ = true;
+}
+
+void ModelComponent::seek(float time)
+{
+    const auto& animation = model_.scene->clips.at(clip_);
+    playing_ = false;
+    time_ = std::clamp(time, 0.0f, animation.duration);
+    evaluatePose(*model_.scene, animation, time_, pose_);
+}
+
+void ModelComponent::resetAnimation()
+{
+    playing_ = false;
+    time_ = 0.0f;
+    pose_.world.clear();
+}
+
+void ModelComponent::update(float deltaTime)
+{
+    if (!playing_)
+        return;
+    const auto& clip = model_.scene->clips[clip_];
+    time_ = std::fmod(time_ + deltaTime, clip.duration);
+    evaluatePose(*model_.scene, clip, time_, pose_);
+}
+
+PunctualLight LightComponent::parameters() const
+{
+    const bool spot = type == Type::Spot;
+    return {.node = noParentNode,
+            .type = spot ? PunctualLightType::Spot : PunctualLightType::Point,
+            .color = color,
+            .intensity = intensity,
+            .range = range,
+            .coneCosines =
+                spot ? glm::cos(glm::radians(glm::vec2(innerAngle, outerAngle))) : glm::vec2(0.0f),
+            .castsShadows = castsShadows};
+}
+
+SceneObject::SceneObject(std::string name, std::optional<ModelHandle> asset) : name(std::move(name))
+{
+    if (asset)
+        model.emplace(std::move(*asset));
 }
 
 void SceneObject::setLocal(const Transform& local)
@@ -61,44 +125,7 @@ void SceneObject::updateWorld(const SceneObject* parent) const
     transformDirty_ = false;
 }
 
-void SceneObject::playClip(size_t index)
-{
-    const auto& animation = model_.scene->clips.at(index);
-    clip_ = index;
-    time_ = 0.0f;
-    playing_ = animation.duration > 0.0f;
-    evaluatePose(*model_.scene, animation, time_, pose_);
-}
-
-void SceneObject::setPlaying(bool play)
-{
-    if (!play || model_.scene->clips.empty())
-    {
-        playing_ = false;
-        return;
-    }
-    if (!pose() || time_ >= model_.scene->clips[clip_].duration)
-        playClip(clip_);
-    else
-        playing_ = true;
-}
-
-void SceneObject::seek(float time)
-{
-    const auto& animation = model_.scene->clips.at(clip_);
-    playing_ = false;
-    time_ = std::clamp(time, 0.0f, animation.duration);
-    evaluatePose(*model_.scene, animation, time_, pose_);
-}
-
-void SceneObject::resetAnimation()
-{
-    playing_ = false;
-    time_ = 0.0f;
-    pose_.world.clear();
-}
-
-Entity Scene::create(std::string name, ModelHandle model)
+Entity Scene::create(std::string name, std::optional<ModelHandle> model)
 {
     if (!nextId_)
         throw std::overflow_error("Scene entity IDs exhausted");
@@ -136,10 +163,18 @@ void Scene::destroy(Entity entity)
     objects_.erase(it);
 }
 
+bool Scene::hasModels() const
+{
+    for (const auto& [id, object] : objects_)
+        if (object.model)
+            return true;
+    return false;
+}
+
 bool Scene::uses(ModelId model) const
 {
     for (const auto& [id, object] : objects_)
-        if (object.model().id == model)
+        if (object.model && object.model->asset().id == model)
             return true;
     return false;
 }
@@ -255,22 +290,30 @@ glm::mat4 Scene::worldTransform(Entity entity) const
 void Scene::update(float deltaTime)
 {
     for (auto& [id, object] : objects_)
-        if (object.playing_)
-        {
-            const auto& scene = *object.model_.scene;
-            const auto& clip = scene.clips[object.clip_];
-            object.time_ = std::fmod(object.time_ + deltaTime, clip.duration);
-            evaluatePose(scene, clip, object.time_, object.pose_);
-        }
+        if (object.model)
+            object.model->update(deltaTime);
 }
 
-std::vector<ModelInstance> Scene::instances(Entity selected) const
+SceneInstances Scene::instances(Entity selected) const
 {
     updateTransforms();
-    std::vector<ModelInstance> result;
-    result.reserve(objects_.size());
+    SceneInstances result;
+    result.models.reserve(objects_.size());
     for (const auto& [entity, object] : objects_)
-        result.push_back({object.model(), entity.id, object.worldMatrix_, entity == selected,
-                          object.pose(), object.materialVariant});
+    {
+        if (object.model)
+        {
+            const auto& model = *object.model;
+            const auto& instance =
+                result.models.emplace_back(model.asset(), entity.id, object.worldMatrix_,
+                                           entity == selected, model.pose(), model.materialVariant);
+            // Imported lights follow animated model nodes as well as the entity transform.
+            for (const auto& light : instance.model.scene->lights)
+                if (instance.nodeVisible(light.node))
+                    result.lights.push_back({light, instance.nodeTransform(light.node)});
+        }
+        if (object.light)
+            result.lights.push_back({object.light->parameters(), object.worldMatrix_});
+    }
     return result;
 }

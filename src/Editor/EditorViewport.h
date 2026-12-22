@@ -18,13 +18,18 @@ struct EditorViewport
     float nearPlane;
     float uiScale;
 
+    glm::vec2 projectCamera(glm::vec3 camera) const
+    {
+        const auto ndc = glm::vec2(camera.x / aspect, -camera.y) / (-camera.z * tanHalfFov);
+        return origin + (ndc * 0.5f + 0.5f) * size;
+    }
+
     std::optional<glm::vec2> project(glm::vec3 position) const
     {
         const glm::vec3 camera(view * glm::vec4(position, 1.0f));
         if (-camera.z <= nearPlane)
             return {};
-        const auto ndc = glm::vec2(camera.x / aspect, -camera.y) / (-camera.z * tanHalfFov);
-        return origin + (ndc * 0.5f + 0.5f) * size;
+        return projectCamera(camera);
     }
 
     Ray ray(glm::vec2 mouse) const

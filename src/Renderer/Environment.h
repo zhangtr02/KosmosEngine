@@ -13,6 +13,6 @@ struct SceneLights
     int localShadow = -1;
 };
 
-SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instances,
+SceneLights prepareLights(GpuScene& scene, std::span<const LightInstance> instances,
                           const SceneRenderSettings& rendering, const RenderSettings& settings,
                           float exposure);

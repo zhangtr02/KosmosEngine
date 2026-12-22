@@ -41,6 +41,7 @@ class Editor
     void updateTitle();
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
+    Entity drawLightGizmos(const EditorViewport& view, bool acceptsInput, bool editingAngle) const;
     void renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel);
     void syncOverlay();
     void destroyOverlay();
@@ -49,14 +50,16 @@ class Editor
     void pollImport();
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
-    bool addObject(const ModelAsset& asset);
+    bool addObject(const std::string& baseName, std::optional<ModelHandle> model = {},
+                   std::optional<LightComponent> light = {});
     float navigationDistance() const;
     void frameObject(Entity entity, float aspect);
     void drawScene(float aspect);
     void drawPerformance();
     void drawAssets(float aspect);
-    void drawDetails();
-    void drawAnimation(SceneObject& object);
+    void drawDetails(bool& editingLightAngle);
+    void drawModel(ModelComponent& model);
+    void drawAnimation(ModelComponent& model);
     void drawRenderingSettings();
 
     GLFWwindow* window_;

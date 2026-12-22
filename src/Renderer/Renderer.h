@@ -48,7 +48,7 @@ class Renderer
     ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
     bool releaseModel(ModelId id);
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(context_.queueMutex); }
-    void draw(std::span<const ModelInstance> instances, const SceneRenderSettings& rendering,
+    void draw(const SceneInstances& input, const SceneRenderSettings& rendering,
               const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
               VkRect2D viewport, const std::function<void(VkCommandBuffer)>& overlay = {},
               std::optional<VkOffset2D> pickPixel = {});

@@ -1,6 +1,7 @@
 #include "SceneSerializer.h"
 #include "AssetPath.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -161,34 +162,81 @@ void checkTransform(const glm::mat4& matrix)
         throw std::runtime_error("Invalid or singular scene transform");
 }
 
-void restoreAnimation(SceneObject& object, const Json& animation)
+LightComponent readLight(const Json& data)
+{
+    LightComponent light;
+    const auto type = data.at("type").get<std::string>();
+    if (type == "spot")
+    {
+        light.type = LightComponent::Type::Spot;
+        readSetting(data, "outerAngle", light.outerAngle, 0.1f, 90.0f);
+        light.innerAngle = std::min(light.innerAngle, light.outerAngle);
+        readSetting(data, "innerAngle", light.innerAngle, 0.0f, light.outerAngle);
+    }
+    else if (type != "point")
+        throw std::runtime_error("Unknown light type: " + type);
+
+    if (data.contains("color"))
+    {
+        light.color = readVector(data.at("color"));
+        if (glm::any(glm::lessThan(light.color, glm::vec3(0.0f))))
+            throw std::runtime_error("Invalid light color");
+    }
+    readSetting(data, "intensity", light.intensity, 0);
+    readSetting(data, "range", light.range, 0);
+    light.castsShadows = data.value("castsShadows", light.castsShadows);
+    return light;
+}
+
+Json describeLight(const LightComponent& light)
+{
+    const bool spot = light.type == LightComponent::Type::Spot;
+    Json data{{"type", spot ? "spot" : "point"},
+              {"color", {light.color.x, light.color.y, light.color.z}},
+              {"intensity", light.intensity},
+              {"range", light.range},
+              {"castsShadows", light.castsShadows}};
+    if (spot)
+    {
+        data["innerAngle"] = light.innerAngle;
+        data["outerAngle"] = light.outerAngle;
+    }
+    return data;
+}
+
+void restoreAnimation(ModelComponent& model, const std::string& name, const Json& animation)
 {
     const auto clip = readIndex(animation.at("clip"));
-    const auto& clips = object.model().scene->clips;
+    const auto& clips = model.asset().scene->clips;
     if (clip >= clips.size())
-        throw std::runtime_error("Animation clip not found on " + object.name);
+        throw std::runtime_error("Animation clip not found on " + name);
     const auto state = animation.at("state").get<std::string>();
-    object.playClip(clip);
+    model.playClip(clip);
     if (state == "rest")
     {
-        object.resetAnimation();
+        model.resetAnimation();
         return;
     }
     if (state != "playing" && state != "paused")
-        throw std::runtime_error("Unknown animation state on " + object.name);
+        throw std::runtime_error("Unknown animation state on " + name);
     const float time = readNumber(animation.at("time"));
     if (time < 0 || time > clips[clip].duration || (state == "playing" && !clips[clip].duration))
-        throw std::runtime_error("Invalid animation time on " + object.name);
-    object.seek(time);
-    object.setPlaying(state == "playing");
+        throw std::runtime_error("Invalid animation time on " + name);
+    model.seek(time);
+    model.setPlaying(state == "playing");
 }
 
-Json describe(const SceneObject& object, Entity entity, const fs::path& source,
+Json describe(const SceneObject& object, Entity entity, const SceneSerializer::ModelPath& source,
               const fs::path& directory)
 {
-    const auto path = fs::absolute(source).lexically_proximate(directory).generic_u8string();
-    Json item{
-        {"id", entity.id}, {"name", object.name}, {"model", std::string(path.begin(), path.end())}};
+    Json item{{"id", entity.id}, {"name", object.name}};
+    if (object.model)
+    {
+        const auto path =
+            fs::absolute(source(object.model->asset())).lexically_proximate(directory);
+        const auto utf8 = path.generic_u8string();
+        item["model"] = std::string(utf8.begin(), utf8.end());
+    }
     if (object.parent())
         item["parent"] = object.parent().id;
 
@@ -206,13 +254,19 @@ Json describe(const SceneObject& object, Entity entity, const fs::path& source,
     if (!transform.empty())
         item["transform"] = std::move(transform);
 
-    if (object.materialVariant != defaultMaterialVariant)
-        item["materialVariant"] = object.materialVariant;
-    if (!object.model().scene->clips.empty())
+    if (object.model)
     {
-        const char* state = object.playing() ? "playing" : object.pose() ? "paused" : "rest";
-        item["animation"] = {{"clip", object.clip()}, {"state", state}, {"time", object.time()}};
+        const auto& model = *object.model;
+        if (model.materialVariant != defaultMaterialVariant)
+            item["materialVariant"] = model.materialVariant;
+        if (!model.asset().scene->clips.empty())
+        {
+            const char* state = model.playing() ? "playing" : model.pose() ? "paused" : "rest";
+            item["animation"] = {{"clip", model.clip()}, {"state", state}, {"time", model.time()}};
+        }
     }
+    if (object.light)
+        item["light"] = describeLight(*object.light);
     return item;
 }
 } // namespace
@@ -225,7 +279,7 @@ void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose, con
     for (const auto& [entity, object] : scene.objects())
     {
         checkTransform(scene.worldTransform(entity));
-        entities.push_back(describe(object, entity, source(object.model()), directory));
+        entities.push_back(describe(object, entity, source, directory));
     }
     Json document{{"version", version}};
     document.update(describeSettings(cameraPose, scene.rendering));
@@ -275,11 +329,7 @@ SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadMo
         const auto id = readIndex(item.at("id"));
         if (id == 0 || entities.contains(id))
             throw std::runtime_error("Zero or duplicate scene entity ID");
-        const auto model = item.at("model").get<std::string>();
-        if (model.empty() || model.find('\0') != std::string::npos)
-            throw std::runtime_error("Invalid model path");
-        const auto entity = scene.create(item.at("name").get<std::string>(),
-                                         loadModel(directory / utf8Path(model)));
+        const auto entity = scene.create(item.at("name").get<std::string>());
         entities.emplace(id, entity);
         auto& object = scene.get(entity);
         if (item.contains("transform"))
@@ -298,14 +348,25 @@ SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadMo
                 local.skew = readVector(t.at("skew"));
             scene.setLocalTransform(entity, local);
         }
-        if (item.contains("materialVariant"))
+        if (item.contains("model"))
         {
-            object.materialVariant = readIndex(item.at("materialVariant"));
-            if (object.materialVariant >= object.model().scene->materialVariants.size())
-                throw std::runtime_error("Material variant not found on " + object.name);
+            const auto modelPath = item.at("model").get<std::string>();
+            if (modelPath.empty() || modelPath.find('\0') != std::string::npos)
+                throw std::runtime_error("Invalid model path");
+            auto& model = object.model.emplace(loadModel(directory / utf8Path(modelPath)));
+            if (item.contains("materialVariant"))
+            {
+                model.materialVariant = readIndex(item.at("materialVariant"));
+                if (model.materialVariant >= model.asset().scene->materialVariants.size())
+                    throw std::runtime_error("Material variant not found on " + object.name);
+            }
+            if (item.contains("animation"))
+                restoreAnimation(model, object.name, item.at("animation"));
         }
-        if (item.contains("animation"))
-            restoreAnimation(object, item.at("animation"));
+        else if (item.contains("animation") || item.contains("materialVariant"))
+            throw std::runtime_error("Missing model on " + object.name);
+        if (item.contains("light"))
+            object.light = readLight(section(item, "light"));
     }
 
     // File IDs can have gaps and parents can follow their children. The saved TRS

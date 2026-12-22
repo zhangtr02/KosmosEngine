@@ -53,7 +53,7 @@ std::vector<float> makeStudioPanorama(VkExtent2D extent)
 }
 } // namespace
 
-SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instances,
+SceneLights prepareLights(GpuScene& scene, std::span<const LightInstance> instances,
                           const SceneRenderSettings& rendering, const RenderSettings& settings,
                           float exposure)
 {
@@ -76,45 +76,40 @@ SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instan
                                        static_cast<float>(PunctualLightType::Directional)),
                              glm::vec4(0.0f)};
     }
-    for (const auto& instance : instances)
+    for (const auto& [light, world] : instances)
     {
-        for (const auto& light : instance.model.scene->lights)
+        const bool directional = light.type == PunctualLightType::Directional;
+        const float intensity = light.intensity * light.intensityScale;
+        if (!std::isfinite(intensity) || intensity <= 0.0f ||
+            (directional && intensity <= dominantIntensity))
+            continue;
+        glm::vec3 direction(0.0f);
+        if (light.type != PunctualLightType::Point)
         {
-            const bool directional = light.type == PunctualLightType::Directional;
-            const float intensity = light.intensity * light.intensityScale;
-            if (!std::isfinite(intensity) || intensity <= 0.0f ||
-                (directional && intensity <= dominantIntensity) ||
-                !instance.nodeVisible(light.node))
+            direction = glm::vec3(world * glm::vec4(light.localDirection, 0.0f));
+            const float length = glm::length(direction);
+            if (!std::isfinite(length) || length == 0.0f)
                 continue;
-            const auto world = instance.nodeTransform(light.node);
-            glm::vec3 direction(0.0f);
-            if (light.type != PunctualLightType::Point)
-            {
-                direction = glm::vec3(world * glm::vec4(light.localDirection, 0.0f));
-                const float length = glm::length(direction);
-                if (!std::isfinite(length) || length == 0.0f)
-                    continue;
-                direction /= length;
-            }
-            const GpuLight packed{glm::vec4(glm::vec3(world[3]), light.range),
-                                  glm::vec4(light.color, intensity * referenceExposure),
-                                  glm::vec4(direction, static_cast<float>(light.type)),
-                                  glm::vec4(light.coneCosines, light.distanceDecay, 0.0f)};
-            if (directional)
-            {
-                scene.directional = packed;
-                dominantIntensity = intensity;
-                lights.directionalShadow = light.castsShadows;
-                continue;
-            }
-            auto& list = light.range > 0.0f ? lights.local : unbounded;
-            if (light.castsShadows && lights.localShadow < 0)
-            {
-                lights.localShadow = static_cast<int>(list.size());
-                shadowIsBounded = light.range > 0.0f;
-            }
-            list.push_back(packed);
+            direction /= length;
         }
+        const GpuLight packed{glm::vec4(glm::vec3(world[3]), light.range),
+                              glm::vec4(light.color, intensity * referenceExposure),
+                              glm::vec4(direction, static_cast<float>(light.type)),
+                              glm::vec4(light.coneCosines, light.distanceDecay, 0.0f)};
+        if (directional)
+        {
+            scene.directional = packed;
+            dominantIntensity = intensity;
+            lights.directionalShadow = light.castsShadows;
+            continue;
+        }
+        auto& list = light.range > 0.0f ? lights.local : unbounded;
+        if (light.castsShadows && lights.localShadow < 0)
+        {
+            lights.localShadow = static_cast<int>(list.size());
+            shadowIsBounded = light.range > 0.0f;
+        }
+        list.push_back(packed);
     }
     // Both lighting paths accumulate in the same order. Preserve the original shadow caster.
     if (shadowIsBounded)

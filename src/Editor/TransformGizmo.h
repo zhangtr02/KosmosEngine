@@ -9,6 +9,7 @@ class TransformGizmo
     void edit(const EditorViewport& view, bool acceptsInput, glm::vec3& position,
               glm::vec3& rotation, glm::vec3& scale);
     bool dragging() const { return drag_.has_value(); }
+    bool cursorMode() const { return mode_ == Mode::Cursor; }
     void endDrag() { drag_.reset(); }
 
   private:

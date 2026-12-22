@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Scene/ModelInstance.h"
+#include "Scene/SceneInstances.h"
 #include <filesystem>
 #include <optional>
 #include <vector>

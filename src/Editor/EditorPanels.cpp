@@ -99,17 +99,66 @@ bool drawPropertyButton(const Property& property)
     drawPropertyTooltip(property);
     return clicked;
 }
+bool drawLight(LightComponent& light, bool& editingAngle)
+{
+    const auto before = light;
+    const bool spot = light.type == LightComponent::Type::Spot;
+    ImGui::SeparatorText(spot ? "Spot Light" : "Point Light");
+    constexpr Property color{"Color", "Linear RGB light color."};
+    drawPropertyLabel(color, ImGui::GetFontSize() * 8.0f);
+    ImGui::ColorEdit3("##LightColor", &light.color.x, ImGuiColorEditFlags_Float);
+    drawPropertyTooltip(color);
+    constexpr float maximum = std::numeric_limits<float>::max();
+    drawNumber({{"Intensity", "Light intensity in candela."},
+                0.0f,
+                maximum,
+                std::max(1.0f, light.intensity * 0.01f),
+                "%.1f cd"},
+               light.intensity);
+    drawNumber({{"Range", "Maximum distance. Zero is unlimited."},
+                0.0f,
+                maximum,
+                0.01f,
+                "%.2f",
+                "Unlimited"},
+               light.range);
+    if (spot)
+    {
+        drawNumber({{"Inner angle", "Full intensity inside this half angle."},
+                    0.0f,
+                    light.outerAngle,
+                    0.25f,
+                    "%.1f deg"},
+                   light.innerAngle);
+        editingAngle = ImGui::IsItemActive();
+        drawNumber(
+            {{"Outer angle", "Cone half angle around local -Z."}, 0.1f, 90.0f, 0.25f, "%.1f deg"},
+            light.outerAngle);
+        editingAngle |= ImGui::IsItemActive();
+        light.innerAngle = std::min(light.innerAngle, light.outerAngle);
+    }
+    drawPropertyCheckbox({"Shadows", "Only the first enabled local light gets a shadow map."},
+                         light.castsShadows);
+    return light != before;
+}
 } // namespace
 
 void Editor::drawScene(float aspect)
 {
-    Entity objectToDelete;
-    if (scene_.objects().empty())
+    bool create = false;
+    if (ImGui::BeginMenuBar())
     {
-        ImGui::TextDisabled("No scene objects");
-        return;
+        ImGui::TextUnformatted("Scene");
+        const float size = ImGui::GetFrameHeight();
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - size - ImGui::GetStyle().FramePadding.x);
+        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+        create = ImGui::Button("+", {size, size});
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("Create");
+        ImGui::EndMenuBar();
     }
 
+    Entity objectToDelete;
     constexpr const char* payloadType = "SceneEntity";
     Entity droppedChild, dropParent;
     const auto dropOn = [&](Entity parent)
@@ -172,8 +221,24 @@ void Editor::drawScene(float aspect)
     auto space = ImGui::GetContentRegionAvail();
     space.x = std::max(space.x, 1.0f);
     space.y = std::max(space.y, ImGui::GetFrameHeight());
+    if (scene_.objects().empty())
+        ImGui::GetWindowDrawList()->AddText(ImGui::GetCursorScreenPos(),
+                                            ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                            "No scene objects");
     if (ImGui::InvisibleButton("##SceneRoot", space))
         selected_ = {};
+    if (create)
+        ImGui::OpenPopup("CreateObject");
+    if (ImGui::BeginPopupContextItem("CreateObject"))
+    {
+        if (ImGui::MenuItem("Empty"))
+            addObject("Empty");
+        if (ImGui::MenuItem("Point Light"))
+            addObject("Point Light", {}, LightComponent{});
+        if (ImGui::MenuItem("Spot Light"))
+            addObject("Spot Light", {}, LightComponent{LightComponent::Type::Spot});
+        ImGui::EndPopup();
+    }
     dropOn({});
     // Mutate the hierarchy only after the row traversal has released its iterators.
     if (droppedChild && scene_.setParent(droppedChild, dropParent, true))
@@ -207,8 +272,8 @@ void Editor::drawAssets(float aspect)
     ImGui::BeginDisabled(!selected);
     if (ImGui::Button("Add to Scene"))
     {
-        const bool firstObject = scene_.objects().empty();
-        if (addObject(*selected) && firstObject)
+        const bool firstModel = !scene_.hasModels();
+        if (addObject(selected->name, selected->model) && firstModel)
             frameObject(selected_, aspect);
     }
     ImGui::EndDisabled();
@@ -307,7 +372,7 @@ void Editor::drawAssets(float aspect)
     }
 }
 
-void Editor::drawDetails()
+void Editor::drawDetails(bool& editingLightAngle)
 {
     if (selected_)
     {
@@ -315,38 +380,20 @@ void Editor::drawDetails()
         ImGui::TextWrapped("%s", object.name.c_str());
         ImGui::SeparatorText("Transform");
         auto local = object.local();
-        const auto oldVariant = object.materialVariant;
-        const float moveStep = std::clamp(object.model().bounds.radius() * 0.03f, 0.0001f, 0.2f);
+        const float radius = object.model ? object.model->asset().bounds.radius() : 1.0f;
+        const float moveStep = std::clamp(radius * 0.03f, 0.0001f, 0.2f);
         drawNumber({{"Position", "Local XYZ in scene units."}, 0.0f, 0.0f, moveStep, "%.4f"},
                    local.position.x, 3);
         drawNumber({{"Rotation", "Local XYZ angles in degrees."}, 0.0f, 0.0f, 0.5f, "%.1f"},
                    local.rotation.x, 3);
         drawNumber({{"Scale", "Size multiplier along local axes."}, 0.001f, 1000.0f, 0.01f, "%.3f"},
                    local.scale.x, 3);
-        const auto& variants = object.model().scene->materialVariants;
-        if (!variants.empty())
-        {
-            const auto variant = object.materialVariant;
-            const char* name = variant < variants.size() ? variants[variant].c_str() : "Default";
-            if (beginPropertyCombo({"Material variant", "Material sets from the model."},
-                                   "##MaterialVariant", name))
-            {
-                if (ImGui::Selectable("Default", variant == defaultMaterialVariant))
-                    object.materialVariant = defaultMaterialVariant;
-                for (uint32_t i = 0; i < variants.size(); ++i)
-                {
-                    ImGui::PushID(i);
-                    if (ImGui::Selectable(variants[i].c_str(), variant == i))
-                        object.materialVariant = i;
-                    ImGui::PopID();
-                }
-                ImGui::EndCombo();
-            }
-        }
-        if (scene_.setLocalTransform(selected_, local) || oldVariant != object.materialVariant)
+        if (scene_.setLocalTransform(selected_, local))
             dirty_ = true;
-        if (!object.model().scene->clips.empty())
-            drawAnimation(object);
+        if (object.model)
+            drawModel(*object.model);
+        if (object.light && drawLight(*object.light, editingLightAngle))
+            dirty_ = true;
     }
     else
     {
@@ -361,19 +408,48 @@ void Editor::drawDetails()
         drawRenderingSettings();
 }
 
-void Editor::drawAnimation(SceneObject& object)
+void Editor::drawModel(ModelComponent& model)
 {
-    const auto& clips = object.model().scene->clips;
+    const auto oldVariant = model.materialVariant;
+    const auto& variants = model.asset().scene->materialVariants;
+    if (!variants.empty())
+    {
+        const auto variant = model.materialVariant;
+        const char* name = variant < variants.size() ? variants[variant].c_str() : "Default";
+        if (beginPropertyCombo({"Material variant", "Material sets from the model."},
+                               "##MaterialVariant", name))
+        {
+            if (ImGui::Selectable("Default", variant == defaultMaterialVariant))
+                model.materialVariant = defaultMaterialVariant;
+            for (uint32_t i = 0; i < variants.size(); ++i)
+            {
+                ImGui::PushID(i);
+                if (ImGui::Selectable(variants[i].c_str(), variant == i))
+                    model.materialVariant = i;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if (oldVariant != model.materialVariant)
+        dirty_ = true;
+    if (!model.asset().scene->clips.empty())
+        drawAnimation(model);
+}
+
+void Editor::drawAnimation(ModelComponent& model)
+{
+    const auto& clips = model.asset().scene->clips;
     ImGui::SeparatorText("Animation");
     if (beginPropertyCombo({"Clip", "Play from the start."}, "##AnimationClip",
-                           clips[object.clip()].name.c_str()))
+                           clips[model.clip()].name.c_str()))
     {
         for (size_t i = 0; i < clips.size(); ++i)
         {
             ImGui::PushID(static_cast<int>(i));
-            if (ImGui::Selectable(clips[i].name.c_str(), object.clip() == i))
+            if (ImGui::Selectable(clips[i].name.c_str(), model.clip() == i))
             {
-                object.playClip(i);
+                model.playClip(i);
                 dirty_ = true;
             }
             ImGui::PopID();
@@ -381,26 +457,26 @@ void Editor::drawAnimation(SceneObject& object)
         ImGui::EndCombo();
     }
 
-    if (drawPropertyButton(object.playing() ? Property{"Pause", "Hold the current pose."}
-                                            : Property{"Play", "Loop the clip."}))
+    if (drawPropertyButton(model.playing() ? Property{"Pause", "Hold the current pose."}
+                                           : Property{"Play", "Loop the clip."}))
     {
-        object.setPlaying(!object.playing());
+        model.setPlaying(!model.playing());
         dirty_ = true;
     }
     ImGui::SameLine();
     if (drawPropertyButton({"Reset", "Stop and restore the rest pose."}))
     {
-        object.resetAnimation();
+        model.resetAnimation();
         dirty_ = true;
     }
-    const auto duration = clips[object.clip()].duration;
-    float time = object.time();
+    const auto duration = clips[model.clip()].duration;
+    float time = model.time();
     if (duration > 0.0f &&
         drawNumber(
             {{"Time", "Scrubbing pauses playback."}, 0.0f, duration, duration / 200.0f, "%.2f s"},
             time))
     {
-        object.seek(time);
+        model.seek(time);
         dirty_ = true;
     }
 }

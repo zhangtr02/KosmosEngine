@@ -157,11 +157,12 @@ RenderView makeRenderView(std::span<const ModelInstance> instances, const glm::m
 }
 } // namespace
 
-void Renderer::draw(std::span<const ModelInstance> instances, const SceneRenderSettings& rendering,
+void Renderer::draw(const SceneInstances& input, const SceneRenderSettings& rendering,
                     const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
                     VkRect2D viewport, const std::function<void(VkCommandBuffer)>& overlay,
                     std::optional<VkOffset2D> pickPixel)
 {
+    const auto& instances = input.models;
     int width, height;
     glfwGetFramebufferSize(window_, &width, &height);
     while (width == 0 || height == 0 || glfwGetWindowAttrib(window_, GLFW_ICONIFIED))
@@ -210,7 +211,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const SceneRenderS
     scene.cameraProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
                               projection[3][2]};
     prepareReflections(scene, instances, rendering.ssr);
-    const auto lights = prepareLights(scene, instances, rendering, settings,
+    const auto lights = prepareLights(scene, input.lights, rendering, settings,
                                       exposure_.multiplier(rendering.exposure));
     const double clusterStart = glfwGetTime();
     clusters_.build(scene, camera, {sceneExtent_.width, sceneExtent_.height}, lights.local);
