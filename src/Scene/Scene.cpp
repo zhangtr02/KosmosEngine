@@ -49,6 +49,18 @@ SceneObject::SceneObject(std::string name, ModelHandle model)
         }
 }
 
+void SceneObject::setLocal(const Transform& local)
+{
+    local_ = local;
+    localMatrix_ = local.matrix();
+}
+
+void SceneObject::updateWorld(const SceneObject* parent) const
+{
+    worldMatrix_ = parent ? parent->worldMatrix_ * localMatrix_ : localMatrix_;
+    transformDirty_ = false;
+}
+
 void SceneObject::playClip(size_t index)
 {
     const auto& animation = model_.scene->clips.at(index);
@@ -92,17 +104,36 @@ Entity Scene::create(std::string name, ModelHandle model)
         throw std::overflow_error("Scene entity IDs exhausted");
     const Entity entity{nextId_++};
     objects_.try_emplace(entity, std::move(name), std::move(model));
+    roots_.push_back(entity);
     return entity;
+}
+
+std::vector<Entity>& Scene::childrenOf(Entity parent)
+{
+    return parent ? get(parent).children_ : roots_;
 }
 
 void Scene::destroy(Entity entity)
 {
-    if (!objects_.erase(entity))
+    const auto it = objects_.find(entity);
+    if (it == objects_.end())
         return;
-    // Direct children become roots. Leave their own children attached.
-    for (auto& [id, object] : objects_)
-        if (object.parent_ == entity)
-            object.parent_ = {};
+    const auto& object = it->second;
+    std::erase(childrenOf(object.parent_), entity);
+    if (object.transformDirty_)
+        std::erase(dirtyEntities_, entity);
+
+    // Direct children become roots with their existing local transforms.
+    for (const auto child : object.children_)
+    {
+        auto& orphan = get(child);
+        orphan.parent_ = {};
+        roots_.push_back(child);
+        transformChanged(child, orphan);
+    }
+    if (!object.children_.empty())
+        std::ranges::sort(roots_);
+    objects_.erase(it);
 }
 
 bool Scene::uses(ModelId model) const
@@ -130,6 +161,7 @@ bool Scene::setParent(Entity child, Entity parent, bool keepWorld)
     auto& object = get(child);
     if (object.parent_ == parent)
         return true;
+    auto local = object.local_;
     if (keepWorld)
     {
         // Solve newParentWorld * newLocal = oldWorld before changing the hierarchy.
@@ -137,23 +169,87 @@ bool Scene::setParent(Entity child, Entity parent, bool keepWorld)
         if (glm::determinant(parentWorld) == 0.0)
             return false;
         const glm::dmat4 oldWorld(worldTransform(child));
-        if (!object.local.setMatrix(glm::inverse(parentWorld) * oldWorld))
+        if (!local.setMatrix(glm::inverse(parentWorld) * oldWorld))
             return false;
     }
+    auto& siblings = childrenOf(parent);
+    siblings.insert(std::ranges::lower_bound(siblings, child), child);
+    std::erase(childrenOf(object.parent_), child);
     object.parent_ = parent;
+    if (keepWorld)
+        object.setLocal(local);
+    transformChanged(child, object);
     return true;
+}
+
+bool Scene::setLocalTransform(Entity entity, const Transform& local)
+{
+    auto& object = get(entity);
+    if (object.local_ == local)
+        return false;
+    object.setLocal(local);
+    transformChanged(entity, object);
+    return true;
+}
+
+void Scene::transformChanged(Entity entity, SceneObject& object)
+{
+    // A leaf can update immediately when no ancestor is waiting to be resolved.
+    if (object.children_.empty() && dirtyEntities_.empty())
+    {
+        object.updateWorld(object.parent_ ? &get(object.parent_) : nullptr);
+        return;
+    }
+    if (!object.transformDirty_)
+    {
+        dirtyEntities_.push_back(entity);
+        object.transformDirty_ = true;
+    }
+}
+
+void Scene::updateTransforms() const
+{
+    if (dirtyEntities_.empty())
+        return;
+
+    // Only directly edited nodes are queued. Resolve each affected subtree parent first.
+    std::vector<const SceneObject*> pending;
+    for (const auto entity : dirtyEntities_)
+    {
+        const auto* root = &get(entity);
+        if (!root->transformDirty_)
+            continue; // Already visited through a dirty ancestor.
+        for (Entity p = root->parent_; p;)
+        {
+            const auto& ancestor = get(p);
+            if (ancestor.transformDirty_)
+                root = &ancestor;
+            p = ancestor.parent_;
+        }
+
+        root->updateWorld(root->parent_ ? &get(root->parent_) : nullptr);
+        if (!root->children_.empty())
+            pending.push_back(root);
+        while (!pending.empty())
+        {
+            const auto* parent = pending.back();
+            pending.pop_back();
+            for (const auto child : parent->children_)
+            {
+                const auto& object = get(child);
+                object.updateWorld(parent);
+                if (!object.children_.empty())
+                    pending.push_back(&object);
+            }
+        }
+    }
+    dirtyEntities_.clear();
 }
 
 glm::mat4 Scene::worldTransform(Entity entity) const
 {
-    glm::mat4 world(1.0f);
-    while (entity)
-    {
-        const auto& object = get(entity);
-        world = object.local.matrix() * world;
-        entity = object.parent();
-    }
-    return world;
+    updateTransforms();
+    return entity ? get(entity).worldMatrix_ : glm::mat4(1.0f);
 }
 
 void Scene::update(float deltaTime)
@@ -170,10 +266,11 @@ void Scene::update(float deltaTime)
 
 std::vector<ModelInstance> Scene::instances(Entity selected) const
 {
+    updateTransforms();
     std::vector<ModelInstance> result;
     result.reserve(objects_.size());
     for (const auto& [entity, object] : objects_)
-        result.push_back({object.model(), entity.id, worldTransform(entity), entity == selected,
+        result.push_back({object.model(), entity.id, object.worldMatrix_, entity == selected,
                           object.pose(), object.materialVariant});
     return result;
 }

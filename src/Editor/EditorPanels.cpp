@@ -5,7 +5,6 @@
 #include <format>
 #include <imgui.h>
 #include <limits>
-#include <map>
 #include <type_traits>
 
 namespace
@@ -112,6 +111,7 @@ void Editor::drawScene(float aspect)
     }
 
     constexpr const char* payloadType = "SceneEntity";
+    Entity droppedChild, dropParent;
     const auto dropOn = [&](Entity parent)
     {
         if (!ImGui::BeginDragDropTarget())
@@ -121,20 +121,15 @@ void Editor::drawScene(float aspect)
         {
             const auto child = *static_cast<const Entity*>(payload->Data);
             if (openingScene_.empty() && scene_.canParent(child, parent) &&
-                scene_.get(child).parent() != parent && ImGui::AcceptDragDropPayload(payloadType) &&
-                scene_.setParent(child, parent, true))
+                scene_.get(child).parent() != parent && ImGui::AcceptDragDropPayload(payloadType))
             {
-                selected_ = child;
-                dirty_ = true;
+                droppedChild = child;
+                dropParent = parent;
             }
         }
         ImGui::EndDragDropTarget();
     };
 
-    // Group only the editor rows. Reparenting must not reorder draws.
-    std::multimap<Entity, Entity> children;
-    for (const auto& [entity, object] : scene_.objects())
-        children.emplace(object.parent(), entity);
     const auto drawRow = [&](auto& self, Entity entity) -> void
     {
         const auto& object = scene_.get(entity);
@@ -163,18 +158,16 @@ void Editor::drawScene(float aspect)
             ImGui::EndPopup();
         }
         ImGui::PopID();
-        const auto [first, last] = children.equal_range(entity);
-        if (first != last)
+        if (!object.children().empty())
         {
             ImGui::Indent();
-            for (auto it = first; it != last; ++it)
-                self(self, it->second);
+            for (const auto child : object.children())
+                self(self, child);
             ImGui::Unindent();
         }
     };
-    const auto [first, last] = children.equal_range(Entity{});
-    for (auto it = first; it != last; ++it)
-        drawRow(drawRow, it->second);
+    for (const auto root : scene_.roots())
+        drawRow(drawRow, root);
     // Keep a root drop target below the last row even when the list scrolls.
     auto space = ImGui::GetContentRegionAvail();
     space.x = std::max(space.x, 1.0f);
@@ -182,6 +175,12 @@ void Editor::drawScene(float aspect)
     if (ImGui::InvisibleButton("##SceneRoot", space))
         selected_ = {};
     dropOn({});
+    // Mutate the hierarchy only after the row traversal has released its iterators.
+    if (droppedChild && scene_.setParent(droppedChild, dropParent, true))
+    {
+        selected_ = droppedChild;
+        dirty_ = true;
+    }
     if (openingScene_.empty() && selected_ && ImGui::IsWindowFocused() &&
         !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
         objectToDelete = selected_;
@@ -315,8 +314,7 @@ void Editor::drawDetails()
         auto& object = scene_.get(selected_);
         ImGui::TextWrapped("%s", object.name.c_str());
         ImGui::SeparatorText("Transform");
-        auto& local = object.local;
-        const auto before = local;
+        auto local = object.local();
         const auto oldVariant = object.materialVariant;
         const float moveStep = std::clamp(object.model().bounds.radius() * 0.03f, 0.0001f, 0.2f);
         drawNumber({{"Position", "Local XYZ in scene units."}, 0.0f, 0.0f, moveStep, "%.4f"},
@@ -345,7 +343,7 @@ void Editor::drawDetails()
                 ImGui::EndCombo();
             }
         }
-        if (local != before || oldVariant != object.materialVariant)
+        if (scene_.setLocalTransform(selected_, local) || oldVariant != object.materialVariant)
             dirty_ = true;
         if (!object.model().scene->clips.empty())
             drawAnimation(object);

@@ -4,6 +4,7 @@
 #include "SceneRenderSettings.h"
 #include <compare>
 #include <map>
+#include <vector>
 
 // IDs are never reused within a scene, even while a GPU pick is in flight.
 struct Entity
@@ -31,10 +32,11 @@ class SceneObject
     SceneObject(std::string name, ModelHandle model);
 
     std::string name;
-    Transform local;
     uint32_t materialVariant = defaultMaterialVariant;
 
+    const Transform& local() const { return local_; }
     Entity parent() const { return parent_; }
+    const auto& children() const { return children_; }
     const ModelHandle& model() const { return model_; }
     const ModelPose* pose() const { return pose_.world.empty() ? nullptr : &pose_; }
     const Aabb& bounds() const { return pose() ? pose_.bounds : model_.bounds; }
@@ -49,7 +51,15 @@ class SceneObject
 
   private:
     friend class Scene;
+    void setLocal(const Transform& local);
+    void updateWorld(const SceneObject* parent) const;
+
     Entity parent_;
+    std::vector<Entity> children_;
+    Transform local_;
+    glm::mat4 localMatrix_{1.0f};
+    mutable glm::mat4 worldMatrix_{1.0f};
+    mutable bool transformDirty_ = false;
     ModelHandle model_;
     ModelPose pose_;
     size_t clip_ = 0;
@@ -68,6 +78,7 @@ class Scene
     Entity create(std::string name, ModelHandle model);
     void destroy(Entity entity);
     const auto& objects() const { return objects_; }
+    const auto& roots() const { return roots_; }
     bool uses(ModelId model) const;
     SceneObject& get(Entity entity) { return objects_.at(entity); }
     const SceneObject& get(Entity entity) const { return objects_.at(entity); }
@@ -75,6 +86,7 @@ class Scene
     // An empty parent means scene root. Editor drops preserve the world transform.
     bool canParent(Entity child, Entity parent) const;
     bool setParent(Entity child, Entity parent, bool keepWorld = false);
+    bool setLocalTransform(Entity entity, const Transform& local);
     glm::mat4 worldTransform(Entity entity) const;
     void update(float deltaTime);
 
@@ -82,6 +94,12 @@ class Scene
     std::vector<ModelInstance> instances(Entity selected = {}) const;
 
   private:
+    std::vector<Entity>& childrenOf(Entity parent);
+    void transformChanged(Entity entity, SceneObject& object);
+    void updateTransforms() const;
+
     uint32_t nextId_ = 1;
     std::map<Entity, SceneObject> objects_; // Keep submission order independent of parenting.
+    std::vector<Entity> roots_;
+    mutable std::vector<Entity> dirtyEntities_;
 };

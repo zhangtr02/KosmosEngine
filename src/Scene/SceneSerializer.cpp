@@ -192,7 +192,7 @@ Json describe(const SceneObject& object, Entity entity, const fs::path& source,
     if (object.parent())
         item["parent"] = object.parent().id;
 
-    const auto& local = object.local;
+    const auto& local = object.local();
     Json transform = Json::object();
     const auto write = [&](const char* key, glm::vec3 value, glm::vec3 fallback = glm::vec3(0))
     {
@@ -287,14 +287,16 @@ SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadMo
             const auto& t = item.at("transform");
             if (!t.is_object())
                 throw std::runtime_error("Invalid transform on " + object.name);
+            Transform local;
             if (t.contains("position"))
-                object.local.position = readVector(t.at("position"));
+                local.position = readVector(t.at("position"));
             if (t.contains("rotation"))
-                object.local.rotation = readVector(t.at("rotation"));
+                local.rotation = readVector(t.at("rotation"));
             if (t.contains("scale"))
-                object.local.scale = readVector(t.at("scale"));
+                local.scale = readVector(t.at("scale"));
             if (t.contains("skew"))
-                object.local.skew = readVector(t.at("skew"));
+                local.skew = readVector(t.at("skew"));
+            scene.setLocalTransform(entity, local);
         }
         if (item.contains("materialVariant"))
         {

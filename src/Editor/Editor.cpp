@@ -177,9 +177,9 @@ void Editor::frameObject(Entity entity, float aspect)
     const auto world = scene_.worldTransform(entity);
     const auto center = glm::vec3(world * glm::vec4(bounds.center(), 1.0f));
     // A detached object can still carry shear from its former parent.
-    const bool useWorldBounds = object.parent() || glm::length(object.local.skew) > 0.00001f;
+    const bool useWorldBounds = object.parent() || glm::length(object.local().skew) > 0.00001f;
     const float radius = useWorldBounds ? bounds.transformed(world).radius()
-                                        : bounds.scaled(object.local.scale).radius();
+                                        : bounds.scaled(object.local().scale).radius();
     camera_.frameModel(center, std::max(radius, 0.00001f), aspect,
                        scene_.rendering.verticalFovDegrees);
     selected_ = entity;
@@ -321,10 +321,9 @@ bool Editor::frame(float deltaTime)
         auto& object = scene_.get(selected_);
         // Work in parent space so edits write directly to the local transform.
         view.view *= scene_.worldTransform(object.parent());
-        auto& local = object.local;
-        const auto before = local;
+        auto local = object.local();
         gizmo_.edit(view, gizmoInput, local.position, local.rotation, local.scale);
-        if (local != before)
+        if (scene_.setLocalTransform(selected_, local))
             dirty_ = true;
     }
     if (gizmoInput && !gizmo_.dragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
