@@ -72,6 +72,15 @@ OverlayTarget Renderer::overlayTarget() const
             static_cast<uint32_t>(images_.size())};
 }
 
+void Renderer::resetSceneHistory()
+{
+    pickPending_ = false;
+    exposurePending_ = false;
+    exposure_.reset();
+    reflections_.models.clear();
+    shadowCache_ = {};
+}
+
 void Renderer::prepareTargets(VkRect2D& viewport, bool meterExposure)
 {
     updateColorLut();

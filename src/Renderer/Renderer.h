@@ -36,6 +36,7 @@ class Renderer
     bool supportsGpuDriven() const { return context_.maxIndirectDraws != 0; }
     const FrameProfile& lastFrame() const { return profiler_.lastFrame(); }
     void resetSettings() { settings = defaultSettings_; }
+    void resetSceneHistory();
     OverlayTarget overlayTarget() const;
     ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(context_.queueMutex); }

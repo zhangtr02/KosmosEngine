@@ -15,6 +15,7 @@
     "libwebp",
     "meshoptimizer",
     "mikktspace",
+    "nlohmann-json",
     "stb"
   ]
 }

@@ -35,6 +35,7 @@ Editor::Editor(GLFWwindow* window, Renderer& renderer) : window_(window), render
         if (!ImGui_ImplGlfw_InitForVulkan(window_, true))
             throw std::runtime_error("Initialize ImGui GLFW backend");
         syncOverlay();
+        updateTitle();
     }
     catch (...)
     {
@@ -128,12 +129,16 @@ bool Editor::addObject(size_t asset)
 {
     try
     {
-        auto& source = assets_[asset];
+        const auto& source = assets_[asset];
         auto name = source.name;
-        if (source.instancesCreated)
-            name += " (" + std::to_string(source.instancesCreated + 1) + ")";
+        const auto inUse = [&](const auto& entry)
+        {
+            return entry.second.name == name;
+        };
+        for (int suffix = 2; std::ranges::any_of(scene_.objects(), inUse); ++suffix)
+            name = source.name + " (" + std::to_string(suffix) + ")";
         selected_ = scene_.create(std::move(name), source.model);
-        ++source.instancesCreated;
+        dirty_ = true;
         error_.clear();
         return true;
     }
@@ -213,7 +218,7 @@ std::optional<VkOffset2D> Editor::updatePicking(bool gizmoInput, VkRect2D viewpo
     return pickPixel;
 }
 
-void Editor::frame(float deltaTime)
+bool Editor::frame(float deltaTime)
 {
     syncOverlay();
     ImGui_ImplVulkan_NewFrame();
@@ -221,10 +226,19 @@ void Editor::frame(float deltaTime)
     const float uiScale = updateStyle();
     ImGui::NewFrame();
     pollImport();
-    scene_.update(deltaTime);
+    if (!drawFileMenu())
+    {
+        ImGui::EndFrame();
+        return false;
+    }
+    const bool wasDirty = dirty_;
+    const bool opening = !openingScene_.empty();
+    if (!frameScene_)
+        scene_.update(deltaTime);
     const auto& io = ImGui::GetIO();
     const float width = std::max(io.DisplaySize.x, 1.0f);
-    const float height = std::max(io.DisplaySize.y, 1.0f);
+    const float top = ImGui::GetFrameHeight();
+    const float height = std::max(io.DisplaySize.y - top, 1.0f);
     const float gap = std::min(10.0f * uiScale, width * 0.025f);
     const float left =
         std::min(std::clamp(width * 0.18f, 175.0f * uiScale, 300.0f * uiScale), width * 0.24f);
@@ -233,7 +247,7 @@ void Editor::frame(float deltaTime)
     const float bottom =
         std::min(std::clamp(height * 0.25f, 135.0f * uiScale, 280.0f * uiScale), height * 0.46f);
     const float topHeight = std::max(height - bottom - gap * 3.0f, 1.0f);
-    const ImVec2 viewStart(left + gap * 2.0f, gap);
+    const ImVec2 viewStart(left + gap * 2.0f, top + gap);
     const ImVec2 viewSize(std::max(width - left - right - gap * 4.0f, 1.0f), topHeight);
     const ImVec2 viewEnd(viewStart.x + viewSize.x, viewStart.y + viewSize.y);
     const auto scale = io.DisplayFramebufferScale;
@@ -241,13 +255,22 @@ void Editor::frame(float deltaTime)
                             {uint32_t(std::max(viewSize.x * scale.x, 1.0f)),
                              uint32_t(std::max(viewSize.y * scale.y, 1.0f))}};
     const float aspect = float(viewport.extent.width) / float(viewport.extent.height);
+    if (frameScene_)
+    {
+        Aabb bounds;
+        for (const auto& [entity, object] : scene_.objects())
+            bounds.expand(object.bounds().transformed(scene_.worldTransform(entity)));
+        camera_.frameModel(bounds.center(), std::max(bounds.radius(), 0.00001f), aspect,
+                           renderer_.settings.verticalFovDegrees);
+        frameScene_ = false;
+    }
     const float tanHalfFov = glm::tan(glm::radians(renderer_.settings.verticalFovDegrees * 0.5f));
     const bool hovered =
-        ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
+        !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
     const bool wasNavigating = camera_.navigating();
     camera_.update(window_, deltaTime, navigationDistance(), 2.0f * tanHalfFov / viewSize.y,
                    io.MouseWheel, (!hovered && !wasNavigating) || gizmo_.dragging(),
-                   io.WantCaptureKeyboard);
+                   io.WantCaptureKeyboard || io.KeyCtrl || opening);
     EditorViewport view{camera_.view(),
                         {viewStart.x, viewStart.y},
                         {viewSize.x, viewSize.y},
@@ -259,15 +282,16 @@ void Editor::frame(float deltaTime)
     const auto previousSelection = selected_;
     const auto pickPixel = updatePicking(gizmoInput, viewport);
 
+    ImGui::BeginDisabled(opening);
     const float performanceHeight = std::min(topHeight * 0.65f, ImGui::GetFontSize() * 22.0f);
     const float sceneHeight = std::max(topHeight - performanceHeight - gap, 1.0f);
-    if (beginPanel("Scene", {gap, gap}, {left, sceneHeight}))
+    if (beginPanel("Scene", {gap, top + gap}, {left, sceneHeight}))
         drawScene(aspect);
     ImGui::End();
-    if (beginPanel("Performance", {gap, sceneHeight + 2.0f * gap}, {left, performanceHeight}))
+    if (beginPanel("Performance", {gap, top + sceneHeight + 2.0f * gap}, {left, performanceHeight}))
         drawPerformance();
     ImGui::End();
-    if (beginPanel("Assets", {gap, topHeight + gap * 2.0f},
+    if (beginPanel("Assets", {gap, top + topHeight + gap * 2.0f},
                    {std::max(width - gap * 2.0f, 1.0f), bottom}))
         drawAssets(aspect);
     ImGui::End();
@@ -296,16 +320,23 @@ void Editor::frame(float deltaTime)
         // Work in parent space so edits write directly to the local transform.
         view.view *= scene_.worldTransform(object.parent());
         auto& local = object.local;
+        const auto before = local;
         gizmo_.edit(view, gizmoInput, local.position, local.rotation, local.scale);
+        if (local != before)
+            dirty_ = true;
     }
     if (gizmoInput && !gizmo_.dragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         pickPress_ = glm::vec2(io.MousePos.x, io.MousePos.y);
-    if (beginPanel("Details", {width - right - gap, gap}, {right, topHeight}))
+    if (beginPanel("Details", {width - right - gap, top + gap}, {right, topHeight}))
         drawDetails();
     ImGui::End();
-    drawImportNotification(width - gap * 2.0f, height - gap * 2.0f, uiScale);
+    ImGui::EndDisabled();
+    if (dirty_ != wasDirty)
+        updateTitle();
+    drawImportNotification(width - gap * 2.0f, top + height - gap * 2.0f, uiScale);
     ImGui::Render();
     renderScene(viewport, pickPixel);
+    return true;
 }
 
 void Editor::renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel)

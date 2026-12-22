@@ -120,9 +120,13 @@ void Editor::drawScene(float aspect)
         if (payload->IsDataType(payloadType))
         {
             const auto child = *static_cast<const Entity*>(payload->Data);
-            if (scene_.canParent(child, parent) && ImGui::AcceptDragDropPayload(payloadType) &&
+            if (openingScene_.empty() && scene_.canParent(child, parent) &&
+                scene_.get(child).parent() != parent && ImGui::AcceptDragDropPayload(payloadType) &&
                 scene_.setParent(child, parent, true))
+            {
                 selected_ = child;
+                dirty_ = true;
+            }
         }
         ImGui::EndDragDropTarget();
     };
@@ -178,13 +182,14 @@ void Editor::drawScene(float aspect)
     if (ImGui::InvisibleButton("##SceneRoot", space))
         selected_ = {};
     dropOn({});
-    if (selected_ && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
-        ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+    if (openingScene_.empty() && selected_ && ImGui::IsWindowFocused() &&
+        !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
         objectToDelete = selected_;
     if (objectToDelete)
     {
         scene_.destroy(objectToDelete);
         selected_ = {};
+        dirty_ = true;
     }
 }
 
@@ -194,7 +199,7 @@ void Editor::drawAssets(float aspect)
     const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     ImGui::BeginDisabled(importJob_.valid());
     if (ImGui::Button("Import"))
-        importAsset();
+        startImport(FileAction::Import);
     ImGui::EndDisabled();
     const float addWidth = ImGui::CalcTextSize("Add to Scene").x + style.FramePadding.x * 2.0f;
     if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + addWidth)
@@ -284,6 +289,8 @@ void Editor::drawDetails()
         ImGui::TextWrapped("%s", object.name.c_str());
         ImGui::SeparatorText("Transform");
         auto& local = object.local;
+        const auto before = local;
+        const auto oldVariant = object.materialVariant;
         const float moveStep = std::clamp(object.model().bounds.radius() * 0.03f, 0.0001f, 0.2f);
         drawNumber({{"Position", "Local XYZ in scene units."}, 0.0f, 0.0f, moveStep, "%.4f"},
                    local.position.x, 3);
@@ -311,6 +318,8 @@ void Editor::drawDetails()
                 ImGui::EndCombo();
             }
         }
+        if (local != before || oldVariant != object.materialVariant)
+            dirty_ = true;
         if (!object.model().scene->clips.empty())
             drawAnimation(object);
     }
@@ -338,7 +347,10 @@ void Editor::drawAnimation(SceneObject& object)
         {
             ImGui::PushID(static_cast<int>(i));
             if (ImGui::Selectable(clips[i].name.c_str(), object.clip() == i))
+            {
                 object.playClip(i);
+                dirty_ = true;
+            }
             ImGui::PopID();
         }
         ImGui::EndCombo();
@@ -346,17 +358,26 @@ void Editor::drawAnimation(SceneObject& object)
 
     if (drawPropertyButton(object.playing() ? Property{"Pause", "Hold the current pose."}
                                             : Property{"Play", "Loop the clip."}))
+    {
         object.setPlaying(!object.playing());
+        dirty_ = true;
+    }
     ImGui::SameLine();
     if (drawPropertyButton({"Reset", "Stop and restore the rest pose."}))
+    {
         object.resetAnimation();
+        dirty_ = true;
+    }
     const auto duration = clips[object.clip()].duration;
     float time = object.time();
     if (duration > 0.0f &&
-        drawNumber({{"Time", "Scrubbing pauses playback."}, 0.0f, duration, duration / 200.0f,
-                    "%.2f s"},
-                   time))
+        drawNumber(
+            {{"Time", "Scrubbing pauses playback."}, 0.0f, duration, duration / 200.0f, "%.2f s"},
+            time))
+    {
         object.seek(time);
+        dirty_ = true;
+    }
 }
 
 void Editor::drawPerformance()

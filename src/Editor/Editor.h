@@ -6,6 +6,7 @@
 #include "TransformGizmo.h"
 
 #include <atomic>
+#include <filesystem>
 #include <future>
 #include <optional>
 #include <string>
@@ -20,23 +21,40 @@ class Editor
     ~Editor();
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
-    void frame(float deltaTime);
+    bool frame(float deltaTime);
 
   private:
     struct Asset
     {
+        std::filesystem::path source;
         std::string name;
         ModelHandle model;
         std::optional<XmpMetadata> xmp;
-        uint32_t instancesCreated = 0;
     };
+
+    enum class FileAction
+    {
+        None,
+        New,
+        Open,
+        Save,
+        SaveAs,
+        Close,
+        Import
+    };
+    std::filesystem::path chooseFile(FileAction action);
+    bool drawFileMenu();
+    bool saveScene(bool saveAs);
+    void replaceScene(Scene scene, std::filesystem::path path);
+    void updateTitle();
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
     void renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel);
     void syncOverlay();
     void destroyOverlay();
     float updateStyle();
-    void importAsset();
+    void startImport(FileAction action);
+    ModelHandle loadModel(const std::filesystem::path& source);
     void pollImport();
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
@@ -57,12 +75,18 @@ class Editor
     OverlayTarget overlay_{};
     std::atomic<ImportStage> importStage_{ImportStage::Reading};
     std::atomic<bool> stopImport_{false};
-    std::future<Asset> importJob_;
+    std::future<std::optional<Scene>> importJob_;
+    std::vector<Asset> pendingAssets_; // Only the worker writes until the future is ready.
+    std::filesystem::path openingScene_;
     std::string importName_;
     const char* importResult_ = nullptr;
     double importNoticeUntil_ = 0.0;
     std::vector<Asset> assets_;
     Scene scene_;
+    std::filesystem::path scenePath_;
+    FileAction pendingAction_ = FileAction::None;
+    bool dirty_ = false;
+    bool frameScene_ = false;
     std::optional<size_t> selectedAsset_;
     Entity selected_;
     size_t metadataAsset_ = 0;

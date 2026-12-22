@@ -21,6 +21,7 @@ struct Transform
 
     glm::mat4 matrix() const;
     bool setMatrix(const glm::dmat4& matrix);
+    bool operator==(const Transform&) const = default;
 };
 
 class SceneObject

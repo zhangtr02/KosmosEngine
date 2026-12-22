@@ -45,14 +45,15 @@ int main()
         Renderer renderer(window);
         Editor editor(window, renderer);
         double previousTime = glfwGetTime();
-        while (!glfwWindowShouldClose(window))
+        for (;;)
         {
             glfwPollEvents();
             const double time = glfwGetTime();
             // Limit movement after a pause, such as restoring a minimized window.
             const float deltaTime = static_cast<float>(std::min(time - previousTime, 0.1));
             previousTime = time;
-            editor.frame(deltaTime);
+            if (!editor.frame(deltaTime))
+                break;
         }
     }
     catch (const std::exception& error)

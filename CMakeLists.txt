@@ -9,6 +9,7 @@ find_package(glm CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(meshoptimizer CONFIG REQUIRED)
 find_package(mikktspace CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_package(WebP CONFIG REQUIRED)
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
@@ -37,8 +38,9 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
         mikktspace::mikktspace WebP::webpdecoder)
 
 add_library(KosmosScene STATIC
-    src/Scene/Scene.cpp src/Scene/Scene.h src/Scene/ModelInstance.h)
-target_link_libraries(KosmosScene PUBLIC KosmosAssets)
+    src/Scene/Scene.cpp src/Scene/Scene.h src/Scene/ModelInstance.h
+    src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h)
+target_link_libraries(KosmosScene PUBLIC KosmosAssets PRIVATE nlohmann_json::nlohmann_json)
 
 add_library(KosmosRenderer STATIC
     src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
@@ -68,7 +70,7 @@ target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAssets PRIVATE 
 
 add_executable(KosmosEditor
     src/Editor/main.cpp src/Editor/Editor.cpp src/Editor/Editor.h
-    src/Editor/EditorPanels.cpp src/Editor/EditorImport.cpp
+    src/Editor/EditorPanels.cpp src/Editor/EditorImport.cpp src/Editor/EditorScene.cpp
     src/Editor/EditorCamera.cpp src/Editor/EditorCamera.h
     src/Editor/TransformGizmo.cpp src/Editor/TransformGizmo.h src/Editor/EditorViewport.h)
 set_target_properties(KosmosEditor PROPERTIES
