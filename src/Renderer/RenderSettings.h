@@ -1,9 +1,7 @@
 #pragma once
 
-#include "Scene/SceneSettings.h"
-
-// Renderer-only tuning and device options stay local when switching scenes.
-struct RenderSettings : SceneSettings
+// Renderer tuning and device options stay local when switching scenes.
+struct RenderSettings
 {
     float bloomStrength = 0.05f;
     float bloomThreshold = 1.0f;

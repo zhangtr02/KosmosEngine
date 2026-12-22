@@ -47,20 +47,21 @@ std::vector<Plane> casterPlanes(const Frustum& slice, glm::vec3 direction, float
 }
 
 auto fitDirectionalCascades(GpuScene& scene, const RenderView& camera,
-                            const RenderSettings& settings)
+                            const SceneRenderSettings& rendering, const RenderSettings& settings)
 {
     const auto& bounds = camera.bounds;
     const auto& projection = camera.projection;
     const float nearPlane = camera.nearPlane;
-    std::array<std::vector<Plane>, RenderSettings::maxShadowCascades> planes;
-    const int count = std::clamp(settings.shadowCascades, 1, RenderSettings::maxShadowCascades);
+    std::array<std::vector<Plane>, SceneRenderSettings::maxShadowCascades> planes;
+    const int count =
+        std::clamp(rendering.shadowCascades, 1, SceneRenderSettings::maxShadowCascades);
     scene.renderOptions.z = static_cast<uint32_t>(count);
 
     // Project the scene box onto the view axis, skipping empty space in front of distant models.
     const float depth = glm::dot(scene.cameraDepth, glm::vec4(bounds.center(), 1.0f));
     const float halfRange = bounds.projectedRadius(glm::vec3(scene.cameraDepth));
     const float sceneFar = depth + halfRange;
-    const float limit = settings.shadowDistance > 0.0f ? settings.shadowDistance : sceneFar;
+    const float limit = rendering.shadowDistance > 0.0f ? rendering.shadowDistance : sceneFar;
     const float shadowFar = std::max(nearPlane + 0.001f, std::min(sceneFar, limit));
     const float shadowNear = std::max(nearPlane, std::min(depth - halfRange, shadowFar - 0.001f));
     if (limit < sceneFar)
@@ -155,7 +156,7 @@ DepthPass fitLocalShadow(GpuScene& scene, const RenderView& camera, const GpuLig
 }
 
 // Bit zero belongs to the camera. All cascades and cube faces fit in one mask.
-static_assert(1 + RenderSettings::maxShadowCascades + 6 <= 32);
+static_assert(1 + SceneRenderSettings::maxShadowCascades + 6 <= 32);
 uint32_t shadowBit(size_t view) { return 2u << view; }
 } // namespace
 
@@ -179,17 +180,17 @@ ShadowCache::Caster ShadowCache::casterState(const Renderable& item)
 }
 
 ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> renderables,
-                                  const RenderView& camera, const RenderSettings& settings,
-                                  const SceneLights& lights)
+                                  const RenderView& camera, const SceneRenderSettings& rendering,
+                                  const RenderSettings& settings, const SceneLights& lights)
 {
     std::vector<View> views;
-    const bool sun = settings.shadows && !renderables.empty() && lights.directionalShadow;
-    const int local = settings.shadows ? lights.localShadow : -1;
+    const bool sun = rendering.shadows && !renderables.empty() && lights.directionalShadow;
+    const int local = rendering.shadows ? lights.localShadow : -1;
     scene.shadowParams = {float(sun), settings.shadowNormalBias,
                           settings.shadowPcf ? settings.shadowFilterRadius : 0.0f, 0.0f};
     if (sun)
     {
-        auto planes = fitDirectionalCascades(scene, camera, settings);
+        auto planes = fitDirectionalCascades(scene, camera, rendering, settings);
         for (uint32_t i = 0; i < scene.renderOptions.z; ++i)
             views.push_back({DepthPass::Directional, i, scene.directionalViewProjections[i],
                              std::move(planes[i])});

@@ -28,7 +28,7 @@ struct WhiteBalance
 };
 
 // Visual settings shared by the scene file and the renderer.
-struct SceneSettings
+struct SceneRenderSettings
 {
     static constexpr int maxShadowCascades = 4;
 
@@ -48,5 +48,5 @@ struct SceneSettings
     int shadowCascades = 4;
     float shadowDistance = 0.0f; // Zero fits the scene.
     bool bloom = true;
-    bool operator==(const SceneSettings&) const = default;
+    bool operator==(const SceneRenderSettings&) const = default;
 };

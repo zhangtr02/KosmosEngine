@@ -45,7 +45,7 @@ class Editor
     std::filesystem::path chooseFile(FileAction action);
     bool drawFileMenu();
     bool saveScene(bool saveAs);
-    void replaceScene(SceneDocument document, std::filesystem::path path);
+    void replaceScene(SceneState state, std::filesystem::path path);
     void updateTitle();
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
@@ -75,7 +75,7 @@ class Editor
     OverlayTarget overlay_{};
     std::atomic<ImportStage> importStage_{ImportStage::Reading};
     std::atomic<bool> stopImport_{false};
-    std::future<std::optional<SceneDocument>> importJob_;
+    std::future<std::optional<SceneState>> importJob_;
     std::vector<Asset> pendingAssets_; // Only the worker writes until the future is ready.
     std::filesystem::path openingScene_;
     std::string importName_;

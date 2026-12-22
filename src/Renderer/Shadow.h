@@ -2,6 +2,7 @@
 
 #include "RenderQueue.h"
 #include "RenderSettings.h"
+#include "Scene/SceneRenderSettings.h"
 #include <vector>
 
 struct GpuScene;
@@ -37,8 +38,8 @@ class ShadowCache
 {
   public:
     ShadowUpdates update(GpuScene& scene, std::span<Renderable> renderables,
-                         const RenderView& camera, const RenderSettings& settings,
-                         const SceneLights& lights);
+                         const RenderView& camera, const SceneRenderSettings& rendering,
+                         const RenderSettings& settings, const SceneLights& lights);
 
   private:
     struct View

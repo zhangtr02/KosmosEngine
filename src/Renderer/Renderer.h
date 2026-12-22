@@ -5,6 +5,7 @@
 #include "LightClusters.h"
 #include "RenderQueue.h"
 #include "RenderSettings.h"
+#include "Scene/SceneRenderSettings.h"
 #include "Shadow.h"
 #include "TexturePool.h"
 #include "Vulkan/VulkanContext.h"
@@ -36,16 +37,14 @@ class Renderer
     RenderSettings settings;
     bool supportsGpuDriven() const { return context_.maxIndirectDraws != 0; }
     const FrameProfile& lastFrame() const { return profiler_.lastFrame(); }
-    const SceneSettings& defaultSettings() const { return defaultSettings_; }
-    SceneSettings& sceneSettings() { return settings; }
-    void resetSettings() { sceneSettings() = defaultSettings_; }
+    const SceneRenderSettings& sceneDefaults() const { return sceneDefaults_; }
     void resetSceneHistory();
     OverlayTarget overlayTarget() const;
     ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(context_.queueMutex); }
-    void draw(std::span<const ModelInstance> scene, const glm::mat4& view,
-              const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
-              const std::function<void(VkCommandBuffer)>& overlay = {},
+    void draw(std::span<const ModelInstance> instances, const SceneRenderSettings& rendering,
+              const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
+              VkRect2D viewport, const std::function<void(VkCommandBuffer)>& overlay = {},
               std::optional<VkOffset2D> pickPixel = {});
     // Viewport-local pixel in, stable object ID out. Zero is background.
     std::optional<uint32_t> takePickResult();
@@ -162,7 +161,8 @@ class Renderer
                     size_t materialCount);
     std::vector<RenderInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareTargets(VkRect2D& viewport, bool meterExposure);
-    void prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances);
+    void prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances,
+                            bool enabled);
     void destroyReflections();
     void recordForward(const RenderQueue& draws, const VulkanImage& hdr, VkImageView depthView,
                        VkImageView msaaView);
@@ -177,7 +177,7 @@ class Renderer
     void recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView);
     void recordPickCopy(VkImage ids, VkOffset2D pixel);
     void recordTransmissionBackground(VkImage hdr);
-    void updateColorLut();
+    void updateColorLut(const WhiteBalance& balance);
     void createExposureMeter();
     void updateExposure(bool enabled);
     void recordExposureMeter();
@@ -199,7 +199,7 @@ class Renderer
     VkSampleCountFlagBits msaaSamples_ = VK_SAMPLE_COUNT_1_BIT;
     VkSampleCountFlagBits sceneSamples_ = VK_SAMPLE_COUNT_1_BIT;
     VulkanImage shadowMap_;
-    std::array<VkImageView, RenderSettings::maxShadowCascades> shadowLayers_{};
+    std::array<VkImageView, SceneRenderSettings::maxShadowCascades> shadowLayers_{};
     VulkanImage pointShadowMap_;
     VulkanImage spotShadowMap_;
     std::array<VkImageView, 6> pointShadowFaces_{};
@@ -230,7 +230,7 @@ class Renderer
     ScreenFilter bloom_;
     std::vector<ModelResources> models_;
     std::mutex modelsMutex_;
-    SceneSettings defaultSettings_;
+    SceneRenderSettings sceneDefaults_;
     VulkanImage environment_;
     VulkanBuffer irradiance_;
     VulkanImage prefilteredEnvironment_;

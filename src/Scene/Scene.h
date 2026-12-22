@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModelInstance.h"
+#include "SceneRenderSettings.h"
 #include <compare>
 #include <map>
 
@@ -59,6 +60,11 @@ class SceneObject
 class Scene
 {
   public:
+    Scene() = default;
+    explicit Scene(const SceneRenderSettings& defaults) : rendering(defaults) {}
+
+    SceneRenderSettings rendering;
+
     Entity create(std::string name, ModelHandle model);
     void destroy(Entity entity);
     const auto& objects() const { return objects_; }

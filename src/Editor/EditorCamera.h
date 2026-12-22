@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Scene/SceneSettings.h"
+#include "Scene/SceneRenderSettings.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 

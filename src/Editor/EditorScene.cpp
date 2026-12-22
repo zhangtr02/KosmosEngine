@@ -15,22 +15,21 @@ void Editor::updateTitle()
     glfwSetWindowTitle(window_, title.c_str());
 }
 
-void Editor::replaceScene(SceneDocument document, fs::path path)
+void Editor::replaceScene(SceneState state, fs::path path)
 {
-    scene_ = std::move(document.scene);
+    scene_ = std::move(state.scene);
     scenePath_ = std::move(path);
     selected_ = {};
     pickPress_.reset();
     gizmo_.endDrag();
     pendingTemperature_.reset();
-    renderer_.sceneSettings() = document.settings;
     renderer_.resetSceneHistory();
     glfwSetInputMode(window_, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    if (document.cameraPose)
-        camera_.setPose(*document.cameraPose);
+    if (state.cameraPose)
+        camera_.setPose(*state.cameraPose);
     else
         camera_ = EditorCamera{};
-    frameScene_ = !document.cameraPose && !scene_.objects().empty();
+    frameScene_ = !state.cameraPose && !scene_.objects().empty();
     sceneJustLoaded_ = true;
     dirty_ = false;
     error_.clear();
@@ -47,7 +46,7 @@ bool Editor::saveScene(bool saveAs)
             return false;
         if (fileExtension(path) != ".kosmos")
             throw std::runtime_error("Save scenes with a .kosmos extension");
-        SceneSerializer::save(scene_, camera_.pose(), renderer_.sceneSettings(), path,
+        SceneSerializer::save(scene_, camera_.pose(), path,
                               [this](const ModelHandle& model)
                               {
                                   for (const auto& asset : assets_)
@@ -141,7 +140,7 @@ bool Editor::drawFileMenu()
         ImGui::EndPopup();
     }
     if (action == FileAction::New)
-        replaceScene({{}, {}, renderer_.defaultSettings()}, {});
+        replaceScene({Scene(renderer_.sceneDefaults()), {}}, {});
     if (action == FileAction::Open)
         startImport(action);
     return action != FileAction::Close;

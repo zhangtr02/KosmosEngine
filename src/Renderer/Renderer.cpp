@@ -28,7 +28,7 @@ Renderer::Renderer(GLFWwindow* window) : window_(window)
         createEnvironment();
         createShadowResources();
         createDescriptors();
-        updateColorLut();
+        updateColorLut(sceneDefaults_.whiteBalance);
 
         VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         checkVk(vkCreateSemaphore(context_.device, &semaphore, nullptr, &acquired_),
@@ -83,7 +83,6 @@ void Renderer::resetSceneHistory()
 
 void Renderer::prepareTargets(VkRect2D& viewport, bool meterExposure)
 {
-    updateColorLut();
     updateExposure(meterExposure);
     if (meterExposure && !exposureMapped_)
         createExposureMeter();
@@ -133,7 +132,7 @@ namespace
 {
 RenderView makeRenderView(std::span<const ModelInstance> instances, const glm::mat4& view,
                           const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
-                          const RenderSettings& settings)
+                          const SceneRenderSettings& settings)
 {
     Aabb sceneBounds;
     if (instances.empty())
@@ -156,9 +155,9 @@ RenderView makeRenderView(std::span<const ModelInstance> instances, const glm::m
 }
 } // namespace
 
-void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& view,
-                    const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
-                    const std::function<void(VkCommandBuffer)>& overlay,
+void Renderer::draw(std::span<const ModelInstance> instances, const SceneRenderSettings& rendering,
+                    const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
+                    VkRect2D viewport, const std::function<void(VkCommandBuffer)>& overlay,
                     std::optional<VkOffset2D> pickPixel)
 {
     int width, height;
@@ -182,7 +181,8 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
-    const bool meterExposure = settings.exposure.automatic && !instances.empty();
+    const bool meterExposure = rendering.exposure.automatic && !instances.empty();
+    updateColorLut(rendering.whiteBalance);
     prepareTargets(viewport, meterExposure);
     auto drawInstances = prepareInstances(instances);
     uint32_t imageIndex;
@@ -200,15 +200,15 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         checkVk(result, "Acquire swapchain image");
 
     const auto camera =
-        makeRenderView(instances, view, cameraPosition, nearPlane, viewport, settings);
+        makeRenderView(instances, view, cameraPosition, nearPlane, viewport, rendering);
     const auto& projection = camera.projection;
     GpuScene scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
     scene.cameraDepth = -glm::transpose(camera.view)[2];
     scene.cameraProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
                               projection[3][2]};
-    prepareReflections(scene, instances);
-    const auto lights =
-        prepareLights(scene, instances, settings, exposure_.multiplier(settings.exposure));
+    prepareReflections(scene, instances, rendering.ssr);
+    const auto lights = prepareLights(scene, instances, rendering, settings,
+                                      exposure_.multiplier(rendering.exposure));
     const double clusterStart = glfwGetTime();
     clusters_.build(scene, camera, {sceneExtent_.width, sceneExtent_.height}, lights.local);
     profile.clusterMs = (glfwGetTime() - clusterStart) * 1000.0;
@@ -231,7 +231,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         const uint32_t gpuLimit = settings.gpuDriven ? context_.maxCullingInputs : 0;
         auto renderables = prepareRenderables(drawInstances, scene.viewProjection, gpuLimit);
         const auto shadowUpdates =
-            shadowCache_.update(scene, renderables, camera, settings, lights);
+            shadowCache_.update(scene, renderables, camera, rendering, settings, lights);
         auto draws = buildRenderQueue(renderables, view);
         const bool surface = scene.ssrParams.z > 0.0f;
         if (gpuLimit)
@@ -251,7 +251,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         profile.culled = draws.culled;
         if (draws.opaque.empty())
             scene.ssrParams = {};
-        const bool ssao = settings.ssao && !draws.opaque.empty();
+        const bool ssao = rendering.ssao && !draws.opaque.empty();
         const bool ssr = scene.ssrParams.z > 0.0f;
         if ((!shadowUpdates.empty() || (ssao && !ssr)) && !depthPipelines_.front())
             createPipeline(PipelineType::Depth);

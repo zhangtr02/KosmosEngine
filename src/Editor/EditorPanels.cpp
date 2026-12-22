@@ -476,8 +476,8 @@ void Editor::drawPerformance()
 
 void Editor::drawRenderingSettings()
 {
-    const auto before = renderer_.sceneSettings();
-    auto& settings = renderer_.settings;
+    auto& settings = scene_.rendering;
+    const auto before = settings;
     auto& exposure = settings.exposure;
     ImGui::SeparatorText("Camera");
     drawNumber({{"FOV", "Vertical field of view."}, 10.0f, 120.0f, 0.5f, "%.1f deg"},
@@ -524,7 +524,7 @@ void Editor::drawRenderingSettings()
     float sunKlux = settings.sunIntensity / 1000.0f;
     if (drawNumber({{"Sun", "Editor sun in kilolux. The strongest directional light wins."},
                     0.0f,
-                    std::max(150.0f, renderer_.defaultSettings().sunIntensity / 1000.0f),
+                    std::max(150.0f, renderer_.sceneDefaults().sunIntensity / 1000.0f),
                     0.5f,
                     "%.1f klx"},
                    sunKlux))
@@ -547,7 +547,7 @@ void Editor::drawRenderingSettings()
     ImGui::BeginDisabled(!supported);
     drawPropertyCheckbox({"GPU Driven", supported ? "Cull and batch rigid meshes on the GPU."
                                                   : "Indirect drawing unavailable on this GPU."},
-                         settings.gpuDriven);
+                         renderer_.settings.gpuDriven);
     ImGui::EndDisabled();
     drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
                          settings.ssao);
@@ -558,7 +558,7 @@ void Editor::drawRenderingSettings()
         ImGui::Indent();
         drawNumber({{"Cascades", "Number of directional shadow maps."},
                     1,
-                    RenderSettings::maxShadowCascades,
+                    SceneRenderSettings::maxShadowCascades,
                     0.1f,
                     "%d"},
                    settings.shadowCascades);
@@ -575,7 +575,7 @@ void Editor::drawRenderingSettings()
     ImGui::Separator();
     drawPropertyCheckbox({"Bloom", "Glow around bright pixels."}, settings.bloom);
     if (drawPropertyButton({"Reset##Rendering", "Restore rendering defaults."}))
-        renderer_.resetSettings();
-    if (before != renderer_.sceneSettings())
+        settings = renderer_.sceneDefaults();
+    if (before != settings)
         dirty_ = true;
 }

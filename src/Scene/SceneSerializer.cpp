@@ -39,7 +39,7 @@ glm::vec3 readVector(const Json& value)
     return {readNumber(value[0]), readNumber(value[1]), readNumber(value[2])};
 }
 
-Json describeSettings(const CameraPose& pose, const SceneSettings& s)
+Json describeSettings(const CameraPose& pose, const SceneRenderSettings& s)
 {
     const auto vector = [](glm::vec3 v)
     {
@@ -96,9 +96,9 @@ void readSetting(const Json& group, const char* key, float& value, float minimum
 }
 
 // Missing fields keep the current environment's defaults, including in older v1 files.
-void readSettings(const Json& document, SceneDocument& result)
+void readSettings(const Json& document, SceneState& result)
 {
-    auto& s = result.settings;
+    auto& s = result.scene.rendering;
     const auto& camera = section(document, "camera");
     if (camera.contains("position") || camera.contains("yaw") || camera.contains("pitch") ||
         camera.contains("nearPlane"))
@@ -145,7 +145,7 @@ void readSettings(const Json& document, SceneDocument& result)
     if (render.contains("shadowCascades"))
     {
         const auto count = readIndex(render.at("shadowCascades"));
-        if (count < 1 || count > SceneSettings::maxShadowCascades)
+        if (count < 1 || count > SceneRenderSettings::maxShadowCascades)
             throw std::runtime_error("Invalid shadow cascade count");
         s.shadowCascades = static_cast<int>(count);
     }
@@ -217,8 +217,7 @@ Json describe(const SceneObject& object, Entity entity, const fs::path& source,
 }
 } // namespace
 
-void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose,
-                           const SceneSettings& settings, const fs::path& path,
+void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose, const fs::path& path,
                            const ModelPath& source)
 {
     const auto directory = fs::absolute(path).parent_path();
@@ -229,7 +228,7 @@ void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose,
         entities.push_back(describe(object, entity, source(object.model()), directory));
     }
     Json document{{"version", version}};
-    document.update(describeSettings(cameraPose, settings));
+    document.update(describeSettings(cameraPose, scene.rendering));
     document["entities"] = std::move(entities);
 
     // Finish writing beside the destination before replacing a previous save.
@@ -253,8 +252,8 @@ void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose,
     }
 }
 
-SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel,
-                                    const SceneSettings& defaults)
+SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel,
+                                 const SceneRenderSettings& defaults)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input)
@@ -266,7 +265,7 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
     if (!entries.is_array())
         throw std::runtime_error("Expected an array of scene entities");
 
-    SceneDocument result{{}, {}, defaults};
+    SceneState result{Scene(defaults), {}};
     readSettings(document, result);
     auto& scene = result.scene;
     const auto directory = fs::absolute(path).parent_path();

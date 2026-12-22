@@ -24,7 +24,8 @@ bool beginPanel(const char* title, ImVec2 position, ImVec2 size)
 }
 } // namespace
 
-Editor::Editor(GLFWwindow* window, Renderer& renderer) : window_(window), renderer_(renderer)
+Editor::Editor(GLFWwindow* window, Renderer& renderer)
+    : window_(window), renderer_(renderer), scene_(renderer.sceneDefaults())
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -181,7 +182,7 @@ void Editor::frameObject(Entity entity, float aspect)
     const float radius = useWorldBounds ? bounds.transformed(world).radius()
                                         : bounds.scaled(object.local.scale).radius();
     camera_.frameModel(center, std::max(radius, 0.00001f), aspect,
-                       renderer_.settings.verticalFovDegrees);
+                       scene_.rendering.verticalFovDegrees);
     selected_ = entity;
 }
 
@@ -263,10 +264,10 @@ bool Editor::frame(float deltaTime)
         for (const auto& [entity, object] : scene_.objects())
             bounds.expand(object.bounds().transformed(scene_.worldTransform(entity)));
         camera_.frameModel(bounds.center(), std::max(bounds.radius(), 0.00001f), aspect,
-                           renderer_.settings.verticalFovDegrees);
+                           scene_.rendering.verticalFovDegrees);
         frameScene_ = false;
     }
-    const float tanHalfFov = glm::tan(glm::radians(renderer_.settings.verticalFovDegrees * 0.5f));
+    const float tanHalfFov = glm::tan(glm::radians(scene_.rendering.verticalFovDegrees * 0.5f));
     const bool hovered =
         !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
     const bool wasNavigating = camera_.navigating();
@@ -345,7 +346,8 @@ void Editor::renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel)
 {
     const auto instances = scene_.instances(selected_);
     renderer_.draw(
-        instances, camera_.view(), camera_.position(), camera_.nearPlane(), viewport,
+        instances, scene_.rendering, camera_.view(), camera_.position(), camera_.nearPlane(),
+        viewport,
         [&](VkCommandBuffer command)
         {
             const auto target = renderer_.overlayTarget();

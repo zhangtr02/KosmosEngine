@@ -1,6 +1,8 @@
 #pragma once
 
+#include "RenderSettings.h"
 #include "RenderTypes.h"
+#include "Scene/SceneRenderSettings.h"
 #include "ShaderTypes.h"
 #include <vector>
 
@@ -12,4 +14,5 @@ struct SceneLights
 };
 
 SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instances,
-                          const RenderSettings& settings, float exposure);
+                          const SceneRenderSettings& rendering, const RenderSettings& settings,
+                          float exposure);

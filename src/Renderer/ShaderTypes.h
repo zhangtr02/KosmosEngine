@@ -1,12 +1,12 @@
 #pragma once
 
 #include "Model.h"
-#include "RenderSettings.h"
+#include "Scene/SceneRenderSettings.h"
 #include <array>
 #include <cstddef>
 
 // Keep these layouts in sync with the Slang uniform and storage buffers.
-inline constexpr int spotShadowView = -1 - RenderSettings::maxShadowCascades;
+inline constexpr int spotShadowView = -1 - SceneRenderSettings::maxShadowCascades;
 inline constexpr int cameraDepthView = spotShadowView - 1;
 inline constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4,
                           deriveTangentFlag = 8, animatedUvFlag = 16, nonTriangleFlag = 32,
@@ -93,8 +93,8 @@ struct GpuScene
 {
     glm::mat4 viewProjection;
     glm::vec4 cameraPosition;
-    glm::vec4 lighting{}; // Diffuse IBL, exposure, specular IBL, Bloom; set from RenderSettings.
-    std::array<glm::mat4, RenderSettings::maxShadowCascades> directionalViewProjections{};
+    glm::vec4 lighting{}; // Diffuse IBL, exposure, specular IBL, Bloom.
+    std::array<glm::mat4, SceneRenderSettings::maxShadowCascades> directionalViewProjections{};
     glm::vec4 cameraDepth{};      // Dot with world position to get positive view-space depth.
     glm::vec4 cascadeEnds{};      // Far edge of each cascade in view-space units.
     glm::vec4 cascadeBias{};      // World-space bias converted to each cascade's depth units.

@@ -225,7 +225,7 @@ void Renderer::createShadowResources()
     shadowMap_ = context_.createImage(
         shadowExtent, depthFormat_,
         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        VK_IMAGE_ASPECT_DEPTH_BIT, 1, VK_SAMPLE_COUNT_1_BIT, RenderSettings::maxShadowCascades);
+        VK_IMAGE_ASPECT_DEPTH_BIT, 1, VK_SAMPLE_COUNT_1_BIT, SceneRenderSettings::maxShadowCascades);
     pointShadowMap_ = context_.createImage(
         pointShadowExtent, depthFormat_,
         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -418,10 +418,11 @@ void Renderer::uploadPose(std::span<const RenderInstance> instances, size_t join
     vkUnmapMemory(context_.device, materialBuffer_.memory);
 }
 
-void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances)
+void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances,
+                                  bool enabled)
 {
     auto& history = reflections_;
-    if (!settings.ssr || instances.empty())
+    if (!enabled || instances.empty())
     {
         if (history.current.attachment)
             destroyReflections();

@@ -303,20 +303,20 @@ std::optional<uint32_t> Renderer::takePickResult()
     return id;
 }
 
-void Renderer::updateColorLut()
+void Renderer::updateColorLut(const WhiteBalance& balance)
 {
-    if (colorLut_.handle && lutWhiteBalance_ == settings.whiteBalance)
+    if (colorLut_.handle && lutWhiteBalance_ == balance)
         return;
 
     constexpr auto size = ColorGrading::lutSize;
-    const auto lut = ColorGrading::makeLut(settings.whiteBalance);
+    const auto lut = ColorGrading::makeLut(balance);
     auto image =
         context_.uploadImage(lut.data(), {size, size}, hdrFormat, lut.size() * sizeof(uint64_t), 1,
                              commandBuffer_, frameFence_, {}, size);
     writeSampledImage(postprocessSet_, 4, image.view, clampSampler_);
     context_.destroyImage(colorLut_);
     colorLut_ = image;
-    lutWhiteBalance_ = settings.whiteBalance;
+    lutWhiteBalance_ = balance;
 }
 
 void Renderer::createExposureMeter()

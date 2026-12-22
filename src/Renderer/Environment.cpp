@@ -54,23 +54,24 @@ std::vector<float> makeStudioPanorama(VkExtent2D extent)
 } // namespace
 
 SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instances,
-                          const RenderSettings& settings, float exposure)
+                          const SceneRenderSettings& rendering, const RenderSettings& settings,
+                          float exposure)
 {
     // Rotate the Sun into the world, and rotate lookup directions back into the environment.
-    const float yaw = glm::radians(std::remainder(settings.environmentRotationDegrees, 360.0f));
+    const float yaw = glm::radians(std::remainder(rendering.environmentRotationDegrees, 360.0f));
     const auto environmentToWorld = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0));
     scene.worldToEnvironment = glm::transpose(environmentToWorld);
     SceneLights lights;
     std::vector<GpuLight> unbounded;
     bool shadowIsBounded = false;
     constexpr float referenceExposure = Exposure::referenceExposure;
-    float dominantIntensity = settings.sunIntensity;
+    float dominantIntensity = rendering.sunIntensity;
     lights.directionalShadow = dominantIntensity > 0.0f;
-    if (settings.sunIntensity > 0.0f)
+    if (rendering.sunIntensity > 0.0f)
     {
-        const auto direction = glm::mat3(environmentToWorld) * settings.sunDirection;
+        const auto direction = glm::mat3(environmentToWorld) * rendering.sunDirection;
         scene.directional = {glm::vec4(0.0f),
-                             glm::vec4(settings.sunColor, dominantIntensity * referenceExposure),
+                             glm::vec4(rendering.sunColor, dominantIntensity * referenceExposure),
                              glm::vec4(glm::normalize(direction),
                                        static_cast<float>(PunctualLightType::Directional)),
                              glm::vec4(0.0f)};
@@ -124,11 +125,11 @@ SceneLights prepareLights(GpuScene& scene, std::span<const ModelInstance> instan
     else
         lights.local.insert(lights.local.begin(), unbounded.begin(), unbounded.end());
     scene.renderOptions.x = static_cast<uint32_t>(lights.local.size());
-    const float environment = settings.environmentIntensity * referenceExposure;
+    const float environment = rendering.environmentIntensity * referenceExposure;
     scene.lighting = {settings.diffuseIbl ? environment * settings.diffuseIblStrength : 0.0f,
                       exposure,
                       settings.specularIbl ? environment * settings.specularIblStrength : 0.0f,
-                      settings.bloom ? settings.bloomStrength : 0.0f};
+                      rendering.bloom ? settings.bloomStrength : 0.0f};
     return lights;
 }
 
@@ -184,11 +185,10 @@ void Renderer::createEnvironment()
     // As in Filament Viewer, estimate sunlight once from the unrotated environment.
     if (const auto sun = sh.estimateSun())
     {
-        defaultSettings_.sunDirection = sun->direction;
-        defaultSettings_.sunColor = sun->color;
-        defaultSettings_.sunIntensity = sun->intensity * defaultSettings_.environmentIntensity;
+        sceneDefaults_.sunDirection = sun->direction;
+        sceneDefaults_.sunColor = sun->color;
+        sceneDefaults_.sunIntensity = sun->intensity * sceneDefaults_.environmentIntensity;
     }
-    resetSettings();
 
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
