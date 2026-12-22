@@ -5,6 +5,7 @@
 #include <format>
 #include <imgui.h>
 #include <limits>
+#include <map>
 #include <type_traits>
 
 namespace
@@ -103,41 +104,87 @@ bool drawPropertyButton(const Property& property)
 
 void Editor::drawScene(float aspect)
 {
-    std::optional<size_t> objectToDelete;
-    if (objects_.empty())
-        ImGui::TextDisabled("No scene objects");
-    for (size_t i = 0; i < objects_.size(); ++i)
+    Entity objectToDelete;
+    if (scene_.objects().empty())
     {
-        ImGui::PushID(static_cast<int>(i));
-        if (ImGui::Selectable(assets_[objects_[i].asset].name.c_str(), selectedObject_ == i,
+        ImGui::TextDisabled("No scene objects");
+        return;
+    }
+
+    constexpr const char* payloadType = "SceneEntity";
+    const auto dropOn = [&](Entity parent)
+    {
+        if (!ImGui::BeginDragDropTarget())
+            return;
+        const auto* payload = ImGui::GetDragDropPayload();
+        if (payload->IsDataType(payloadType))
+        {
+            const auto child = *static_cast<const Entity*>(payload->Data);
+            if (scene_.canParent(child, parent) && ImGui::AcceptDragDropPayload(payloadType) &&
+                scene_.setParent(child, parent, true))
+                selected_ = child;
+        }
+        ImGui::EndDragDropTarget();
+    };
+
+    // Group only the editor rows. Reparenting must not reorder draws.
+    std::multimap<Entity, Entity> children;
+    for (const auto& [entity, object] : scene_.objects())
+        children.emplace(object.parent(), entity);
+    const auto drawRow = [&](auto& self, Entity entity) -> void
+    {
+        const auto& object = scene_.get(entity);
+        ImGui::PushID(static_cast<int>(entity.id));
+        if (ImGui::Selectable(object.name.c_str(), selected_ == entity,
                               ImGuiSelectableFlags_AllowDoubleClick))
         {
-            selectedObject_ = i;
+            selected_ = entity;
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                frameObject(i, aspect);
+                frameObject(entity, aspect);
         }
+        if (ImGui::BeginDragDropSource())
+        {
+            ImGui::SetDragDropPayload(payloadType, &entity, sizeof(entity));
+            ImGui::TextUnformatted(object.name.c_str());
+            ImGui::EndDragDropSource();
+        }
+        dropOn(entity);
         if (ImGui::BeginPopupContextItem())
         {
-            selectedObject_ = i;
+            selected_ = entity;
             if (ImGui::MenuItem("Delete", "Del"))
-                objectToDelete = i;
+                objectToDelete = entity;
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         ImGui::PopID();
-    }
-    const auto space = ImGui::GetContentRegionAvail();
-    if (selectedObject_ && space.x > 0 && space.y > 0 &&
-        ImGui::InvisibleButton("##ClearSelection", space))
-        selectedObject_.reset();
-    if (selectedObject_ && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
+        const auto [first, last] = children.equal_range(entity);
+        if (first != last)
+        {
+            ImGui::Indent();
+            for (auto it = first; it != last; ++it)
+                self(self, it->second);
+            ImGui::Unindent();
+        }
+    };
+    const auto [first, last] = children.equal_range(Entity{});
+    for (auto it = first; it != last; ++it)
+        drawRow(drawRow, it->second);
+    // Keep a root drop target below the last row even when the list scrolls.
+    auto space = ImGui::GetContentRegionAvail();
+    space.x = std::max(space.x, 1.0f);
+    space.y = std::max(space.y, ImGui::GetFrameHeight());
+    if (ImGui::InvisibleButton("##SceneRoot", space))
+        selected_ = {};
+    dropOn({});
+    if (selected_ && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
         ImGui::IsKeyPressed(ImGuiKey_Delete, false))
-        objectToDelete = selectedObject_;
+        objectToDelete = selected_;
     if (objectToDelete)
     {
-        objects_.erase(objects_.begin() + *objectToDelete);
-        selectedObject_.reset();
+        scene_.destroy(objectToDelete);
+        selected_ = {};
     }
 }
 
@@ -155,9 +202,9 @@ void Editor::drawAssets(float aspect)
     ImGui::BeginDisabled(!selectedAsset_);
     if (ImGui::Button("Add to Scene"))
     {
-        const bool firstObject = objects_.empty();
+        const bool firstObject = scene_.objects().empty();
         if (addObject(*selectedAsset_) && firstObject)
-            frameObject(objects_.size() - 1, aspect);
+            frameObject(selected_, aspect);
     }
     ImGui::EndDisabled();
     const float filterWidth = ImGui::CalcTextSize("Search assets").x + style.FramePadding.x * 4.0f;
@@ -231,20 +278,20 @@ void Editor::drawAssets(float aspect)
 
 void Editor::drawDetails()
 {
-    if (selectedObject_)
+    if (selected_)
     {
-        auto& object = objects_[*selectedObject_];
-        const auto& asset = assets_[object.asset];
-        ImGui::TextWrapped("%s", asset.name.c_str());
+        auto& object = scene_.get(selected_);
+        ImGui::TextWrapped("%s", object.name.c_str());
         ImGui::SeparatorText("Transform");
-        const float moveStep = std::clamp(asset.model.bounds.radius() * 0.03f, 0.0001f, 0.2f);
-        drawNumber({{"Position", "XYZ in scene units."}, 0.0f, 0.0f, moveStep, "%.4f"},
-                   object.position.x, 3);
-        drawNumber({{"Rotation", "XYZ angles in degrees."}, 0.0f, 0.0f, 0.5f, "%.1f"},
-                   object.rotation.x, 3);
+        auto& local = object.local;
+        const float moveStep = std::clamp(object.model().bounds.radius() * 0.03f, 0.0001f, 0.2f);
+        drawNumber({{"Position", "Local XYZ in scene units."}, 0.0f, 0.0f, moveStep, "%.4f"},
+                   local.position.x, 3);
+        drawNumber({{"Rotation", "Local XYZ angles in degrees."}, 0.0f, 0.0f, 0.5f, "%.1f"},
+                   local.rotation.x, 3);
         drawNumber({{"Scale", "Size multiplier along local axes."}, 0.001f, 1000.0f, 0.01f, "%.3f"},
-                   object.scale.x, 3);
-        const auto& variants = asset.model.scene->materialVariants;
+                   local.scale.x, 3);
+        const auto& variants = object.model().scene->materialVariants;
         if (!variants.empty())
         {
             const auto variant = object.materialVariant;
@@ -264,8 +311,8 @@ void Editor::drawDetails()
                 ImGui::EndCombo();
             }
         }
-        if (!asset.model.scene->clips.empty())
-            drawAnimation(object, *asset.model.scene);
+        if (!object.model().scene->clips.empty())
+            drawAnimation(object);
     }
     else
     {
@@ -280,55 +327,36 @@ void Editor::drawDetails()
         drawRenderingSettings();
 }
 
-void Editor::drawAnimation(Object& object, const ModelScene& scene)
+void Editor::drawAnimation(SceneObject& object)
 {
+    const auto& clips = object.model().scene->clips;
     ImGui::SeparatorText("Animation");
     if (beginPropertyCombo({"Clip", "Play from the start."}, "##AnimationClip",
-                           scene.clips[object.clip].name.c_str()))
+                           clips[object.clip()].name.c_str()))
     {
-        for (size_t i = 0; i < scene.clips.size(); ++i)
+        for (size_t i = 0; i < clips.size(); ++i)
         {
             ImGui::PushID(static_cast<int>(i));
-            if (ImGui::Selectable(scene.clips[i].name.c_str(), object.clip == i))
-            {
-                object.clip = i;
-                object.animationTime = 0.0f;
-                object.playing = scene.clips[i].duration > 0.0f;
-                evaluatePose(scene, scene.clips[i], object.animationTime, object.pose);
-            }
+            if (ImGui::Selectable(clips[i].name.c_str(), object.clip() == i))
+                object.playClip(i);
             ImGui::PopID();
         }
         ImGui::EndCombo();
     }
 
-    const auto& clip = scene.clips[object.clip];
-    if (drawPropertyButton(object.playing ? Property{"Pause", "Hold the current pose."}
-                                          : Property{"Play", "Loop the clip."}))
-    {
-        object.playing = !object.playing && clip.duration > 0.0f;
-        if (object.playing && object.animationTime >= clip.duration)
-            object.animationTime = 0.0f;
-        evaluatePose(scene, clip, object.animationTime, object.pose);
-    }
+    if (drawPropertyButton(object.playing() ? Property{"Pause", "Hold the current pose."}
+                                            : Property{"Play", "Loop the clip."}))
+        object.setPlaying(!object.playing());
     ImGui::SameLine();
     if (drawPropertyButton({"Reset", "Stop and restore the rest pose."}))
-    {
-        object.playing = false;
-        object.animationTime = 0.0f;
-        object.pose.world.clear();
-    }
-    if (clip.duration <= 0.0f)
-        return;
-    if (drawNumber({{"Time", "Scrubbing pauses playback."},
-                    0.0f,
-                    clip.duration,
-                    clip.duration / 200.0f,
+        object.resetAnimation();
+    const auto duration = clips[object.clip()].duration;
+    float time = object.time();
+    if (duration > 0.0f &&
+        drawNumber({{"Time", "Scrubbing pauses playback."}, 0.0f, duration, duration / 200.0f,
                     "%.2f s"},
-                   object.animationTime))
-    {
-        object.playing = false;
-        evaluatePose(scene, clip, object.animationTime, object.pose);
-    }
+                   time))
+        object.seek(time);
 }
 
 void Editor::drawPerformance()

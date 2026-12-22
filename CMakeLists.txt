@@ -36,6 +36,10 @@ target_link_libraries(KosmosAssets PUBLIC glm::glm
     PRIVATE basisu::basisu_encoder draco::draco meshoptimizer::meshoptimizer
         mikktspace::mikktspace WebP::webpdecoder)
 
+add_library(KosmosScene STATIC
+    src/Scene/Scene.cpp src/Scene/Scene.h src/Scene/ModelInstance.h)
+target_link_libraries(KosmosScene PUBLIC KosmosAssets)
+
 add_library(KosmosRenderer STATIC
     src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
     src/Renderer/Exposure.cpp src/Renderer/Exposure.h
@@ -69,11 +73,11 @@ add_executable(KosmosEditor
     src/Editor/TransformGizmo.cpp src/Editor/TransformGizmo.h src/Editor/EditorViewport.h)
 set_target_properties(KosmosEditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
-target_link_libraries(KosmosEditor PRIVATE KosmosRenderer glfw imgui::imgui)
+target_link_libraries(KosmosEditor PRIVATE KosmosScene KosmosRenderer glfw imgui::imgui)
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
-foreach(TARGET IN ITEMS KosmosAssets KosmosRenderer KosmosEditor)
+foreach(TARGET IN ITEMS KosmosAssets KosmosScene KosmosRenderer KosmosEditor)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)

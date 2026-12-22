@@ -62,7 +62,7 @@ void TransformGizmo::updateDrag(const EditorViewport& view, glm::vec2 mouse, glm
             const float depth = -(view.view * glm::vec4(drag.position, 1.0f)).z;
             const auto offset = 2.0f * depth * view.tanHalfFov * mouseDelta / view.size;
             const glm::vec3 cameraDelta(offset.x * view.aspect, -offset.y, 0.0f);
-            position = drag.position + glm::transpose(glm::mat3(view.view)) * cameraDelta;
+            position = drag.position + glm::inverse(glm::mat3(view.view)) * cameraDelta;
             return;
         }
         float distance = screenDelta * drag.worldLength / drag.pixels;
@@ -165,6 +165,11 @@ void TransformGizmo::edit(const EditorViewport& view, bool acceptsInput, glm::ve
     const float depth = -(view.view * glm::vec4(position, 1.0f)).z;
     const float pixels = 72.0f * view.uiScale;
     const float length = 2.0f * depth * view.tanHalfFov * pixels / view.size.y;
+    // The view includes the parent's transform. Keep handles a constant size under scale.
+    const auto handleLength = [&](glm::vec3 direction)
+    {
+        return length / glm::length(glm::mat3(view.view) * direction);
+    };
     const auto axes =
         mode_ == Mode::Scale ? glm::mat3_cast(glm::quat(glm::radians(rotation))) : glm::mat3(1.0f);
     const bool rings = mode_ == Mode::Rotate;
@@ -179,9 +184,9 @@ void TransformGizmo::edit(const EditorViewport& view, bool acceptsInput, glm::ve
                 const float angle = float(i) * ringStep;
                 const auto radial =
                     axes[(axis + 1) % 3] * std::cos(angle) + axes[(axis + 2) % 3] * std::sin(angle);
-                lines[axis][i] = view.project(position + radial * length);
+                lines[axis][i] = view.project(position + radial * handleLength(radial));
             }
-        else if (const auto tip = view.project(position + axes[axis] * length);
+        else if (const auto tip = view.project(position + axes[axis] * handleLength(axes[axis]));
                  tip && glm::length(*tip - *center) >= 12.0f * view.uiScale)
         {
             lines[axis][0] = center;
@@ -230,7 +235,8 @@ void TransformGizmo::edit(const EditorViewport& view, bool acceptsInput, glm::ve
         if (hovered >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             const auto axis = hovered == centerHandle ? glm::vec3(0.0f) : axes[hovered];
-            drag_ = Drag{hovered,  mouse,    dragDirection, dragPixels, length, axis,
+            const float axisLength = hovered == centerHandle ? length : handleLength(axis);
+            drag_ = Drag{hovered,  mouse,    dragDirection, dragPixels, axisLength, axis,
                          position, rotation, scale,         {},         {}};
             if (translating && hovered != centerHandle)
                 drag_->axisStart = onAxis(view.ray(mouse), position, axis);

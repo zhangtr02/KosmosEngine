@@ -1,0 +1,79 @@
+#pragma once
+
+#include "ModelInstance.h"
+#include <compare>
+#include <map>
+
+// IDs are never reused within a scene, even while a GPU pick is in flight.
+struct Entity
+{
+    uint32_t id = 0;
+    explicit operator bool() const { return id != 0; }
+    auto operator<=>(const Entity&) const = default;
+};
+
+struct Transform
+{
+    glm::vec3 position{0.0f};
+    glm::vec3 rotation{0.0f}; // Local Euler angles in degrees, as edited by the gizmo.
+    glm::vec3 scale{1.0f};
+    glm::vec3 skew{0.0f}; // Reparenting under a non-uniform scale can introduce shear.
+
+    glm::mat4 matrix() const;
+    bool setMatrix(const glm::dmat4& matrix);
+};
+
+class SceneObject
+{
+  public:
+    SceneObject(std::string name, ModelHandle model);
+
+    std::string name;
+    Transform local;
+    uint32_t materialVariant = defaultMaterialVariant;
+
+    Entity parent() const { return parent_; }
+    const ModelHandle& model() const { return model_; }
+    const ModelPose* pose() const { return pose_.world.empty() ? nullptr : &pose_; }
+    const Aabb& bounds() const { return pose() ? pose_.bounds : model_.bounds; }
+
+    size_t clip() const { return clip_; }
+    float time() const { return time_; }
+    bool playing() const { return playing_; }
+    void playClip(size_t index);
+    void setPlaying(bool play);
+    void seek(float time);
+    void resetAnimation();
+
+  private:
+    friend class Scene;
+    Entity parent_;
+    ModelHandle model_;
+    ModelPose pose_;
+    size_t clip_ = 0;
+    float time_ = 0.0f;
+    bool playing_ = false;
+};
+
+class Scene
+{
+  public:
+    Entity create(std::string name, ModelHandle model);
+    void destroy(Entity entity);
+    const auto& objects() const { return objects_; }
+    SceneObject& get(Entity entity) { return objects_.at(entity); }
+    const SceneObject& get(Entity entity) const { return objects_.at(entity); }
+
+    // An empty parent means scene root. Editor drops preserve the world transform.
+    bool canParent(Entity child, Entity parent) const;
+    bool setParent(Entity child, Entity parent, bool keepWorld = false);
+    glm::mat4 worldTransform(Entity entity) const;
+    void update(float deltaTime);
+
+    // The renderer borrows poses until the next scene change.
+    std::vector<ModelInstance> instances(Entity selected = {}) const;
+
+  private:
+    uint32_t nextId_ = 1;
+    std::map<Entity, SceneObject> objects_; // Keep submission order independent of parenting.
+};

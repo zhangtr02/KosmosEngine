@@ -43,7 +43,7 @@ class Renderer
               const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
               const std::function<void(VkCommandBuffer)>& overlay = {},
               std::optional<VkOffset2D> pickPixel = {});
-    // Viewport-local pixel in, one-based scene index out. Zero is background.
+    // Viewport-local pixel in, stable object ID out. Zero is background.
     std::optional<uint32_t> takePickResult();
 
   private:

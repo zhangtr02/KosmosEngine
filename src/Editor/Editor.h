@@ -2,6 +2,7 @@
 
 #include "EditorCamera.h"
 #include "Renderer.h"
+#include "Scene/Scene.h"
 #include "TransformGizmo.h"
 
 #include <atomic>
@@ -27,24 +28,10 @@ class Editor
         std::string name;
         ModelHandle model;
         std::optional<XmpMetadata> xmp;
-    };
-
-    struct Object
-    {
-        size_t asset;
-        glm::vec3 position{0.0f};
-        glm::vec3 rotation{0.0f};
-        glm::vec3 scale{1.0f};
-        size_t clip = 0;
-        float animationTime = 0.0f;
-        bool playing = false;
-        ModelPose pose;
-        uint32_t materialVariant = defaultMaterialVariant;
-        glm::mat4 transform() const;
+        uint32_t instancesCreated = 0;
     };
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
-    void updateAnimations(float deltaTime);
     void renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel);
     void syncOverlay();
     void destroyOverlay();
@@ -54,14 +41,13 @@ class Editor
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
     bool addObject(size_t asset);
-    const Aabb& boundsOf(const Object& object) const;
     float navigationDistance() const;
-    void frameObject(size_t object, float aspect);
+    void frameObject(Entity entity, float aspect);
     void drawScene(float aspect);
     void drawPerformance();
     void drawAssets(float aspect);
     void drawDetails();
-    void drawAnimation(Object& object, const ModelScene& scene);
+    void drawAnimation(SceneObject& object);
     void drawRenderingSettings();
 
     GLFWwindow* window_;
@@ -76,9 +62,9 @@ class Editor
     const char* importResult_ = nullptr;
     double importNoticeUntil_ = 0.0;
     std::vector<Asset> assets_;
-    std::vector<Object> objects_;
+    Scene scene_;
     std::optional<size_t> selectedAsset_;
-    std::optional<size_t> selectedObject_;
+    Entity selected_;
     size_t metadataAsset_ = 0;
     std::optional<glm::vec2> pickPress_;
     std::optional<int> pendingTemperature_;

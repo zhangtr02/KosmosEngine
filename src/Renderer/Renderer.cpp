@@ -107,7 +107,7 @@ std::vector<RenderInstance> Renderer::prepareInstances(std::span<const ModelInst
             throw std::runtime_error("Too many pose values in the scene");
         if (scene.gpuMaterialCount > (UINT32_MAX >> materialIndexShift) + 1u - materialCount)
             throw std::runtime_error("Too many GPU materials in the scene");
-        drawInstances.push_back({&instance, static_cast<uint32_t>(drawInstances.size() + 1),
+        drawInstances.push_back({&instance, instance.objectId,
                                  joints.empty() ? 0 : static_cast<uint32_t>(jointCount),
                                  weights.empty() ? 0 : static_cast<uint32_t>(morphCount),
                                  static_cast<uint32_t>(materialCount - 1), joints, weights,
