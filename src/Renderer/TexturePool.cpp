@@ -14,7 +14,7 @@ void TexturePool::beginFrame()
         }
         else
         {
-            stats_.bytes += it->bytes;
+            stats_.bytes += it->image.bytes;
             ++it;
         }
     }
@@ -31,10 +31,7 @@ uint32_t TexturePool::acquire(const TextureDesc& desc)
         entry.image = context_.createImage(desc.extent, desc.format, desc.usage, desc.aspect, 1,
                                            desc.samples);
         entry.desc = desc;
-        VkMemoryRequirements requirements;
-        vkGetImageMemoryRequirements(context_.device, entry.image.handle, &requirements);
-        entry.bytes = requirements.size;
-        stats_.bytes += entry.bytes;
+        stats_.bytes += entry.image.bytes;
     }
 
     auto& entry = entries_[slot];

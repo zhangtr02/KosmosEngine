@@ -1,11 +1,19 @@
 #pragma once
 
 #include "Model.h"
+#include <cstdint>
 #include <memory>
+
+struct ModelId
+{
+    size_t index{};
+    uint32_t generation{}; // Zero is invalid. Reusing a slot changes its generation.
+    bool operator==(const ModelId&) const = default;
+};
 
 struct ModelHandle
 {
-    size_t index;
+    ModelId id;
     Aabb bounds;
     std::shared_ptr<const ModelScene> scene;
 };

@@ -92,7 +92,9 @@ void Renderer::prepareTargets(VkRect2D& viewport, bool meterExposure)
         std::clamp(viewport.extent.width, 1u, extent_.width - uint32_t(viewport.offset.x));
     viewport.extent.height =
         std::clamp(viewport.extent.height, 1u, extent_.height - uint32_t(viewport.offset.y));
-    const auto samples = settings.msaa ? msaaSamples_ : VK_SAMPLE_COUNT_1_BIT;
+    const auto samples = supportsMsaa(settings.msaaSamples)
+                             ? static_cast<VkSampleCountFlagBits>(settings.msaaSamples)
+                             : VK_SAMPLE_COUNT_1_BIT;
     if (samples != sceneSamples_ || viewport.extent.width != sceneExtent_.width ||
         viewport.extent.height != sceneExtent_.height)
         configureRenderTargets(viewport.extent, samples);
@@ -179,6 +181,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const SceneRenderS
     const double prepareStart = glfwGetTime();
     collectCulling();
     profiler_.collect(context_.device);
+    collectModels(instances);
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
     const bool meterExposure = rendering.exposure.automatic && !instances.empty();
@@ -223,7 +226,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const SceneRenderS
         std::lock_guard lock(modelsMutex_);
         for (auto& instance : drawInstances)
         {
-            const auto& model = models_[instance.source->model.index];
+            const auto& model = *models_[instance.source->model.id.index].resources;
             instance.parts = model.draws;
             instance.definitions = model.materials;
             instance.indexedMaterials = model.indexedMaterials;
@@ -292,7 +295,7 @@ void Renderer::draw(std::span<const ModelInstance> instances, const SceneRenderS
         reflections_.forward = scene.cameraDepth;
         reflections_.models.clear();
         for (const auto& instance : instances)
-            reflections_.models.push_back(instance.model.index);
+            reflections_.models.push_back(instance.model.id);
     }
 }
 
@@ -350,8 +353,9 @@ void Renderer::destroy()
     {
         vkDeviceWaitIdle(context_.device);
         profiler_.destroy(context_.device);
-        for (auto& model : models_)
-            destroyModel(model);
+        for (auto& slot : models_)
+            if (slot.resources)
+                destroyModel(*slot.resources);
         destroyPipelines(meshPipelines_);
         destroyPipelines(standardPipelines_);
         destroyPipelines(bindlessPipelines_);

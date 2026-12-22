@@ -105,6 +105,14 @@ void Scene::destroy(Entity entity)
             object.parent_ = {};
 }
 
+bool Scene::uses(ModelId model) const
+{
+    for (const auto& [id, object] : objects_)
+        if (object.model().id == model)
+            return true;
+    return false;
+}
+
 bool Scene::canParent(Entity child, Entity parent) const
 {
     if (!objects_.contains(child) || (parent && !objects_.contains(parent)))

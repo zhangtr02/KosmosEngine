@@ -1,6 +1,5 @@
 #include "AssetPath.h"
 #include "Editor.h"
-#include "ModelImporter.h"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -77,38 +76,6 @@ fs::path Editor::chooseFile(FileAction action)
 #endif
 }
 
-ModelHandle Editor::loadModel(const fs::path& source)
-{
-    const auto report = [this](ImportStage stage)
-    {
-        if (stopImport_.load(std::memory_order_relaxed))
-            throw ImportCanceled{};
-        importStage_.store(stage, std::memory_order_relaxed);
-    };
-    report(ImportStage::Reading);
-    const auto path = fs::canonical(source);
-    for (const auto* list : {&assets_, &pendingAssets_})
-    {
-        const auto it = std::ranges::find(*list, path, &Asset::source);
-        if (it != list->end())
-            return it->model;
-    }
-
-    const auto stem = pathUtf8(path.stem());
-    auto name = stem;
-    for (int suffix = 2;
-         std::ranges::find(assets_, name, &Asset::name) != assets_.end() ||
-         std::ranges::find(pendingAssets_, name, &Asset::name) != pendingAssets_.end();
-         ++suffix)
-        name = stem + "-" + std::to_string(suffix);
-
-    auto model = importModel(path, report);
-    auto xmp = std::move(model.xmp);
-    auto handle = renderer_.uploadModel(std::move(model), report);
-    pendingAssets_.push_back({path, std::move(name), handle, std::move(xmp)});
-    return handle;
-}
-
 void Editor::startImport(FileAction action)
 {
     if (importJob_.valid())
@@ -123,10 +90,9 @@ void Editor::startImport(FileAction action)
         error_.clear();
         if (!opening)
         {
-            const auto it = std::ranges::find(assets_, fs::canonical(source), &Asset::source);
-            if (it != assets_.end())
+            if (const auto* asset = assets_.find(source))
             {
-                selectedAsset_ = static_cast<size_t>(it - assets_.begin());
+                selectedAsset_ = asset->id();
                 filter_[0] = '\0';
                 showImportResult("Already imported");
                 return;
@@ -136,15 +102,22 @@ void Editor::startImport(FileAction action)
         importStage_.store(ImportStage::Reading, std::memory_order_relaxed);
         importNoticeUntil_ = 0.0;
         openingScene_ = opening ? source : fs::path{};
-        auto load = [this, source, opening, defaults = renderer_.sceneDefaults()]()
-            -> std::optional<SceneState>
+        auto load = [this, source, opening,
+                     defaults = renderer_.sceneDefaults()]() -> std::optional<SceneState>
         {
-            if (opening)
+            const auto report = [this](ImportStage stage)
             {
-                const auto resolve = [this](const fs::path& path) { return loadModel(path); };
+                if (stopImport_.load(std::memory_order_relaxed))
+                    throw ImportCanceled{};
+                importStage_.store(stage, std::memory_order_relaxed);
+            };
+            const auto resolve = [&](const fs::path& path)
+            {
+                return assets_.loadModel(path, report);
+            };
+            if (opening)
                 return SceneSerializer::load(source, resolve, defaults);
-            }
-            loadModel(source);
+            resolve(source);
             return {};
         };
         importJob_ = std::async(std::launch::async, std::move(load));
@@ -163,10 +136,7 @@ void Editor::pollImport()
         importJob_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return;
 
-    // Keep successful uploads reusable even if a later model failed or was canceled.
-    for (auto& asset : pendingAssets_)
-        assets_.push_back(std::move(asset));
-    pendingAssets_.clear();
+    assets_.publish();
     try
     {
         auto loaded = importJob_.get();
@@ -176,7 +146,7 @@ void Editor::pollImport()
             replaceScene(std::move(*loaded), openingScene_);
         else
         {
-            selectedAsset_ = assets_.size() - 1;
+            selectedAsset_ = assets_.models().back().id();
             filter_[0] = '\0';
         }
         showImportResult(loaded ? "Scene opened" : "Import complete");

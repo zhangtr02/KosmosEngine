@@ -40,6 +40,7 @@ VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags u
         checkVk(vkAllocateMemory(device, &allocate, nullptr, &buffer.memory),
                 "Allocate buffer memory");
         checkVk(vkBindBufferMemory(device, buffer.handle, buffer.memory, 0), "Bind buffer memory");
+        buffer.bytes = allocate.allocationSize;
     }
     catch (...)
     {
@@ -166,6 +167,7 @@ VulkanImage VulkanContext::createImage(VkExtent2D extent, VkFormat format, VkIma
         checkVk(vkAllocateMemory(device, &allocate, nullptr, &image.memory),
                 "Allocate image memory");
         checkVk(vkBindImageMemory(device, image.handle, image.memory, 0), "Bind image memory");
+        image.bytes = allocate.allocationSize;
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image.handle;
         view.viewType = depth > 1    ? VK_IMAGE_VIEW_TYPE_3D

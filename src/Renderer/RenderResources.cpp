@@ -92,6 +92,7 @@ ModelHandle Renderer::uploadModel(Model&& model, const ImportProgress& progress)
             if (progress)
                 progress(ImportStage::UploadingTextures);
             replacement.textures[i] = createTexture(model.textures[i], upload);
+            replacement.textureBytes += replacement.textures[i].bytes;
         }
         if (model.environment)
         {
@@ -115,16 +116,67 @@ ModelHandle Renderer::uploadModel(Model&& model, const ImportProgress& progress)
         createModelDescriptors(replacement, model.scene, upload);
         if (progress)
             progress(ImportStage::Finalizing);
+        auto scene = std::make_shared<ModelScene>(std::move(model.scene));
         std::lock_guard lock(modelsMutex_);
-        const ModelHandle handle{models_.size(), model.bounds,
-                                 std::make_shared<ModelScene>(std::move(model.scene))};
-        models_.push_back(std::move(replacement));
+        size_t index = 0;
+        while (index < models_.size() && models_[index].resources)
+            ++index;
+        if (index == models_.size())
+            models_.emplace_back();
+        auto& slot = models_[index];
+        ModelHandle handle{{index, slot.generation}, model.bounds, std::move(scene)};
+        slot.resources.emplace(std::move(replacement));
         return handle;
     }
     catch (...)
     {
         destroyModel(replacement);
         throw;
+    }
+}
+
+bool Renderer::releaseModel(ModelId id)
+{
+    std::lock_guard lock(modelsMutex_);
+    if (id.index >= models_.size() || !models_[id.index].live(id.generation))
+        return false;
+    models_[id.index].pendingDestroy = true;
+    return true;
+}
+
+// One frame in flight. Only recycle slots after the previous submission's fence.
+void Renderer::collectModels(std::span<const ModelInstance> instances)
+{
+    std::lock_guard lock(modelsMutex_);
+    auto& profile = profiler_.current;
+    profile.instances = instances.size();
+    for (auto& slot : models_)
+    {
+        if (!slot.resources)
+            continue;
+        auto& model = *slot.resources;
+        if (slot.pendingDestroy)
+        {
+            destroyModel(model);
+            slot.resources.reset();
+            slot.pendingDestroy = false;
+            if (++slot.generation == 0)
+                ++slot.generation;
+            continue;
+        }
+        ++profile.models;
+        profile.modelBufferBytes += model.vertices.bytes + model.indices.bytes +
+                                    model.geometryData.bytes + model.standardMaterials.bytes +
+                                    model.irradiance.bytes;
+        profile.modelTextureBytes += model.textureBytes + model.environment.bytes;
+    }
+
+    // Validate once per instance before acquiring a swapchain image or recording any draws.
+    for (const auto& instance : instances)
+    {
+        const auto id = instance.model.id;
+        if (id.index >= models_.size() || !models_[id.index].live(id.generation))
+            throw std::runtime_error("Scene references an unloaded model");
     }
 }
 
@@ -215,13 +267,11 @@ void Renderer::createShadowResources()
     };
     VkPhysicalDeviceProperties deviceProperties;
     vkGetPhysicalDeviceProperties(context_.physicalDevice, &deviceProperties);
-    const auto supported = deviceProperties.limits.framebufferColorSampleCounts &
-                           deviceProperties.limits.framebufferDepthSampleCounts &
-                           sampleCounts(hdrFormat, msaaColorUsage) &
-                           sampleCounts(depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
-    msaaSamples_ = supported & VK_SAMPLE_COUNT_4_BIT   ? VK_SAMPLE_COUNT_4_BIT
-                   : supported & VK_SAMPLE_COUNT_2_BIT ? VK_SAMPLE_COUNT_2_BIT
-                                                       : VK_SAMPLE_COUNT_1_BIT;
+    supportedSamples_ = deviceProperties.limits.framebufferColorSampleCounts &
+                        deviceProperties.limits.framebufferDepthSampleCounts &
+                        sampleCounts(hdrFormat, msaaColorUsage) &
+                        sampleCounts(depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    settings.msaaSamples = supportsMsaa(4) ? 4 : supportsMsaa(2) ? 2 : 1;
     shadowMap_ = context_.createImage(
         shadowExtent, depthFormat_,
         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -454,7 +504,7 @@ void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance
     const bool sameScene = std::ranges::equal(history.models, instances, {}, {},
                                               [](const ModelInstance& i)
                                               {
-                                                  return i.model.index;
+                                                  return i.model.id;
                                               });
     const bool cameraCut =
         glm::dot(history.forward, glm::vec3(scene.cameraDepth)) < 0.707f ||

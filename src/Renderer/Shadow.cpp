@@ -170,7 +170,7 @@ ShadowCache::Caster ShadowCache::casterState(const Renderable& item)
     const bool masked = material.alphaMode == AlphaMode::Mask;
     // For rigid geometry, the matrix captures motion without invalidating unrelated nodes.
     const bool animated = part.skin != noSkin || part.morphCount || (masked && values.animatedUv);
-    return {source.model.index,
+    return {source.model.id,
             size_t(&part - instance.parts.data()),
             item.transform,
             animated && source.pose ? source.pose->revision : 0,

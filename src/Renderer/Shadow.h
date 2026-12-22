@@ -53,7 +53,7 @@ class ShadowCache
     };
     struct Caster
     {
-        size_t model;
+        ModelId model;
         size_t part;
         glm::mat4 transform;
         uint64_t poseRevision;

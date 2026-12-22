@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // Renderer tuning and device options stay local when switching scenes.
 struct RenderSettings
 {
@@ -16,11 +18,11 @@ struct RenderSettings
     float shadowSplitLambda = 0.8f;  // Uniform (0) to logarithmic (1).
     float emissiveStrength = 1.0f;   // Global multiplier on the authored material emission.
     float shadowFilterRadius = 1.0f; // Approximate shadow-map texels.
+    uint32_t msaaSamples = 1;        // 1 disables MSAA. Initialized from device capabilities.
     bool diffuseIbl = true;
     bool specularIbl = true;
     bool ambientOcclusion = true;
     bool shadowPcf = true;
-    bool msaa = true;
     bool gpuDriven = false;
     bool emissive = true;
 };

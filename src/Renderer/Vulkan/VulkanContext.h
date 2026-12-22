@@ -19,6 +19,7 @@ struct VulkanBuffer
 {
     VkBuffer handle{};
     VkDeviceMemory memory{};
+    VkDeviceSize bytes{};
 };
 struct VulkanImage
 {
@@ -26,6 +27,7 @@ struct VulkanImage
     VkDeviceMemory memory{};
     VkImageView view{};
     VkFormat format{};
+    VkDeviceSize bytes{};
 };
 struct UploadCommands
 {

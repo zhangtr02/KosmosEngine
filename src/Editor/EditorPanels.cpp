@@ -204,12 +204,25 @@ void Editor::drawAssets(float aspect)
     const float addWidth = ImGui::CalcTextSize("Add to Scene").x + style.FramePadding.x * 2.0f;
     if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + addWidth)
         ImGui::SameLine();
-    ImGui::BeginDisabled(!selectedAsset_);
+    const auto* selected = assets_.find(selectedAsset_);
+    ImGui::BeginDisabled(!selected);
     if (ImGui::Button("Add to Scene"))
     {
         const bool firstObject = scene_.objects().empty();
-        if (addObject(*selectedAsset_) && firstObject)
+        if (addObject(*selected) && firstObject)
             frameObject(selected_, aspect);
+    }
+    ImGui::EndDisabled();
+    constexpr Property unloadUnused{"Unload Unused", "Unload assets unused by the current scene."};
+    const float unloadWidth = ImGui::CalcTextSize(unloadUnused.label).x + style.FramePadding.x * 2.0f;
+    if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + unloadWidth)
+        ImGui::SameLine();
+    ImGui::BeginDisabled(importJob_.valid() || assets_.models().empty());
+    if (drawPropertyButton(unloadUnused))
+    {
+        assets_.unloadUnused(scene_);
+        if (!assets_.find(selectedAsset_))
+            selectedAsset_ = {};
     }
     ImGui::EndDisabled();
     const float filterWidth = ImGui::CalcTextSize("Search assets").x + style.FramePadding.x * 4.0f;
@@ -223,30 +236,38 @@ void Editor::drawAssets(float aspect)
 
     ImGui::BeginChild("Asset list");
     bool any = false;
-    std::optional<size_t> metadataToShow;
-    for (size_t i = 0; i < assets_.size(); ++i)
+    std::optional<ModelId> metadataToShow;
+    std::optional<ModelId> unload;
+    for (const auto& asset : assets_.models())
     {
-        const auto& asset = assets_[i];
         if (asset.name.find(filter_) == std::string::npos)
             continue;
         any = true;
-        ImGui::PushID(static_cast<int>(i));
-        if (ImGui::Selectable(asset.name.c_str(), selectedAsset_ == i))
-            selectedAsset_ = i;
-        if (asset.xmp && ImGui::BeginPopupContextItem())
+        const auto id = asset.id();
+        ImGui::PushID(static_cast<int>(id.index));
+        if (ImGui::Selectable(asset.name.c_str(), selectedAsset_ == id))
+            selectedAsset_ = id;
+        if (ImGui::BeginPopupContextItem())
         {
-            if (ImGui::MenuItem("Show Metadata"))
-                metadataToShow = i;
+            if (asset.xmp && ImGui::MenuItem("Show Metadata"))
+                metadataToShow = id;
+            const bool inUse = scene_.uses(id);
+            if (ImGui::MenuItem("Unload", nullptr, false, !inUse && !importJob_.valid()))
+                unload = id;
+            if (inUse && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Used by the scene.");
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         ImGui::PopID();
     }
-    if (!any && !assets_.empty())
+    if (!any && !assets_.models().empty())
         ImGui::TextDisabled("No matching assets");
     ImGui::EndChild();
 
+    if (unload && assets_.unload(*unload, scene_) && selectedAsset_ == *unload)
+        selectedAsset_ = {};
     if (metadataToShow)
     {
         metadataAsset_ = *metadataToShow;
@@ -259,9 +280,15 @@ void Editor::drawAssets(float aspect)
     }
     if (ImGui::BeginPopupModal("Asset Metadata", nullptr, ImGuiWindowFlags_NoSavedSettings))
     {
-        const auto& asset = assets_[metadataAsset_];
-        const auto& metadata = *asset.xmp;
-        ImGui::TextUnformatted(asset.name.c_str());
+        const auto* asset = assets_.find(metadataAsset_);
+        if (!asset || !asset->xmp)
+        {
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            return;
+        }
+        const auto& metadata = *asset->xmp;
+        ImGui::TextUnformatted(asset->name.c_str());
         ImGui::Separator();
         ImGui::BeginChild("Metadata fields", {0.0f, -ImGui::GetFrameHeightWithSpacing()});
         const std::pair<const char*, const std::string&> fields[]{
@@ -462,9 +489,27 @@ void Editor::drawPerformance()
         count("Clusters", profile_.clusters);
         count("Peak lights", profile_.clusters ? profile_.maxLightsPerCluster : 0);
     }
-    const bool textures = ImGui::TreeNodeEx("Textures", flags);
-    drawPropertyTooltip({"Textures", "Frame graph targets only. Pool size includes idle images."});
-    value(std::format("{:.1f} MiB", profile_.textures.bytes / 1048576.0));
+    const auto memory = [](VkDeviceSize bytes)
+    {
+        if (bytes && bytes < 1024 * 1024)
+            return std::format("{:.1f} KiB", bytes / 1024.0);
+        return std::format("{:.1f} MiB", bytes / 1048576.0);
+    };
+    const bool assets = ImGui::TreeNodeEx("Assets", flags);
+    drawPropertyTooltip({"Assets", "Model buffer and image allocations, shared by instances."});
+    value(memory(profile_.modelBufferBytes + profile_.modelTextureBytes));
+    if (assets)
+    {
+        count("Models", profile_.models);
+        count("Instances", profile_.instances);
+        ImGui::TextDisabled("Buffers");
+        value(memory(profile_.modelBufferBytes));
+        ImGui::TextDisabled("Textures");
+        value(memory(profile_.modelTextureBytes));
+    }
+    const bool textures = ImGui::TreeNodeEx("Render Targets", flags);
+    drawPropertyTooltip({"Render Targets", "Frame graph targets only. Pool size includes idle images."});
+    value(memory(profile_.textures.bytes));
     if (textures)
     {
         count("Logical", profile_.textures.logical);
@@ -506,7 +551,6 @@ void Editor::drawRenderingSettings()
             exposure.iso);
     }
 
-    ImGui::Separator();
     // Commit once when editing ends so dragging does not rebuild the CPU LUT every frame.
     int temperature = pendingTemperature_.value_or(
         static_cast<int>(std::round(settings.whiteBalance.temperature * 100.0f)));
@@ -520,7 +564,7 @@ void Editor::drawRenderingSettings()
         pendingTemperature_.reset();
     }
 
-    ImGui::Separator();
+    ImGui::SeparatorText("Lighting");
     float sunKlux = settings.sunIntensity / 1000.0f;
     if (drawNumber({{"Sun", "Editor sun in kilolux. The strongest directional light wins."},
                     0.0f,
@@ -543,15 +587,6 @@ void Editor::drawRenderingSettings()
                 0.5f,
                 "%.1f deg"},
                settings.environmentRotationDegrees);
-    const bool supported = renderer_.supportsGpuDriven();
-    ImGui::BeginDisabled(!supported);
-    drawPropertyCheckbox({"GPU Driven", supported ? "Cull and batch rigid meshes on the GPU."
-                                                  : "Indirect drawing unavailable on this GPU."},
-                         renderer_.settings.gpuDriven);
-    ImGui::EndDisabled();
-    drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
-                         settings.ssao);
-    drawPropertyCheckbox({"SSR", "Reflect visible objects on smooth surfaces."}, settings.ssr);
     drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
     if (settings.shadows)
     {
@@ -572,9 +607,41 @@ void Editor::drawRenderingSettings()
         ImGui::Unindent();
     }
 
-    ImGui::Separator();
+    ImGui::SeparatorText("Effects");
+    auto& samples = renderer_.settings.msaaSamples;
+    const auto sampleLabel = [](uint32_t count)
+    {
+        return count == 4 ? "4x" : count == 2 ? "2x" : "Off";
+    };
+    ImGui::BeginDisabled(!renderer_.supportsMsaa(2) && !renderer_.supportsMsaa(4));
+    if (beginPropertyCombo({"MSAA", "Smooth geometry edges with multiple samples per pixel."},
+                           "##MSAA", sampleLabel(samples)))
+    {
+        for (uint32_t count : {1u, 2u, 4u})
+        {
+            if (!renderer_.supportsMsaa(count))
+                continue;
+            if (ImGui::Selectable(sampleLabel(count), count == samples))
+                samples = count;
+            if (count == samples)
+                ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
+                         settings.ssao);
+    drawPropertyCheckbox({"SSR", "Reflect visible objects on smooth surfaces."}, settings.ssr);
     drawPropertyCheckbox({"Bloom", "Glow around bright pixels."}, settings.bloom);
-    if (drawPropertyButton({"Reset##Rendering", "Restore rendering defaults."}))
+
+    ImGui::Separator();
+    const bool gpuDriven = renderer_.supportsGpuDriven();
+    ImGui::BeginDisabled(!gpuDriven);
+    drawPropertyCheckbox({"GPU Driven", gpuDriven ? "Cull and batch rigid meshes on the GPU."
+                                                  : "Indirect drawing unavailable on this GPU."},
+                         renderer_.settings.gpuDriven);
+    ImGui::EndDisabled();
+    if (drawPropertyButton({"Reset##Rendering", "Restore scene rendering defaults."}))
         settings = renderer_.sceneDefaults();
     if (before != settings)
         dirty_ = true;

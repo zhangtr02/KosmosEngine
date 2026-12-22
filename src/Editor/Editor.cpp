@@ -25,7 +25,7 @@ bool beginPanel(const char* title, ImVec2 position, ImVec2 size)
 } // namespace
 
 Editor::Editor(GLFWwindow* window, Renderer& renderer)
-    : window_(window), renderer_(renderer), scene_(renderer.sceneDefaults())
+    : window_(window), renderer_(renderer), assets_(renderer), scene_(renderer.sceneDefaults())
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -126,11 +126,10 @@ float Editor::updateStyle()
     return scale;
 }
 
-bool Editor::addObject(size_t asset)
+bool Editor::addObject(const ModelAsset& source)
 {
     try
     {
-        const auto& source = assets_[asset];
         auto name = source.name;
         const auto inUse = [&](const auto& entry)
         {

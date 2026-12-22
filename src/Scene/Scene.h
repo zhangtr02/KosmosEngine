@@ -68,6 +68,7 @@ class Scene
     Entity create(std::string name, ModelHandle model);
     void destroy(Entity entity);
     const auto& objects() const { return objects_; }
+    bool uses(ModelId model) const;
     SceneObject& get(Entity entity) { return objects_.at(entity); }
     const SceneObject& get(Entity entity) const { return objects_.at(entity); }
 

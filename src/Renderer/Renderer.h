@@ -10,6 +10,7 @@
 #include "TexturePool.h"
 #include "Vulkan/VulkanContext.h"
 #include <functional>
+#include <optional>
 #include <utility>
 
 struct GLFWwindow;
@@ -35,12 +36,17 @@ class Renderer
     Renderer& operator=(const Renderer&) = delete;
 
     RenderSettings settings;
+    bool supportsMsaa(uint32_t samples) const
+    {
+        return samples == 1 || ((samples == 2 || samples == 4) && (supportedSamples_ & samples));
+    }
     bool supportsGpuDriven() const { return context_.maxIndirectDraws != 0; }
     const FrameProfile& lastFrame() const { return profiler_.lastFrame(); }
     const SceneRenderSettings& sceneDefaults() const { return sceneDefaults_; }
     void resetSceneHistory();
     OverlayTarget overlayTarget() const;
     ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
+    bool releaseModel(ModelId id);
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(context_.queueMutex); }
     void draw(std::span<const ModelInstance> instances, const SceneRenderSettings& rendering,
               const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
@@ -104,7 +110,7 @@ class Renderer
         uint32_t mipLevels{};
         glm::mat4 viewProjection{1.0f};
         glm::vec3 position{}, forward{};
-        std::vector<size_t> models;
+        std::vector<ModelId> models;
     };
     struct ModelResources
     {
@@ -122,6 +128,18 @@ class Renderer
         VulkanBuffer standardMaterials;
         VkDescriptorSet materialTable{};
         std::vector<uint8_t> indexedMaterials;
+        VkDeviceSize textureBytes{};
+    };
+    struct ModelSlot
+    {
+        uint32_t generation = 1;
+        std::optional<ModelResources> resources;
+        bool pendingDestroy = false;
+
+        bool live(uint32_t expected) const
+        {
+            return resources && !pendingDestroy && generation == expected;
+        }
     };
     VulkanImage createTexture(const TextureSource& source, const UploadCommands& upload);
     void createEnvironment();
@@ -137,6 +155,7 @@ class Renderer
     void createModelDescriptors(ModelResources& model, const ModelScene& scene,
                                 const UploadCommands& upload);
     void destroyModel(ModelResources& model);
+    void collectModels(std::span<const ModelInstance> instances);
     void createShadowResources();
     void createPipeline(PipelineType type);
     using TopologyPipelines = std::array<VkPipeline, static_cast<size_t>(PrimitiveTopology::Count)>;
@@ -196,7 +215,7 @@ class Renderer
     VkExtent2D extent_{};
     VkExtent2D sceneExtent_{};
     VkFormat depthFormat_{};
-    VkSampleCountFlagBits msaaSamples_ = VK_SAMPLE_COUNT_1_BIT;
+    VkSampleCountFlags supportedSamples_ = VK_SAMPLE_COUNT_1_BIT;
     VkSampleCountFlagBits sceneSamples_ = VK_SAMPLE_COUNT_1_BIT;
     VulkanImage shadowMap_;
     std::array<VkImageView, SceneRenderSettings::maxShadowCascades> shadowLayers_{};
@@ -228,7 +247,7 @@ class Renderer
     VkDescriptorSetLayout screenLayout_{};
     VkDescriptorSet screenSet_{};
     ScreenFilter bloom_;
-    std::vector<ModelResources> models_;
+    std::vector<ModelSlot> models_;
     std::mutex modelsMutex_;
     SceneRenderSettings sceneDefaults_;
     VulkanImage environment_;

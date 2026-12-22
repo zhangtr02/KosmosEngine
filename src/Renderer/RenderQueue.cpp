@@ -16,7 +16,7 @@ enum class Batch
 
 bool compatible(const Renderable& a, const Renderable& b, Batch batch)
 {
-    if (a.instance->source->model.index != b.instance->source->model.index ||
+    if (a.instance->source->model.id != b.instance->source->model.id ||
         a.mirrored != b.mirrored || a.doubleSided != b.doubleSided)
         return false;
 

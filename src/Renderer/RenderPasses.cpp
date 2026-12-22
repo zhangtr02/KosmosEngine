@@ -51,7 +51,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         const auto& instance = *renderable.instance;
         const auto& part = *renderable.part;
         const auto& source = *instance.source;
-        const auto& model = models_[source.model.index];
+        const auto& model = *models_[source.model.id.index].resources;
         const auto& material = model.materials[part.materialIndex];
         const auto& values = instance.materials[part.materialIndex];
         const auto materialIndex = values.gpuIndex ? instance.materialOffset + values.gpuIndex : 0;

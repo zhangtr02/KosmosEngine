@@ -47,7 +47,6 @@ class TexturePool
     {
         TextureDesc desc;
         VulkanImage image;
-        VkDeviceSize bytes{};
         uint64_t lastFrame{};
         bool inUse{};
     };

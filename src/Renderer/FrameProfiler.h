@@ -23,6 +23,8 @@ struct FrameProfile
     double gpuMs{};
 
     TexturePool::Stats textures;
+    size_t models{}, instances{};
+    VkDeviceSize modelBufferBytes{}, modelTextureBytes{};
     double clusterMs{};
     uint32_t localLights{}, clusters{}, maxLightsPerCluster{};
     uint32_t visible{}, culled{};

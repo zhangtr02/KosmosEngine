@@ -49,9 +49,8 @@ bool Editor::saveScene(bool saveAs)
         SceneSerializer::save(scene_, camera_.pose(), path,
                               [this](const ModelHandle& model)
                               {
-                                  for (const auto& asset : assets_)
-                                      if (asset.model.index == model.index)
-                                          return asset.source;
+                                  if (const auto* asset = assets_.find(model.id))
+                                      return asset->source;
                                   throw std::runtime_error("Missing model source for scene object");
                               });
         scenePath_ = path;

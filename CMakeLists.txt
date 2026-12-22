@@ -68,6 +68,9 @@ target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE
         KOSMOS_ENVIRONMENT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/environment.hdr")
 target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAssets PRIVATE glfw)
 
+add_library(KosmosRuntime STATIC src/Runtime/AssetManager.cpp src/Runtime/AssetManager.h)
+target_link_libraries(KosmosRuntime PUBLIC KosmosScene KosmosRenderer)
+
 add_executable(KosmosEditor
     src/Editor/main.cpp src/Editor/Editor.cpp src/Editor/Editor.h
     src/Editor/EditorPanels.cpp src/Editor/EditorImport.cpp src/Editor/EditorScene.cpp
@@ -75,11 +78,11 @@ add_executable(KosmosEditor
     src/Editor/TransformGizmo.cpp src/Editor/TransformGizmo.h src/Editor/EditorViewport.h)
 set_target_properties(KosmosEditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
-target_link_libraries(KosmosEditor PRIVATE KosmosScene KosmosRenderer glfw imgui::imgui)
+target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
-foreach(TARGET IN ITEMS KosmosAssets KosmosScene KosmosRenderer KosmosEditor)
+foreach(TARGET IN ITEMS KosmosAssets KosmosScene KosmosRenderer KosmosRuntime KosmosEditor)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
