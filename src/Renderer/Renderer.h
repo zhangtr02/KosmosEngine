@@ -67,6 +67,7 @@ class Renderer
         Picking,
         Depth,
         Surface,
+        BindlessSurface,
         Ssao,
         HiZ,
         Ssr,
@@ -250,6 +251,7 @@ class Renderer
     TopologyPipelines pickingPipelines_{};
     TopologyPipelines depthPipelines_{};
     TopologyPipelines surfacePipelines_{};
+    TopologyPipelines bindlessSurfacePipelines_{};
     VkPipeline opaqueSunDepth_{};
     VkDescriptorSetLayout filterDescriptorLayout_{};
     VkPipelineLayout filterPipelineLayout_{};

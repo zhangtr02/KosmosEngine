@@ -459,6 +459,8 @@ Renderer::TopologyPipelines& Renderer::geometryPipelines(PipelineType type)
         return depthPipelines_;
     case PipelineType::Surface:
         return surfacePipelines_;
+    case PipelineType::BindlessSurface:
+        return bindlessSurfacePipelines_;
     default:
         throw std::logic_error("Expected a geometry pipeline");
     }
@@ -466,14 +468,14 @@ Renderer::TopologyPipelines& Renderer::geometryPipelines(PipelineType type)
 
 void Renderer::createPipeline(PipelineType type)
 {
-    const bool bindless = type == PipelineType::Bindless;
+    const bool surface = type == PipelineType::Surface || type == PipelineType::BindlessSurface;
+    const bool bindless = type == PipelineType::Bindless || type == PipelineType::BindlessSurface;
     const bool standard =
         bindless || type == PipelineType::Standard || type == PipelineType::StandardMasked;
     const bool transparent = type == PipelineType::Transparent;
-    const bool mesh = type == PipelineType::Mesh || standard || transparent;
+    const bool mesh = !surface && (type == PipelineType::Mesh || standard || transparent);
     const bool picking = type == PipelineType::Picking;
     const bool depthOnly = type == PipelineType::Depth;
-    const bool surface = type == PipelineType::Surface;
     const bool geometry = mesh || picking || depthOnly || surface;
     const bool ssao = type == PipelineType::Ssao;
     const bool bloom = type == PipelineType::Bloom;
@@ -522,6 +524,7 @@ void Renderer::createPipeline(PipelineType type)
         const auto vertexShader = directOnly ? "direct_" + shader : shader;
         modules[0] = loadShader(context_.device, (vertexShader + ".vertex.spv").c_str());
         const std::string fragment = type == PipelineType::StandardMasked ? "standard_masked"
+                                     : surface && bindless                ? "bindless_surface"
                                      : surface                            ? "surface"
                                                                           : shader;
         modules[1] = loadShader(context_.device, (fragment + ".fragment.spv").c_str());

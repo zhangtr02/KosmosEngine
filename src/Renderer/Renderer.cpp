@@ -227,8 +227,13 @@ void Renderer::draw(std::span<const ModelInstance> instances, const glm::mat4& v
         const bool surface = scene.ssrParams.z > 0.0f;
         if (gpuLimit)
             draws.batchOpaque(surface);
-        if (draws.hasBindless && !bindlessPipelines_.front())
-            createPipeline(PipelineType::Bindless);
+        if (draws.hasBindless)
+        {
+            if (!bindlessPipelines_.front())
+                createPipeline(PipelineType::Bindless);
+            if (surface && !bindlessSurfacePipelines_.front())
+                createPipeline(PipelineType::BindlessSurface);
+        }
         for (const auto& instance : drawInstances)
             if (instance.source->selected)
                 draws.selectedId = instance.objectId;
@@ -345,6 +350,7 @@ void Renderer::destroy()
         destroyPipelines(transparentPipelines_);
         destroyPipelines(depthPipelines_);
         destroyPipelines(surfacePipelines_);
+        destroyPipelines(bindlessSurfacePipelines_);
         vkDestroyPipeline(context_.device, opaqueSunDepth_, nullptr);
         destroyPipelines(pickingPipelines_);
         vkDestroyPipeline(context_.device, bloom_.pipeline, nullptr);

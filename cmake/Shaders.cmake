@@ -39,6 +39,7 @@ add_shader(forward forward STAGES vertex fragment)
 add_shader(surface forward STAGES fragment DEFINES SSR_SURFACE)
 add_shader(standard forward STAGES vertex fragment DEFINES STANDARD_MATERIAL)
 add_shader(bindless forward STAGES vertex fragment DEFINES STANDARD_MATERIAL BINDLESS)
+add_shader(bindless_surface forward STAGES fragment DEFINES STANDARD_MATERIAL BINDLESS SSR_SURFACE)
 # Masked materials share the standard vertex shader.
 add_shader(standard_masked forward STAGES fragment DEFINES STANDARD_MATERIAL ALPHA_MASK)
 add_shader(depth depth STAGES vertex fragment)

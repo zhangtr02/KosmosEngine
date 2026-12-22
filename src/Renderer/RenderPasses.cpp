@@ -29,6 +29,9 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         return;
     const bool transparent = type == PipelineType::Transparent;
     const auto& pipelines = geometryPipelines(type);
+    const auto* bindlessPipelines = type == PipelineType::Mesh      ? &bindlessPipelines_
+                                    : type == PipelineType::Surface ? &bindlessSurfacePipelines_
+                                                                    : nullptr;
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 1, 1,
                             &frameSet_, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
@@ -43,8 +46,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         // Only the camera queue has indirect batches. Shadow queues stay direct.
         const auto count = type == PipelineType::Mesh ? item.forwardCount : item.depthCount;
         const bool indirect = count != 0;
-        const bool bindless =
-            type == PipelineType::Mesh && indirect && renderable.supportsBindless();
+        const bool bindless = bindlessPipelines && indirect && renderable.supportsBindless();
         const auto& instance = *renderable.instance;
         const auto& part = *renderable.part;
         const auto& source = *instance.source;
@@ -60,7 +62,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         // Index zero uses default material extensions. Animated UVs also need the full path.
         if (bindless)
         {
-            pipeline = bindlessPipelines_[topology];
+            pipeline = (*bindlessPipelines)[topology];
             if (model.materialTable != boundTable)
             {
                 boundTable = model.materialTable;

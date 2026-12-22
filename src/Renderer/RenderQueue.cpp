@@ -174,10 +174,11 @@ void RenderQueue::batchOpaque(bool surface)
                 forwardLeft = batchSize(remaining, bindless ? Batch::Bindless : Batch::Material);
                 item.forwardCount = forwardLeft;
             }
-            // Picking can reuse either depth batch. SSR Surface needs material bindings.
+            // Surface uses the same materials and compacted commands as Forward.
+            // Pure depth can merge more draws across opaque materials.
             if (!depthLeft)
             {
-                depthLeft = batchSize(remaining, surface ? Batch::Material : Batch::Depth);
+                depthLeft = surface ? item.forwardCount : batchSize(remaining, Batch::Depth);
                 item.depthCount = depthLeft;
             }
             --forwardLeft;
