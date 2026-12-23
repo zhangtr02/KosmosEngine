@@ -58,6 +58,34 @@ bool drawCameraSettings(CameraSettings& settings, bool showPlanes)
     return before != settings;
 }
 
+bool drawCameraController(Scene& scene, Entity camera)
+{
+    auto* controller = scene.tryGet<CameraControllerComponent>(camera);
+    bool enabled = controller != nullptr;
+    drawPropertyCheckbox(
+        {"Free Flight", "Control this camera in Play Mode when it is the main camera."}, enabled);
+    if (!enabled)
+    {
+        if (!controller)
+            return false;
+        scene.remove<CameraControllerComponent>(camera);
+        return true;
+    }
+    const bool added = !controller;
+    if (added)
+        controller = &scene.add<CameraControllerComponent>(camera);
+    bool changed = added;
+    changed |= drawNumber({{"Speed", "Scene units per second."}, 0.001f, 10000.0f, 0.05f, "%.3f"},
+                          controller->moveSpeed);
+    changed |= drawNumber(
+        {{"Sensitivity", "Look rotation in degrees per mouse unit."}, 0.001f, 5.0f, 0.001f, "%.3f"},
+        controller->lookSensitivity);
+    changed |= drawNumber(
+        {{"Boost", "Speed multiplier while holding Shift."}, 1.0f, 100.0f, 0.1f, "%.1fx"},
+        controller->boostMultiplier);
+    return changed;
+}
+
 bool drawLightProperties(LightComponent& light, bool& editingAngle)
 {
     const auto before = light;
@@ -173,6 +201,8 @@ void Editor::drawDetailsPanel(bool& editingLightAngle)
                 dirty_ = true;
             }
             if (drawCameraSettings(camera->settings, true))
+                dirty_ = true;
+            if (drawCameraController(scene_, entity))
                 dirty_ = true;
             ImGui::PopID();
         }

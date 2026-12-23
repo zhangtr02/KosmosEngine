@@ -17,7 +17,7 @@ void Editor::previewCamera(Entity entity)
 {
     if (entity == previewCamera_)
         return;
-    flight_.stop(window_);
+    stopNavigation();
     previewCamera_ = entity;
     pickPress_.reset();
     gizmo_.endDrag();
@@ -43,7 +43,7 @@ void Editor::drawCameraPreview(const EditorViewport& view)
     if (ImGui::Begin("##CameraPreview", nullptr, flags))
     {
         bool preview = bool(previewCamera_);
-        ImGui::BeginDisabled(flight_.navigating() || gizmo_.dragging());
+        ImGui::BeginDisabled(navigating() || gizmo_.dragging());
         if (ImGui::Checkbox("Preview", &preview))
             previewCamera(preview ? selected_ : Entity{});
         ImGui::EndDisabled();
@@ -64,21 +64,81 @@ bool Editor::canScaleSelection() const
            !scene_.transforms().children(selected_).empty();
 }
 
-void Editor::updateNavigation(float deltaTime, float viewportHeight, bool hovered)
+void Editor::stopNavigation()
+{
+    navigation_ = Navigation::Idle;
+    flight_.stop();
+    input_.capture(false);
+}
+
+void Editor::updateNavigation(const Input& input, float deltaTime, float viewportHeight,
+                              bool hovered)
 {
     const auto& io = ImGui::GetIO();
-    if ((!hovered && !flight_.navigating()) || gizmo_.dragging() || !openingScene_.empty() ||
-        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
+    if (!input_.focused() || io.WantTextInput || (!hovered && !navigating()) || gizmo_.dragging() ||
+        !openingScene_.empty() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
         (previewCamera_ && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
     {
-        flight_.stop(window_);
+        stopNavigation();
         return;
     }
 
+    // A drag must start in the viewport, never by crossing it with a button held.
+    const auto held = [&](MouseButton button)
+    {
+        return input.isDown(button) && (navigating() || input.isPressed(button));
+    };
+    const auto mode = held(MouseButton::Right)    ? Navigation::Look
+                      : held(MouseButton::Middle) ? Navigation::Pan
+                                                  : Navigation::Idle;
+    if (!navigating() && mode == Navigation::Idle && input.scrollDelta().y == 0)
+        return;
+    const bool starting = mode != navigation_;
+    if (starting)
+    {
+        if (mode == Navigation::Idle)
+        {
+            stopNavigation();
+            return;
+        }
+        input_.capture(true);
+        navigation_ = mode;
+        flight_.stop();
+    }
+
     const auto camera = activeView();
-    const auto motion =
-        flight_.update(window_, camera, deltaTime, navigationDistance(camera.position),
-                       viewportHeight, io.MouseWheel, !io.WantCaptureKeyboard && !io.KeyCtrl);
+    const auto axes = glm::transpose(glm::mat3(camera.view));
+    const float distance = navigationDistance(camera.position);
+    const float cruise = std::min(0.5f * distance, 80.0f);
+    const float wheel = input.scrollDelta().y;
+    FlightMotion motion;
+    if (mode == Navigation::Idle)
+        motion.translation = -axes[2] * (wheel * cruise * 0.2f);
+    else if (mode == Navigation::Pan)
+    {
+        if (starting)
+            return;
+        const auto delta = input.mouseDelta();
+        const float scale =
+            2 * glm::tan(glm::radians(camera.settings.verticalFovDegrees * 0.5f)) / viewportHeight;
+        motion.translation = (-axes[0] * delta.x + axes[1] * delta.y) * (distance * scale);
+    }
+    else
+    {
+        auto controls = FlightInput::from(input);
+        if (starting)
+            controls.look = {};
+        if (io.WantCaptureKeyboard || io.KeyCtrl)
+        {
+            controls.movement = {};
+            flight_.stop();
+        }
+        // Keep the editor's distance-based cruise speed and logarithmic wheel adjustment.
+        speedStep_ = std::clamp(speedStep_ + wheel, -40.0f, 40.0f);
+        const float speed = cruise * std::pow(10.0f, speedStep_ / 40.0f);
+        const float boosted = std::min(controls.boost ? speed * 10.0f : speed, 200.0f);
+        motion = flight_.update(controls, camera, deltaTime, boosted, 0.1f);
+    }
     if (!motion.turning() && motion.translation == glm::vec3(0))
         return;
     if (!previewCamera_)
@@ -86,10 +146,7 @@ void Editor::updateNavigation(float deltaTime, float viewportHeight, bool hovere
         camera_.move(motion);
         return;
     }
-    std::optional<glm::mat3> orientation;
-    if (motion.turning())
-        orientation = motion.rotate(glm::transpose(glm::mat3(camera.view)));
-    if (CameraSystem::move(scene_, previewCamera_, motion.translation, orientation))
+    if (motion.apply(scene_, previewCamera_, camera))
         dirty_ = true;
 }
 

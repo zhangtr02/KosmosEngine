@@ -45,22 +45,9 @@ Renderer::Renderer(GLFWwindow* window) : window_(window)
         destroy();
         throw;
     }
-
-    glfwSetWindowUserPointer(window_, this);
-    glfwSetFramebufferSizeCallback(
-        window_,
-        [](GLFWwindow* window, int, int)
-        {
-            static_cast<Renderer*>(glfwGetWindowUserPointer(window))->resized_ = true;
-        });
 }
 
-Renderer::~Renderer()
-{
-    glfwSetFramebufferSizeCallback(window_, nullptr);
-    glfwSetWindowUserPointer(window_, nullptr);
-    destroy();
-}
+Renderer::~Renderer() { destroy(); }
 
 OverlayTarget Renderer::overlayTarget() const
 {
@@ -85,6 +72,7 @@ void Renderer::createSwapchain()
         pipelines_.postprocessPipeline = VK_NULL_HANDLE;
         createPipeline(PipelineType::Postprocess);
     }
+    glfwGetFramebufferSize(window_, &framebufferWidth_, &framebufferHeight_);
     resized_ = false;
 }
 
@@ -161,7 +149,7 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
         glfwWaitEvents();
         glfwGetFramebufferSize(window_, &width, &height);
     }
-    if (resized_)
+    if (resized_ || width != framebufferWidth_ || height != framebufferHeight_)
         createSwapchain();
     if (glfwWindowShouldClose(window_))
         return;

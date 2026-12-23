@@ -63,7 +63,14 @@ add_library(KosmosAnimation STATIC
 )
 target_link_libraries(KosmosAnimation PUBLIC KosmosAssets)
 
+add_library(KosmosInput STATIC
+    src/Input/Input.cpp src/Input/Input.h
+    src/Input/GlfwInput.cpp src/Input/GlfwInput.h
+)
+target_link_libraries(KosmosInput PUBLIC KosmosCore PRIVATE glfw)
+
 add_library(KosmosScene STATIC
+    src/Scene/Components/CameraControllerComponent.h
     src/Scene/Components/CameraComponent.h
     src/Scene/Components/LightComponent.h
     src/Scene/Components/ModelComponent.h
@@ -123,11 +130,13 @@ target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVA
 
 add_library(KosmosRuntime STATIC
     src/Runtime/AssetLoader.cpp src/Runtime/AssetLoader.h
+    src/Runtime/CameraControllerSystem.cpp src/Runtime/CameraControllerSystem.h
     src/Runtime/Engine.cpp src/Runtime/Engine.h
+    src/Runtime/FreeFlightController.cpp src/Runtime/FreeFlightController.h
     src/Runtime/PlaySession.cpp src/Runtime/PlaySession.h
     src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
 )
-target_link_libraries(KosmosRuntime PUBLIC KosmosScene KosmosRenderer)
+target_link_libraries(KosmosRuntime PUBLIC KosmosInput KosmosScene KosmosRenderer)
 
 add_executable(KosmosEditor
     src/Editor/Editor.cpp src/Editor/Editor.h
@@ -136,7 +145,6 @@ add_executable(KosmosEditor
     src/Editor/EditorPlayMode.cpp
     src/Editor/EditorScene.cpp
     src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
-    src/Editor/FreeFlightController.cpp src/Editor/FreeFlightController.h
     src/Editor/Gizmos/CameraGizmo.cpp
     src/Editor/Gizmos/LightGizmo.cpp
     src/Editor/Gizmos/TransformGizmo.cpp src/Editor/Gizmos/TransformGizmo.h
@@ -153,7 +161,7 @@ target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
-foreach(TARGET IN ITEMS KosmosMath KosmosAssets KosmosAnimation KosmosScene KosmosRenderer KosmosRuntime KosmosEditor)
+foreach(TARGET IN ITEMS KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosRenderer KosmosRuntime KosmosEditor)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)

@@ -2,8 +2,9 @@
 
 #include "Editor/Gizmos/TransformGizmo.h"
 #include "EditorCamera.h"
-#include "FreeFlightController.h"
+#include "Input/GlfwInput.h"
 #include "Runtime/Engine.h"
+#include "Runtime/FreeFlightController.h"
 
 #include <filesystem>
 #include <functional>
@@ -44,7 +45,10 @@ class Editor
     CameraView activeView() const;
     void previewCamera(Entity entity);
     void drawCameraPreview(const EditorViewport& view);
-    void updateNavigation(float deltaTime, float viewportHeight, bool hovered);
+    void updateNavigation(const Input& input, float deltaTime, float viewportHeight, bool hovered);
+    void stopNavigation();
+    bool navigating() const { return navigation_ != Navigation::Idle; }
+    bool routePlayInput(const PlaySession& play, const Input& input, bool hovered);
     bool canScaleSelection() const;
     Entity drawCameraGizmos(const EditorViewport& view, bool acceptsInput) const;
     Entity drawLightGizmos(const EditorViewport& view, bool acceptsInput, bool editingAngle) const;
@@ -77,6 +81,15 @@ class Editor
     AssetLoader& assetLoader_;
     Scene& scene_;
     EditorCamera camera_;
+    enum class Navigation
+    {
+        Idle,
+        Look,
+        Pan
+    };
+    GlfwInput input_;
+    Navigation navigation_ = Navigation::Idle;
+    float speedStep_ = 0.0f;
     FreeFlightController flight_;
     Entity previewCamera_;
     TransformGizmo gizmo_;

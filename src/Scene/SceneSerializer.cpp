@@ -297,6 +297,10 @@ Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPat
         item["light"] = describeLight(*light);
     if (const auto* camera = scene.tryGet<CameraComponent>(entity))
         item["camera"] = describeCamera(camera->settings);
+    if (const auto* controller = scene.tryGet<CameraControllerComponent>(entity))
+        item["cameraController"] = {{"moveSpeed", controller->moveSpeed},
+                                    {"lookSensitivity", controller->lookSensitivity},
+                                    {"boostMultiplier", controller->boostMultiplier}};
     return item;
 }
 } // namespace
@@ -400,6 +404,14 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
             throw std::runtime_error("Missing model on " + name);
         if (item.contains("camera"))
             scene.add<CameraComponent>(entity, readCamera(section(item, "camera")));
+        if (item.contains("cameraController"))
+        {
+            const auto& data = section(item, "cameraController");
+            auto& controller = scene.add<CameraControllerComponent>(entity);
+            readSetting(data, "moveSpeed", controller.moveSpeed, 0.001f, 10000.0f);
+            readSetting(data, "lookSensitivity", controller.lookSensitivity, 0.001f, 5.0f);
+            readSetting(data, "boostMultiplier", controller.boostMultiplier, 1.0f, 100.0f);
+        }
         if (item.contains("light"))
             scene.add<LightComponent>(entity, readLight(section(item, "light")));
     }

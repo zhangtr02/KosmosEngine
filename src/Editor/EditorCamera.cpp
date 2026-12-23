@@ -1,6 +1,6 @@
 #include "EditorCamera.h"
 
-#include "FreeFlightController.h"
+#include "Runtime/FreeFlightController.h"
 
 #include <algorithm>
 #include <cmath>

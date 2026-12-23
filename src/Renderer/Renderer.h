@@ -220,5 +220,6 @@ class Renderer
     VkSemaphore acquired_{};
     VkFence frameFence_{};
     FrameProfiler profiler_;
+    int framebufferWidth_ = 0, framebufferHeight_ = 0;
     bool resized_ = false;
 };

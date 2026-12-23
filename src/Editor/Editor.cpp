@@ -64,7 +64,7 @@ bool beginPanel(const char* title, const PanelRect& rect, ImGuiWindowFlags flags
 
 Editor::Editor(GLFWwindow* window, Engine& engine)
     : window_(window), engine_(engine), renderer_(engine.renderer()), assets_(engine.assets()),
-      assetLoader_(engine.assetLoader()), scene_(engine.scene())
+      assetLoader_(engine.assetLoader()), scene_(engine.scene()), input_(window)
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -261,6 +261,12 @@ bool Editor::frame(float deltaTime)
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     const float uiScale = updateStyle();
+    const auto input = input_.sample();
+    auto& io = ImGui::GetIO();
+    if (input_.captured())
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    else
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     ImGui::NewFrame();
     pollImport();
     if (selected_ && !scene_.entities().isAlive(selected_))
@@ -275,15 +281,7 @@ bool Editor::frame(float deltaTime)
     }
     const bool wasDirty = dirty_;
     const bool opening = !openingScene_.empty();
-    // Show the exact loaded or restored pose before advancing the new scene.
     const bool switching = wasPlaying != (engine_.playSession() != nullptr);
-    if (!sceneJustLoaded_ && !switching)
-        engine_.update(deltaTime);
-    sceneJustLoaded_ = false;
-    if (engine_.playSession() && !engine_.activeScene().mainCamera())
-        engine_.stopPlay();
-    const auto* play = engine_.playSession();
-    const auto& io = ImGui::GetIO();
     const auto layout = panelLayout(io.DisplaySize, uiScale);
     const auto& [viewStart, viewSize] = layout.viewport;
     const ImVec2 viewEnd(viewStart.x + viewSize.x, viewStart.y + viewSize.y);
@@ -292,6 +290,27 @@ bool Editor::frame(float deltaTime)
                             {uint32_t(std::max(viewSize.x * scale.x, 1.0f)),
                              uint32_t(std::max(viewSize.y * scale.y, 1.0f))}};
     const float aspect = float(viewport.extent.width) / float(viewport.extent.height);
+    const bool hovered =
+        !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
+    if (switching)
+    {
+        stopNavigation();
+        input_.reset();
+    }
+    const auto* play = engine_.playSession();
+    // Show the exact loaded or restored pose before advancing the new scene.
+    if (!sceneJustLoaded_ && !switching)
+    {
+        const bool gameInput = play && routePlayInput(*play, input, hovered);
+        engine_.update(deltaTime, gameInput ? &input : nullptr);
+    }
+    sceneJustLoaded_ = false;
+    if (play && !play->scene().mainCamera())
+    {
+        input_.capture(false);
+        engine_.stopPlay();
+        play = nullptr;
+    }
     if (focusScene_)
     {
         const auto bounds = SceneQuery::bounds(scene_);
@@ -299,13 +318,11 @@ bool Editor::frame(float deltaTime)
         focusScene_ = false;
     }
     const float tanHalfFov = glm::tan(glm::radians(camera_.settings.verticalFovDegrees * 0.5f));
-    const bool hovered =
-        !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
-    const bool wasNavigating = flight_.navigating();
+    const bool wasNavigating = navigating();
     if (!play && !switching)
-        updateNavigation(deltaTime, viewSize.y, hovered);
+        updateNavigation(input, deltaTime, viewSize.y, hovered);
     const bool gizmoInput = !play && !switching && !previewCamera_ && hovered && !wasNavigating &&
-                            !flight_.navigating() && !io.AppFocusLost;
+                            !navigating() && !io.AppFocusLost;
     const auto previousSelection = selected_;
     std::optional<VkOffset2D> pickPixel;
     if (!play && !switching)
@@ -380,9 +397,9 @@ bool Editor::frame(float deltaTime)
     ImGui::EndDisabled();
     if (!play && !previewCamera_)
     {
-        const bool input = gizmoInput && !gizmo_.dragging();
-        const auto light = drawLightGizmos(view, input, editingLightAngle);
-        const auto camera = drawCameraGizmos(view, input);
+        const bool allowGizmo = gizmoInput && !gizmo_.dragging();
+        const auto light = drawLightGizmos(view, allowGizmo, editingLightAngle);
+        const auto camera = drawCameraGizmos(view, allowGizmo);
         if ((camera || light) && pickPixel)
         {
             // Consume the icon click before requesting a GPU readback.

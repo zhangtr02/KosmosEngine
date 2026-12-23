@@ -58,8 +58,7 @@ void Editor::drawPlayControls()
     auto* play = engine_.playSession();
     const bool paused = play && play->paused();
     const bool ready = !play && !assetLoader_.isLoading() && !sceneJustLoaded_ && !focusScene_ &&
-                       !gizmo_.dragging() && !flight_.navigating() &&
-                       !ImGui::GetIO().WantTextInput &&
+                       !gizmo_.dragging() && !navigating() && !ImGui::GetIO().WantTextInput &&
                        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 
     // Keep all four targets in the same place across mode changes.
@@ -72,8 +71,8 @@ void Editor::drawPlayControls()
     const bool start = toolbarButton(Icon::Play, "##Play", "Play (F5)", ready, width);
     if (paused)
         ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(16, 49, 93, 255));
-    const bool pause =
-        toolbarButton(Icon::Pause, "##Pause", paused ? "Resume" : "Pause", play != nullptr, width);
+    const bool pause = toolbarButton(Icon::Pause, "##Pause", paused ? "Resume (P)" : "Pause (P)",
+                                     play != nullptr, width);
     if (paused)
         ImGui::PopStyleColor();
     const bool step = toolbarButton(Icon::Step, "##Step", "Step", paused, width);
@@ -84,7 +83,7 @@ void Editor::drawPlayControls()
     {
         if (stop || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             engine_.stopPlay();
-        else if (pause)
+        else if (pause || ImGui::IsKeyPressed(ImGuiKey_P, false))
             play->setPaused(!paused);
         else if (step)
             play->step();
@@ -103,6 +102,31 @@ void Editor::drawPlayControls()
     }
 }
 
+bool Editor::routePlayInput(const PlaySession& play, const Input& input, bool hovered)
+{
+    const auto& scene = play.scene();
+    if (play.paused() || !scene.tryGet<CameraControllerComponent>(scene.mainCamera()) ||
+        !input_.focused() || ImGui::GetIO().WantCaptureKeyboard ||
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || input.isPressed(Key::Tab))
+    {
+        if (input_.captured())
+        {
+            input_.capture(false);
+            input_.reset();
+        }
+        return false;
+    }
+    if (input_.captured())
+        return true;
+    // Consume the activation click and movement that preceded cursor locking.
+    if (hovered && input.isPressed(MouseButton::Left))
+    {
+        input_.capture(true);
+        input_.reset();
+    }
+    return false;
+}
+
 void Editor::drawPlayDetails(const PlaySession& play)
 {
     const auto& scene = play.scene();
@@ -111,7 +135,14 @@ void Editor::drawPlayDetails(const PlaySession& play)
     ImGui::Text("Tick  %llu", static_cast<unsigned long long>(play.ticks()));
     ImGui::SeparatorText("Main Camera");
     if (const auto camera = scene.mainCamera())
+    {
         ImGui::TextWrapped("%s", scene.entities().name(camera).c_str());
+        if (!play.paused() && scene.tryGet<CameraControllerComponent>(camera))
+            ImGui::TextWrapped(
+                "%s", input_.captured()
+                          ? "WASD / QE to move. Shift to boost. Tab releases the mouse. P pauses."
+                          : "Click the viewport to fly.");
+    }
 
     if (const auto* model = scene.tryGet<ModelComponent>(selected_); model && model->animator())
     {

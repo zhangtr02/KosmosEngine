@@ -24,7 +24,7 @@ void Editor::replaceScene(SceneDocument document, fs::path path)
     pickPress_.reset();
     gizmo_.endDrag();
     pendingTemperature_.reset();
-    flight_.stop(window_);
+    stopNavigation();
     previewCamera_ = {};
     camera_.restore(document.editorCamera);
     focusScene_ = !document.editorCamera.pose && !scene_.components<ModelComponent>().empty();
@@ -85,7 +85,7 @@ bool Editor::drawMenuBar()
         }
         ImGui::Separator();
         ImGui::BeginDisabled(engine_.playSession() || !openingScene_.empty() || previewCamera_ ||
-                             gizmo_.dragging() || flight_.navigating());
+                             gizmo_.dragging() || navigating());
         gizmo_.drawToolbar(canScaleSelection());
         ImGui::EndDisabled();
         drawPlayControls();

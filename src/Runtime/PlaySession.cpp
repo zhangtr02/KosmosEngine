@@ -13,9 +13,28 @@ PlaySession::PlaySession(const Scene& source, const CameraView& fallback) : scen
     }
 }
 
+void PlaySession::setPaused(bool paused)
+{
+    paused_ = paused;
+    if (paused)
+        releaseInput();
+}
+
+void PlaySession::releaseInput()
+{
+    pendingInput_.reset();
+    cameras_ = {};
+}
+
 void PlaySession::tick()
 {
-    scene_.update(static_cast<float>(fixedDeltaTime));
+    constexpr float dt = static_cast<float>(fixedDeltaTime);
+    if (pendingInput_)
+    {
+        cameras_.update(scene_, *pendingInput_, dt);
+        pendingInput_->clearTransient();
+    }
+    scene_.update(dt);
     ++ticks_;
 }
 
@@ -25,17 +44,29 @@ void PlaySession::step()
         tick();
 }
 
-void PlaySession::update(double deltaTime)
+void PlaySession::update(double deltaTime, const Input* input)
 {
-    if (paused_ || !(deltaTime > 0))
+    if (paused_)
+        return;
+
+    // Keep edges and relative motion until the first tick. Extra ticks only see held keys.
+    if (!input)
+        releaseInput();
+    else if (pendingInput_)
+        pendingInput_->accumulate(*input);
+    else
+        pendingInput_ = *input;
+    if (!(deltaTime > 0))
         return;
 
     // Limit catch-up after a stall to 100 ms. Keep the fractional step across frames.
     constexpr int maxSteps = 6;
     accumulator_ += std::min(deltaTime, maxSteps * fixedDeltaTime);
-    while (accumulator_ >= fixedDeltaTime)
+    // A float frame interval can leave us a few nanoseconds short at a tick boundary.
+    constexpr double tolerance = 1e-8;
+    while (accumulator_ + tolerance >= fixedDeltaTime)
     {
         tick();
-        accumulator_ -= fixedDeltaTime;
+        accumulator_ = std::max(0.0, accumulator_ - fixedDeltaTime);
     }
 }

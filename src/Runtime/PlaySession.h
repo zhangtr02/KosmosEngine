@@ -1,7 +1,10 @@
 #pragma once
 
+#include "CameraControllerSystem.h"
+#include "Input/Input.h"
 #include "Scene/Scene.h"
 #include <cstdint>
+#include <optional>
 
 // One session owns one simulation. Destroying it leaves the source scene untouched.
 class PlaySession
@@ -14,14 +17,18 @@ class PlaySession
     static constexpr double fixedDeltaTime = 1.0 / 60.0;
     uint64_t ticks() const { return ticks_; }
     bool paused() const { return paused_; }
-    void setPaused(bool paused) { paused_ = paused; }
+    void setPaused(bool paused);
     void step();
-    void update(double deltaTime);
+    // Null releases control immediately. An empty snapshot lets movement decelerate.
+    void update(double deltaTime, const Input* input = nullptr);
 
   private:
     void tick();
+    void releaseInput();
 
     Scene scene_;
+    std::optional<Input> pendingInput_;
+    CameraControllerSystem cameras_;
     double accumulator_ = 0;
     uint64_t ticks_ = 0;
     bool paused_ = false;
