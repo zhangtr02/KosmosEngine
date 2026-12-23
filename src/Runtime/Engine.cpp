@@ -25,7 +25,7 @@ bool Engine::preparePhysics()
     shapes_.poll();
     for (const auto& [entity, collider] : scene_.components<ColliderComponent>())
     {
-        if (collider.shape != ColliderComponent::Shape::Mesh)
+        if (!collider.enabled || collider.shape != ColliderComponent::Shape::Mesh)
             continue;
         if (const auto* model = scene_.tryGet<ModelComponent>(entity);
             model && !shapes_.request(model->asset()))

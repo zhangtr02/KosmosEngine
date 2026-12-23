@@ -136,7 +136,7 @@ void Editor::drawPlayDetails(const PlaySession& play)
         bool showHeader = true;
         for (const auto& [entity, collider] : scene.components<ColliderComponent>())
         {
-            if (!collider.isTrigger || !play.physics().isTriggerActive(entity))
+            if (!collider.enabled || !collider.isTrigger || !play.physics().isTriggerActive(entity))
                 continue;
             if (showHeader)
                 ImGui::SeparatorText("Active Triggers");

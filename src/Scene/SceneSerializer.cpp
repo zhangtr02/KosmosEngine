@@ -204,6 +204,7 @@ ColliderComponent readCollider(const Json& item)
 {
     const auto& data = section(item, "collider");
     ColliderComponent collider;
+    collider.enabled = data.value("enabled", true);
     collider.isTrigger = data.value("isTrigger", false);
     if (data.contains("layer"))
         collider.filter.layer = readIndex(data.at("layer"));
@@ -269,6 +270,8 @@ Json describeCollider(const ColliderComponent& collider)
                                                           : "sphere";
     const auto center = collider.center;
     Json data{{"shape", shape}};
+    if (!collider.enabled)
+        data["enabled"] = false;
     if (collider.shape != Shape::Mesh)
         data["center"] = {center.x, center.y, center.z};
     data["isTrigger"] = collider.isTrigger;

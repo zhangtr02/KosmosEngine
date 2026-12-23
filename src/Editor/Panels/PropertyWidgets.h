@@ -25,12 +25,14 @@ template <typename T> struct NumericProperty
 
 inline void drawPropertyTooltip(const Property& property, bool numeric = false)
 {
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled) &&
-        ImGui::BeginTooltip())
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+        return;
+    const bool disabled = ImGui::GetItemFlags() & ImGuiItemFlags_Disabled;
+    if (ImGui::BeginTooltip())
     {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
         ImGui::TextUnformatted(property.description);
-        if (numeric)
+        if (numeric && !disabled)
             ImGui::TextDisabled("Drag or Ctrl-click to edit.");
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();

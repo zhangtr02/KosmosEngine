@@ -22,6 +22,7 @@ struct ColliderComponent
     PhysicsMaterial material;
     CollisionFilter filter;
     bool isTrigger = false;
+    bool enabled = true; // Body = None keeps the collider and body settings for later.
 
     bool operator==(const ColliderComponent&) const = default;
 };

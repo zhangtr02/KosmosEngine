@@ -47,8 +47,10 @@ class Scene
             const auto* body = tryGet<RigidBodyComponent>(entity);
             const auto* collider = tryGet<ColliderComponent>(entity);
             if (!body || body->type != RigidBodyComponent::Type::Kinematic || !collider ||
-                collider->shape != ColliderComponent::Shape::Capsule || collider->isTrigger)
-                throw std::invalid_argument("Character requires a solid kinematic capsule");
+                !collider->enabled || collider->shape != ColliderComponent::Shape::Capsule ||
+                collider->isTrigger)
+                throw std::invalid_argument(
+                    "Character requires an enabled solid kinematic capsule");
         }
         if (!entities_.isAlive(entity))
             throw std::invalid_argument("Invalid scene entity");

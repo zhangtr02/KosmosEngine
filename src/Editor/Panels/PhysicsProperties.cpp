@@ -12,6 +12,35 @@ namespace
 using Shape = ColliderComponent::Shape;
 using Type = RigidBodyComponent::Type;
 
+constexpr const char* enableHint = "Select a body type to enable physics.";
+constexpr const char* staticMeshHint = "Mesh requires Static.";
+
+Property colliderField(const ColliderComponent& collider, const char* label, const char* hint)
+{
+    return {label, collider.enabled ? hint : enableHint};
+}
+
+bool physicsOption(const char* label, bool selected, const char* disabledReason)
+{
+    const bool clicked = ImGui::Selectable(label, selected,
+                                           disabledReason ? ImGuiSelectableFlags_Disabled
+                                                          : ImGuiSelectableFlags_None);
+    if (disabledReason)
+        drawPropertyTooltip({label, disabledReason});
+    return clicked && !selected;
+}
+
+const char* meshRestriction(const ModelComponent* model, Type type, bool trigger)
+{
+    if (!model || !model->asset().scene->collisionMesh)
+        return "Mesh requires a model with collision triangles.";
+    if (type != Type::Static)
+        return staticMeshHint;
+    if (trigger)
+        return "Turn off Trigger to use Mesh.";
+    return nullptr;
+}
+
 void fitCollider(ColliderComponent& collider, const Aabb& bounds)
 {
     collider.center = bounds.center();
@@ -23,8 +52,7 @@ void fitCollider(ColliderComponent& collider, const Aabb& bounds)
     collider.height = std::max(size.y, 2.0f * collider.radius);
 }
 
-void drawShape(ColliderComponent& collider, const ModelComponent* model, bool character,
-               bool allowMesh)
+void drawShape(ColliderComponent& collider, const ModelComponent* model, bool character, Type type)
 {
     constexpr const char* names[]{"Box", "Sphere", "Capsule", "Mesh"};
     const auto& style = ImGui::GetStyle();
@@ -33,14 +61,14 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model, bool ch
             ? ImGui::CalcTextSize("Fit").x + 2 * style.FramePadding.x + style.ItemSpacing.x
             : 0.0f;
     ImGui::BeginDisabled(character);
-    if (beginPropertyCombo({"Shape", "Local collision shape."}, "##Shape",
+    const char* hint = character ? "Characters require Capsule." : "Local collision shape.";
+    if (beginPropertyCombo(colliderField(collider, "Shape", hint), "##Shape",
                            names[int(collider.shape)], fitWidth))
     {
+        const char* meshReason = meshRestriction(model, type, collider.isTrigger);
         for (auto shape : {Shape::Box, Shape::Sphere, Shape::Capsule, Shape::Mesh})
-            if (ImGui::Selectable(names[int(shape)], shape == collider.shape,
-                                  shape == Shape::Mesh && !allowMesh ? ImGuiSelectableFlags_Disabled
-                                                                     : 0) &&
-                shape != collider.shape)
+            if (physicsOption(names[int(shape)], shape == collider.shape,
+                              shape == Shape::Mesh ? meshReason : nullptr))
             {
                 collider.shape = shape;
                 if (shape == Shape::Mesh)
@@ -53,30 +81,35 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model, bool ch
     if (model && collider.shape != Shape::Mesh)
     {
         ImGui::SameLine();
-        if (drawPropertyButton({"Fit", "Fit the collider to the model's rest bounds."}))
+        if (drawPropertyButton(
+                colliderField(collider, "Fit",
+                              character ? hint : "Fit the collider to the model's rest bounds.")))
             fitCollider(collider, model->asset().bounds);
     }
     ImGui::EndDisabled();
     if (collider.shape == Shape::Mesh)
         return;
 
-    drawNumber({{"Center", "Local offset from the object pivot."}, 0.0f, 0.0f, 0.01f, "%.3f"},
+    drawNumber({colliderField(collider, "Center", "Local offset from the object pivot."), 0.0f,
+                0.0f, 0.01f, "%.3f"},
                collider.center.x, 3);
     if (collider.shape == Shape::Box)
-        drawNumber({{"Size", "Full local dimensions."}, 0.001f, 1e6f, 0.01f, "%.3f"},
+        drawNumber({colliderField(collider, "Size", "Full local dimensions."), 0.001f, 1e6f, 0.01f,
+                    "%.3f"},
                    collider.size.x, 3);
     else
     {
-        drawNumber({{"Radius", "Local radius."}, 0.001f, 1e6f, 0.01f, "%.3f"}, collider.radius);
+        drawNumber(
+            {colliderField(collider, "Radius", "Local radius."), 0.001f, 1e6f, 0.01f, "%.3f"},
+            collider.radius);
         if (collider.shape == Shape::Capsule)
         {
-            collider.height = std::max(collider.height, 2.0f * collider.radius);
-            drawNumber({{"Height", "Total length along Y, including both caps."},
-                        2.0f * collider.radius,
-                        2e6f,
-                        0.01f,
-                        "%.3f"},
-                       collider.height);
+            if (collider.enabled)
+                collider.height = std::max(collider.height, 2.0f * collider.radius);
+            drawNumber(
+                {colliderField(collider, "Height", "Total length along Y, including both caps."),
+                 2.0f * collider.radius, 2e6f, 0.01f, "%.3f"},
+                collider.height);
         }
     }
 }
@@ -99,6 +132,7 @@ void drawLayers(const Property& property, uint32_t& bits)
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(color));
         if (ImGui::Button(label, {width, 0}))
             bits ^= bit;
+        drawPropertyTooltip(property);
         ImGui::PopStyleColor();
     }
     ImGui::PopStyleVar();
@@ -133,28 +167,30 @@ void Editor::drawPhysicsProperties()
     auto* collider = scene_.tryGet<ColliderComponent>(selected_);
     const auto* model = scene_.tryGet<ModelComponent>(selected_);
     constexpr const char* types[]{"Static", "Dynamic", "Kinematic"};
-    const char* label = body ? types[int(body->type)] : collider ? "Static" : "None";
+    const bool enabled = collider && collider->enabled;
+    const auto previousType = body ? body->type : Type::Static;
+    const char* label = enabled ? types[int(previousType)] : "None";
+    const char* bodyHint =
+        character  ? "Characters require Kinematic."
+        : !enabled ? enableHint
+                   : "Static stays fixed. Dynamic uses physics. Kinematic follows its transform.";
     ImGui::BeginDisabled(character != nullptr);
-    if (beginPropertyCombo(
-            {"Body", "Static stays fixed. Dynamic uses physics. Kinematic follows its transform."},
-            "##Body", label))
+    if (beginPropertyCombo({"Body", bodyHint}, "##Body", label))
     {
-        if (ImGui::Selectable("None", !collider) && (body || collider))
+        if (ImGui::Selectable("None", !enabled) && enabled)
         {
-            scene_.remove<ColliderComponent>(selected_);
-            body = nullptr;
-            collider = nullptr;
+            collider->enabled = false;
             dirty_ = true;
         }
+        drawPropertyTooltip({"None", "Disable physics without clearing settings."});
         for (auto type : {Type::Static, Type::Dynamic, Type::Kinematic})
         {
-            const bool current = collider && type == (body ? body->type : Type::Static);
-            const bool disabled =
-                collider && ((collider->isTrigger && type == Type::Dynamic) ||
-                             (collider->shape == Shape::Mesh && type != Type::Static));
-            if (!ImGui::Selectable(types[int(type)], current,
-                                   disabled ? ImGuiSelectableFlags_Disabled : 0) ||
-                current)
+            const char* reason = nullptr;
+            if (collider && collider->shape == Shape::Mesh && type != Type::Static)
+                reason = staticMeshHint;
+            else if (collider && collider->isTrigger && type == Type::Dynamic)
+                reason = "Turn off Trigger to use Dynamic.";
+            if (!physicsOption(types[int(type)], enabled && type == previousType, reason))
                 continue;
             if (!collider)
             {
@@ -162,9 +198,12 @@ void Editor::drawPhysicsProperties()
                 if (model)
                     fitCollider(*collider, model->asset().bounds);
             }
-            if (!body)
+            collider->enabled = true;
+            // A collider without a rigid body is already static.
+            if (!body && type != Type::Static)
                 body = &scene_.add<RigidBodyComponent>(selected_);
-            body->type = type;
+            if (body)
+                body->type = type;
             dirty_ = true;
         }
         ImGui::EndCombo();
@@ -172,16 +211,17 @@ void Editor::drawPhysicsProperties()
     ImGui::EndDisabled();
     if (!collider)
         return;
-    if (body && body->type == Type::Dynamic)
-        dirty_ |= drawNumber({{"Mass", "Mass in kilograms."}, 0.001f, 1e6f, 0.05f, "%.3f kg"},
+    const auto type = body ? body->type : Type::Static;
+    ImGui::BeginDisabled(!collider->enabled);
+    if (type == Type::Dynamic)
+        dirty_ |= drawNumber({colliderField(*collider, "Mass", "Mass in kilograms."), 0.001f, 1e6f,
+                              0.05f, "%.3f kg"},
                              body->mass);
 
     const auto before = *collider;
     ImGui::SeparatorText("Collider");
-    const bool allowMesh = model && model->asset().scene->collisionMesh &&
-                           (!body || body->type == Type::Static) && !collider->isTrigger;
-    drawShape(*collider, model, character != nullptr, allowMesh);
-    if (collider->shape == Shape::Mesh && model)
+    drawShape(*collider, model, character != nullptr, type);
+    if (collider->enabled && collider->shape == Shape::Mesh && model)
     {
         const auto* entry = engine_.physicsShapes().find(model->asset().id);
         if (entry && entry->mesh)
@@ -196,29 +236,41 @@ void Editor::drawPhysicsProperties()
         else
             ImGui::TextDisabled("Building...");
     }
-    if (!worldCollider(*collider, scene_.transforms().world(selected_)))
+    if (collider->enabled && !worldCollider(*collider, scene_.transforms().world(selected_)))
         ImGui::TextWrapped("Colliders require nonzero scale and no shear.");
 
-    ImGui::BeginDisabled(character || collider->shape == Shape::Mesh ||
-                         (body && body->type == Type::Dynamic));
+    const char* triggerReason = nullptr;
+    if (character)
+        triggerReason = "Characters require solid colliders.";
+    else if (collider->shape == Shape::Mesh)
+        triggerReason = "Mesh cannot be a trigger.";
+    else if (type == Type::Dynamic)
+        triggerReason = "Dynamic bodies cannot be triggers.";
+    ImGui::BeginDisabled(triggerReason != nullptr);
     drawPropertyCheckbox(
-        {"Trigger", "Detect overlaps without blocking. Requires Static or Kinematic."},
+        colliderField(*collider, "Trigger",
+                      triggerReason ? triggerReason : "Detect overlaps without blocking."),
         collider->isTrigger);
     ImGui::EndDisabled();
     if (ImGui::TreeNode("Collision"))
     {
-        drawLayers({"Layer", "Layers this collider belongs to."}, collider->filter.layer);
-        drawLayers({"Mask", "Layers to detect. Triggers use only their own mask."},
-                   collider->filter.mask);
+        drawLayers(colliderField(*collider, "Layer", "Layers this collider belongs to."),
+                   collider->filter.layer);
+        drawLayers(
+            colliderField(*collider, "Mask", "Layers to detect. Triggers use only their own mask."),
+            collider->filter.mask);
         ImGui::TreePop();
     }
     if (!collider->isTrigger)
     {
         ImGui::SeparatorText("Material");
-        drawNumber({{"Friction", "Resistance to sliding."}, 0.0f, 1.0f, 0.01f, "%.2f"},
+        drawNumber({colliderField(*collider, "Friction", "Resistance to sliding."), 0.0f, 1.0f,
+                    0.01f, "%.2f"},
                    collider->material.friction);
-        drawNumber({{"Restitution", "Bounciness on impact."}, 0.0f, 1.0f, 0.01f, "%.2f"},
+        drawNumber({colliderField(*collider, "Restitution", "Bounciness on impact."), 0.0f, 1.0f,
+                    0.01f, "%.2f"},
                    collider->material.restitution);
     }
+    ImGui::EndDisabled();
     dirty_ |= before != *collider;
 }

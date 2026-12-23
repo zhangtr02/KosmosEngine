@@ -156,7 +156,7 @@ void drawTrace(const EditorViewport& view, const PhysicsDebug::Trace& trace)
 void Editor::drawColliderGizmo(const EditorViewport& view) const
 {
     const auto* collider = scene_.tryGet<ColliderComponent>(selected_);
-    if (!collider || collider->shape == ColliderComponent::Shape::Mesh)
+    if (!collider || !collider->enabled || collider->shape == ColliderComponent::Shape::Mesh)
         return;
     auto* draw = ImGui::GetBackgroundDrawList();
     draw->PushClipRect({view.origin.x, view.origin.y},
@@ -198,6 +198,8 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
     using Type = RigidBodyComponent::Type;
     for (const auto& [entity, collider] : scene.components<ColliderComponent>())
     {
+        if (!collider.enabled)
+            continue;
         const auto* body = scene.tryGet<RigidBodyComponent>(entity);
         const auto type = body ? body->type : Type::Static;
         auto color = type == Type::Static ? green : type == Type::Dynamic ? blue : orange;

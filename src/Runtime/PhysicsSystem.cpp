@@ -28,7 +28,11 @@ ColliderGeometry geometry(const Scene& scene, Entity entity, const ColliderCompo
 
 PhysicsSystem::PhysicsSystem(const Scene& scene, const PhysicsShapeCache* shapes)
 {
-    const auto count = scene.components<ColliderComponent>().size();
+    const auto count = std::ranges::count_if(scene.components<ColliderComponent>(),
+                                             [](const auto& item)
+                                             {
+                                                 return item.second.enabled;
+                                             });
     if (!count)
         return;
 
@@ -43,7 +47,7 @@ PhysicsSystem::PhysicsSystem(const Scene& scene, const PhysicsShapeCache* shapes
         const auto& children = transforms.children(entity);
         order.insert(order.end(), children.begin(), children.end());
         const auto* collider = scene.tryGet<ColliderComponent>(entity);
-        if (!collider)
+        if (!collider || !collider->enabled)
             continue;
         const auto* body = scene.tryGet<RigidBodyComponent>(entity);
         const auto settings = body ? *body : RigidBodyComponent{};
@@ -152,7 +156,8 @@ void PhysicsSystem::syncBodies(const Scene& scene, float dt)
     std::erase_if(bindings_,
                   [&](const Binding& binding)
                   {
-                      if (scene.tryGet<ColliderComponent>(binding.entity))
+                      const auto* collider = scene.tryGet<ColliderComponent>(binding.entity);
+                      if (collider && collider->enabled)
                           return false;
                       world_->removeBody(binding.body);
                       bodies_.remove(binding.entity);
