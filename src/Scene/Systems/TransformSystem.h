@@ -8,6 +8,7 @@ class TransformSystem
 {
   public:
     const Transform& local(Entity entity) const { return nodes_.at(entity).local_; }
+    const glm::mat4& localMatrix(Entity entity) const { return nodes_.at(entity).localMatrix_; }
     glm::mat4 world(Entity entity) const;
     Entity parent(Entity entity) const { return nodes_.at(entity).parent_; }
     const auto& children(Entity entity) const { return nodes_.at(entity).children_; }

@@ -13,12 +13,46 @@ PlaySession::PlaySession(const Scene& source, const CameraView& fallback,
         CameraSystem::attach(scene_, camera, fallback);
         scene_.setMainCamera(camera);
     }
+    resetInterpolation();
+}
+
+void PlaySession::setInterpolationEnabled(bool enabled)
+{
+    if (interpolationEnabled_ == enabled)
+        return;
+    interpolationEnabled_ = enabled;
+    resetInterpolation();
+}
+
+void PlaySession::resetInterpolation()
+{
+    interpolation_ = {};
+    if (interpolationEnabled_ && !paused_)
+        interpolation_.capture(scene_);
+}
+
+float PlaySession::interpolationAlpha() const
+{
+    return paused_ || !interpolationEnabled_ ? 1.0f
+                                             : static_cast<float>(accumulator_ / fixedDeltaTime);
+}
+
+RenderTransforms PlaySession::renderTransforms() const
+{
+    return interpolation_.sample(scene_, interpolationAlpha());
+}
+
+CameraView PlaySession::renderCamera() const
+{
+    const auto camera = scene_.mainCamera();
+    return CameraSystem::getView(scene_, camera, renderTransforms().world(camera));
 }
 
 void PlaySession::setPaused(bool paused)
 {
     events_.clear();
     paused_ = paused;
+    resetInterpolation();
     if (paused)
         releaseInput();
 }
@@ -46,6 +80,8 @@ void PlaySession::tick(const BeforePhysics& beforePhysics)
     const auto events = physics_.events();
     events_.insert(events_.end(), events.begin(), events.end());
     scene_.update(dt);
+    if (interpolationEnabled_ && !paused_)
+        interpolation_.capture(scene_);
     ++ticks_;
 }
 

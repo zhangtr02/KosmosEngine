@@ -1,7 +1,6 @@
 #include "Editor.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/Icons.h"
-#include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
 #include <exception>
@@ -82,7 +81,7 @@ bool Editor::routePlayInput(const PlaySession& play, const Input& input,
         const bool ctrl = input.isDown(Key::LeftControl) || input.isDown(Key::RightControl);
         if (physicsDebug_.enabled && ctrl)
         {
-            const auto view = CameraSystem::getView(scene, camera);
+            const auto view = play.renderCamera();
             const float tanHalfFov =
                 glm::tan(glm::radians(view.settings.verticalFovDegrees * 0.5f));
             physicsDebug_.queuePush(Ray::fromViewport(view.view, *cursorUV, aspect, tanHalfFov));

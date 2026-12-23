@@ -1,5 +1,7 @@
 #include "RenderSceneBuilder.h"
 #include "Scene/Scene.h"
+#include "TransformInterpolation.h"
+
 namespace
 {
 PunctualLight parameters(const LightComponent& light)
@@ -18,14 +20,14 @@ PunctualLight parameters(const LightComponent& light)
 
 } // namespace
 
-RenderScene buildRenderScene(const Scene& scene, Entity selected)
+RenderScene buildRenderScene(const Scene& scene, const RenderTransforms& transforms,
+                             Entity selected)
 {
     RenderScene result;
     const auto& models = scene.components<ModelComponent>();
     const auto& lights = scene.components<LightComponent>();
     result.models.reserve(models.size());
     result.lights.reserve(lights.size());
-    const auto& transforms = scene.transforms();
     // Merge in entity order so imported and independent lights retain their original priority.
     auto light = lights.begin();
     const auto appendLight = [&]

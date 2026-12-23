@@ -5,6 +5,7 @@
 #include "Input/Input.h"
 #include "PhysicsSystem.h"
 #include "Scene/Scene.h"
+#include "TransformInterpolation.h"
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -30,6 +31,13 @@ class PlaySession
     uint64_t ticks() const { return ticks_; }
     bool paused() const { return paused_; }
     void setPaused(bool paused);
+
+    void setInterpolationEnabled(bool enabled);
+    void resetInterpolation(); // After a teleport or camera cut.
+    float interpolationAlpha() const;
+    RenderTransforms renderTransforms() const;
+    CameraView renderCamera() const;
+
     void step();
     // Null releases control immediately. An empty snapshot lets movement decelerate.
     void update(double deltaTime, const Input* input = nullptr,
@@ -45,6 +53,8 @@ class PlaySession
     std::optional<Input> pendingInput_;
     CameraControllerSystem cameras_;
     CharacterSystem characters_;
+    TransformInterpolation interpolation_;
+    bool interpolationEnabled_ = true;
     double accumulator_ = 0;
     uint64_t ticks_ = 0;
     bool paused_ = false;

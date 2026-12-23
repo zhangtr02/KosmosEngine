@@ -1,6 +1,5 @@
 #include "Editor/Editor.h"
 #include "Physics/ColliderGeometry.h"
-#include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +28,7 @@ void drawLine(const EditorViewport& view, glm::vec3 a, glm::vec3 b, ImU32 color)
 }
 
 void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
-                  const ColliderComponent& collider, ImU32 color)
+                  const glm::mat4& world, const ColliderComponent& collider, ImU32 color)
 {
     if (collider.shape == ColliderComponent::Shape::Mesh)
     {
@@ -38,11 +37,11 @@ void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
             ColliderComponent box;
             box.center = model->asset().bounds.center();
             box.size = model->asset().bounds.extent() * 2.0f;
-            drawCollider(view, scene, entity, box, color);
+            drawCollider(view, scene, entity, world, box, color);
         }
         return;
     }
-    const auto shape = worldCollider(collider, scene.transforms().world(entity));
+    const auto shape = worldCollider(collider, world);
     if (!shape)
         return;
     const auto axes = glm::mat3_cast(shape->pose.rotation);
@@ -161,7 +160,8 @@ void Editor::drawColliderGizmo(const EditorViewport& view) const
     auto* draw = ImGui::GetBackgroundDrawList();
     draw->PushClipRect({view.origin.x, view.origin.y},
                        {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
-    drawCollider(view, scene_, selected_, *collider, collider->isTrigger ? purple : green);
+    drawCollider(view, scene_, selected_, scene_.transforms().world(selected_), *collider,
+                 collider->isTrigger ? purple : green);
     draw->PopClipRect();
 }
 
@@ -176,7 +176,8 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
         const auto center = view.origin + view.size * 0.5f;
         draw->AddCircle({center.x, center.y}, 4 * view.uiScale, IM_COL32_WHITE);
     }
-    const auto camera = play ? CameraSystem::getView(scene, scene.mainCamera()) : activeView();
+    const auto camera = play ? play->renderCamera() : activeView();
+    const auto transforms = play ? play->renderTransforms() : RenderTransforms{scene.transforms()};
     view.view = camera.view;
     view.tanHalfFov = glm::tan(glm::radians(camera.settings.verticalFovDegrees * 0.5f));
     view.nearPlane = camera.settings.nearPlane;
@@ -200,6 +201,7 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
     {
         if (!collider.enabled)
             continue;
+        const auto world = transforms.world(entity);
         const auto* body = scene.tryGet<RigidBodyComponent>(entity);
         const auto type = body ? body->type : Type::Static;
         auto color = type == Type::Static ? green : type == Type::Dynamic ? blue : orange;
@@ -220,7 +222,7 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
             }
             if (const auto* state = play->characters().state(entity))
             {
-                const auto shape = worldCollider(collider, scene.transforms().world(entity));
+                const auto shape = worldCollider(collider, world);
                 if (!shape)
                     continue;
                 const auto foot =
@@ -241,7 +243,7 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
                     continue;
             }
         }
-        drawCollider(view, scene, entity, collider, color);
+        drawCollider(view, scene, entity, world, collider, color);
     }
     if (const auto& trace = physicsDebug_.lastTrace(); play && trace)
         drawTrace(view, *trace);

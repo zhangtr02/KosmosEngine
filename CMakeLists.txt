@@ -157,6 +157,7 @@ add_library(KosmosRuntime STATIC
     src/Runtime/FreeFlightController.cpp src/Runtime/FreeFlightController.h
     src/Runtime/PhysicsSystem.cpp src/Runtime/PhysicsSystem.h
     src/Runtime/PlaySession.cpp src/Runtime/PlaySession.h
+    src/Runtime/TransformInterpolation.cpp src/Runtime/TransformInterpolation.h
     src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
 )
 target_link_libraries(KosmosRuntime PUBLIC KosmosInput KosmosScene KosmosPhysics KosmosRenderer)

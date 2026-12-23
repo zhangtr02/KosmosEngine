@@ -68,7 +68,8 @@ bool Engine::renderMainCamera(VkRect2D viewport,
     const auto main = scene.mainCamera();
     if (!main)
         return false;
-    render(CameraSystem::getView(scene, main), viewport, {}, overlay);
+    render(play_ ? play_->renderCamera() : CameraSystem::getView(scene, main), viewport, {},
+           overlay);
     return true;
 }
 
@@ -77,6 +78,8 @@ void Engine::render(const CameraView& camera, VkRect2D viewport, Entity selected
                     std::optional<VkOffset2D> pickPixel)
 {
     const auto& scene = activeScene();
-    const auto input = buildRenderScene(scene, selected);
+    const auto transforms =
+        play_ ? play_->renderTransforms() : RenderTransforms{scene.transforms()};
+    const auto input = buildRenderScene(scene, transforms, selected);
     renderer_.draw(input, scene.rendering, camera, viewport, overlay, pickPixel);
 }

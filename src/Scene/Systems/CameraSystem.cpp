@@ -33,11 +33,15 @@ void CameraSystem::attach(Scene& scene, Entity root, const CameraView& view)
 
 CameraView CameraSystem::getView(const Scene& scene, Entity camera)
 {
+    return getView(scene, camera, scene.transforms().world(camera));
+}
+
+CameraView CameraSystem::getView(const Scene& scene, Entity camera, const glm::mat4& world)
+{
     const auto* component = scene.tryGet<CameraComponent>(camera);
     if (!component)
         throw std::invalid_argument("Expected a camera entity");
 
-    const auto world = scene.transforms().world(camera);
     const auto rotation = glm::transpose(cameraBasis(glm::dmat3(world)));
     const glm::vec3 position(world[3]);
     const auto view = glm::translate(glm::dmat4(rotation), -glm::dvec3(position));

@@ -7,9 +7,10 @@
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 
-glm::mat4 Transform::matrix() const
+glm::mat4 Transform::matrix() const { return matrix(glm::quat(glm::radians(rotation))); }
+
+glm::mat4 Transform::matrix(const glm::quat& orientation) const
 {
-    const auto orientation = glm::quat(glm::radians(rotation));
     if (skew == glm::vec3(0.0f))
         return glm::scale(glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(orientation),
                           scale);
