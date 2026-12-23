@@ -2,7 +2,9 @@
 
 #include "AssetLoader.h"
 #include "Core/CameraSettings.h"
+#include "PlaySession.h"
 #include "Renderer/Renderer.h"
+#include <optional>
 
 // Destruction order keeps the renderer alive until all uploads and scene references are gone.
 class Engine
@@ -12,7 +14,12 @@ class Engine
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
+    // Editing and saving always target the original scene.
     Scene& scene() { return scene_; }
+    Scene& activeScene() { return play_ ? play_->scene() : scene_; }
+    PlaySession* playSession() { return play_ ? &*play_ : nullptr; }
+    void startPlay(const CameraView& fallback);
+    void stopPlay();
     AssetManager& assets() { return assets_; }
     AssetLoader& assetLoader() { return assetLoader_; }
     Renderer& renderer() { return renderer_; }
@@ -20,7 +27,8 @@ class Engine
     void replaceScene(Scene scene);
     void update(float deltaTime);
     // Runtime entry point. A scene without a main camera submits no frame.
-    bool renderMainCamera(VkRect2D viewport);
+    bool renderMainCamera(VkRect2D viewport,
+                          const std::function<void(VkCommandBuffer)>& overlay = {});
     void render(const CameraView& camera, VkRect2D viewport, Entity selected = {},
                 const std::function<void(VkCommandBuffer)>& overlay = {},
                 std::optional<VkOffset2D> pickPixel = {});
@@ -29,5 +37,6 @@ class Engine
     Renderer renderer_;
     AssetManager assets_;
     Scene scene_;
+    std::optional<PlaySession> play_;
     AssetLoader assetLoader_;
 };

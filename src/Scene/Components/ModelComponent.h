@@ -15,6 +15,15 @@ class ModelComponent
         if (!model_.scene->clips.empty())
             animator_ = std::make_unique<Animator>(model_.scene);
     }
+    // Instances share the immutable model but own their playback state and evaluated pose.
+    ModelComponent(const ModelComponent& other)
+        : materialVariant(other.materialVariant), model_(other.model_),
+          animator_(other.animator_ ? std::make_unique<Animator>(*other.animator_) : nullptr)
+    {
+    }
+    ModelComponent(ModelComponent&&) = default;
+    ModelComponent& operator=(ModelComponent&&) = default;
+
     uint32_t materialVariant = defaultMaterialVariant;
     const ModelHandle& asset() const { return model_; }
     Animator* animator() { return animator_.get(); }

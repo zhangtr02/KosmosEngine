@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "Scene/SceneQuery.h"
+#include "Scene/Systems/CameraSystem.h"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -117,6 +118,7 @@ float Editor::updateStyle()
     style.Colors[ImGuiCol_WindowBg] = {0.019f, 0.022f, 0.029f, 1.0f};
     style.Colors[ImGuiCol_TitleBg] = {0.030f, 0.036f, 0.048f, 1.0f};
     style.Colors[ImGuiCol_TitleBgActive] = style.Colors[ImGuiCol_TitleBg];
+    style.Colors[ImGuiCol_MenuBarBg] = style.Colors[ImGuiCol_TitleBg];
     style.Colors[ImGuiCol_Border] = {0.055f, 0.065f, 0.085f, 1.0f};
     style.Colors[ImGuiCol_FrameBg] = {0.034f, 0.044f, 0.060f, 1.0f};
     style.Colors[ImGuiCol_Button] = {0.052f, 0.073f, 0.105f, 1.0f};
@@ -133,14 +135,7 @@ void Editor::createCamera()
     createEntity("Camera",
                  [&](Entity entity)
                  {
-                     Transform local;
-                     if (!local.setMatrix(glm::inverse(glm::dmat4(camera.view))))
-                         throw std::runtime_error("Cannot copy camera pose");
-                     local.position = camera.position;
-                     local.scale = glm::vec3(1);
-                     local.skew = glm::vec3(0);
-                     scene_.transforms().setLocal(entity, local);
-                     scene_.add<CameraComponent>(entity, camera.settings);
+                     CameraSystem::attach(scene_, entity, camera);
                      if (scene_.components<CameraComponent>().size() == 1)
                          scene_.setMainCamera(entity);
                  });
@@ -227,6 +222,7 @@ bool Editor::frame(float deltaTime)
         selected_ = {};
     if (previewCamera_ && !scene_.tryGet<CameraComponent>(previewCamera_))
         previewCamera({});
+    const bool wasPlaying = engine_.playSession() != nullptr;
     if (!drawFileMenu())
     {
         ImGui::EndFrame();
@@ -234,10 +230,14 @@ bool Editor::frame(float deltaTime)
     }
     const bool wasDirty = dirty_;
     const bool opening = !openingScene_.empty();
-    // Show the saved animation time on the first frame, even with a saved camera pose.
-    if (!sceneJustLoaded_)
+    // Show the exact loaded or restored pose before advancing the new scene.
+    const bool switching = wasPlaying != (engine_.playSession() != nullptr);
+    if (!sceneJustLoaded_ && !switching)
         engine_.update(deltaTime);
     sceneJustLoaded_ = false;
+    if (engine_.playSession() && !engine_.activeScene().mainCamera())
+        engine_.stopPlay();
+    const auto* play = engine_.playSession();
     const auto& io = ImGui::GetIO();
     const float width = std::max(io.DisplaySize.x, 1.0f);
     const float top = ImGui::GetFrameHeight();
@@ -268,28 +268,32 @@ bool Editor::frame(float deltaTime)
     const bool hovered =
         !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
     const bool wasNavigating = flight_.navigating();
-    updateNavigation(deltaTime, viewSize.y, hovered);
-    const bool gizmoInput =
-        !previewCamera_ && hovered && !wasNavigating && !flight_.navigating() && !io.AppFocusLost;
+    if (!play && !switching)
+        updateNavigation(deltaTime, viewSize.y, hovered);
+    const bool gizmoInput = !play && !switching && !previewCamera_ && hovered && !wasNavigating &&
+                            !flight_.navigating() && !io.AppFocusLost;
     const auto previousSelection = selected_;
-    auto pickPixel = updatePicking(gizmoInput, viewport);
+    std::optional<VkOffset2D> pickPixel;
+    if (!play && !switching)
+        pickPixel = updatePicking(gizmoInput, viewport);
 
-    ImGui::BeginDisabled(opening);
+    ImGui::BeginDisabled(opening || play);
     const float performanceHeight = std::min(topHeight * 0.65f, ImGui::GetFontSize() * 22.0f);
     const float sceneHeight = std::max(topHeight - performanceHeight - gap, 1.0f);
-    ImGui::PushStyleColor(ImGuiCol_MenuBarBg, ImGui::GetStyleColorVec4(ImGuiCol_TitleBg));
     if (beginPanel("Scene", {gap, top + gap}, {left, sceneHeight},
                    ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_MenuBar))
         drawScenePanel(aspect);
     ImGui::End();
-    ImGui::PopStyleColor();
+    ImGui::EndDisabled();
     if (beginPanel("Performance", {gap, top + sceneHeight + 2.0f * gap}, {left, performanceHeight}))
         drawPerformancePanel();
     ImGui::End();
+    ImGui::BeginDisabled(opening || play);
     if (beginPanel("Assets", {gap, top + topHeight + gap * 2.0f},
                    {std::max(width - gap * 2.0f, 1.0f), bottom}))
         drawAssetsPanel(aspect);
     ImGui::End();
+    ImGui::EndDisabled();
     if (selected_ && gizmoInput && !gizmo_.dragging() && !io.WantCaptureKeyboard &&
         io.KeyMods == ImGuiMod_None && ImGui::IsKeyPressed(ImGuiKey_F, false))
         focusEntity(selected_, aspect);
@@ -301,41 +305,50 @@ bool Editor::frame(float deltaTime)
                         camera_.settings.nearPlane,
                         uiScale};
 
-    if (!previewCamera_ && scene_.components<ModelComponent>().empty() && !selected_)
+    if (!play)
     {
-        constexpr const char* hint = "Add a model from Assets";
-        const auto size = ImGui::CalcTextSize(hint);
-        if (size.x < viewSize.x)
-            ImGui::GetBackgroundDrawList()->AddText({viewStart.x + (viewSize.x - size.x) * 0.5f,
-                                                     viewStart.y + (viewSize.y - size.y) * 0.5f},
-                                                    ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                                                    hint);
+        if (!previewCamera_ && scene_.components<ModelComponent>().empty() && !selected_)
+        {
+            constexpr const char* hint = "Add a model from Assets";
+            const auto size = ImGui::CalcTextSize(hint);
+            if (size.x < viewSize.x)
+                ImGui::GetBackgroundDrawList()->AddText(
+                    {viewStart.x + (viewSize.x - size.x) * 0.5f,
+                     viewStart.y + (viewSize.y - size.y) * 0.5f},
+                    ImGui::GetColorU32(ImGuiCol_TextDisabled), hint);
+        }
+        if (selected_ != previousSelection)
+            gizmo_.endDrag();
+        drawCameraPreview(view);
+        gizmo_.updateTool(gizmoInput, canScaleSelection());
+        if (selected_ && !previewCamera_)
+        {
+            if (!scene_.tryGet<CameraComponent>(selected_))
+                gizmo_.drawHint(view);
+            auto& transforms = scene_.transforms();
+            // Work in parent space so edits write directly to the local transform.
+            auto parentView = view;
+            parentView.view *= transforms.world(transforms.parent(selected_));
+            auto local = transforms.local(selected_);
+            gizmo_.edit(parentView, gizmoInput, local.position, local.rotation, local.scale);
+            if (transforms.setLocal(selected_, local))
+                dirty_ = true;
+        }
+        if (gizmoInput && !gizmo_.dragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            pickPress_ = glm::vec2(io.MousePos.x, io.MousePos.y);
     }
-    if (selected_ != previousSelection)
-        gizmo_.endDrag();
-    drawCameraPreview(view);
-    gizmo_.updateTool(gizmoInput, canScaleSelection());
-    if (selected_ && !previewCamera_)
-    {
-        if (!scene_.tryGet<CameraComponent>(selected_))
-            gizmo_.drawHint(view);
-        auto& transforms = scene_.transforms();
-        // Work in parent space so edits write directly to the local transform.
-        auto parentView = view;
-        parentView.view *= transforms.world(transforms.parent(selected_));
-        auto local = transforms.local(selected_);
-        gizmo_.edit(parentView, gizmoInput, local.position, local.rotation, local.scale);
-        if (transforms.setLocal(selected_, local))
-            dirty_ = true;
-    }
-    if (gizmoInput && !gizmo_.dragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-        pickPress_ = glm::vec2(io.MousePos.x, io.MousePos.y);
     bool editingLightAngle = false;
+    ImGui::BeginDisabled(opening);
     if (beginPanel("Details", {width - right - gap, top + gap}, {right, topHeight}))
-        drawDetailsPanel(editingLightAngle);
+    {
+        if (play)
+            drawPlayDetails(*play);
+        else
+            drawDetailsPanel(editingLightAngle);
+    }
     ImGui::End();
     ImGui::EndDisabled();
-    if (!previewCamera_)
+    if (!play && !previewCamera_)
     {
         const bool input = gizmoInput && !gizmo_.dragging();
         const auto light = drawLightGizmos(view, input, editingLightAngle);

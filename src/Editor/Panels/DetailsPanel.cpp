@@ -127,6 +127,13 @@ void Editor::drawDetailsPanel(bool& editingLightAngle)
         {
             ImGui::PushID(static_cast<int>(entity.id));
             ImGui::SeparatorText("Camera");
+            bool main = scene_.mainCamera() == entity;
+            drawPropertyCheckbox({"Main Camera", "Use this camera in Play Mode."}, main);
+            if (main != (scene_.mainCamera() == entity))
+            {
+                scene_.setMainCamera(main ? entity : Entity{});
+                dirty_ = true;
+            }
             if (drawCameraSettings(camera->settings, true))
                 dirty_ = true;
             ImGui::PopID();

@@ -14,18 +14,43 @@ Engine::Engine(GLFWwindow* window)
 
 void Engine::replaceScene(Scene scene)
 {
+    play_.reset();
     scene_ = std::move(scene);
     renderer_.resetSceneHistory();
 }
 
-void Engine::update(float deltaTime) { scene_.update(deltaTime); }
-
-bool Engine::renderMainCamera(VkRect2D viewport)
+void Engine::startPlay(const CameraView& fallback)
 {
-    const auto main = scene_.mainCamera();
+    if (play_ || assetLoader_.isLoading())
+        return;
+    play_.emplace(scene_, fallback);
+    renderer_.resetSceneHistory();
+}
+
+void Engine::stopPlay()
+{
+    if (!play_)
+        return;
+    play_.reset();
+    renderer_.resetSceneHistory();
+}
+
+void Engine::update(float deltaTime)
+{
+    if (play_)
+        play_->update(deltaTime);
+    else
+        scene_.update(deltaTime);
+}
+
+bool Engine::renderMainCamera(VkRect2D viewport,
+                              const std::function<void(VkCommandBuffer)>& overlay)
+{
+    const auto& scene = activeScene();
+    const auto main = scene.mainCamera();
     if (!main)
         return false;
-    render(CameraSystem::getView(scene_, main), viewport);
+    render(CameraSystem::getView(scene, main), viewport, {}, overlay);
     return true;
 }
 
@@ -33,6 +58,7 @@ void Engine::render(const CameraView& camera, VkRect2D viewport, Entity selected
                     const std::function<void(VkCommandBuffer)>& overlay,
                     std::optional<VkOffset2D> pickPixel)
 {
-    const auto input = buildRenderScene(scene_, selected);
-    renderer_.draw(input, scene_.rendering, camera, viewport, overlay, pickPixel);
+    const auto& scene = activeScene();
+    const auto input = buildRenderScene(scene, selected);
+    renderer_.draw(input, scene.rendering, camera, viewport, overlay, pickPixel);
 }

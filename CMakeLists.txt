@@ -124,6 +124,7 @@ target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVA
 add_library(KosmosRuntime STATIC
     src/Runtime/AssetLoader.cpp src/Runtime/AssetLoader.h
     src/Runtime/Engine.cpp src/Runtime/Engine.h
+    src/Runtime/PlaySession.cpp src/Runtime/PlaySession.h
     src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
 )
 target_link_libraries(KosmosRuntime PUBLIC KosmosScene KosmosRenderer)
@@ -132,6 +133,7 @@ add_executable(KosmosEditor
     src/Editor/Editor.cpp src/Editor/Editor.h
     src/Editor/EditorCamera.cpp src/Editor/EditorCamera.h
     src/Editor/EditorImport.cpp
+    src/Editor/EditorPlayMode.cpp
     src/Editor/EditorScene.cpp
     src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
     src/Editor/FreeFlightController.cpp src/Editor/FreeFlightController.h

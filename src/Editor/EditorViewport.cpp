@@ -171,16 +171,18 @@ std::optional<VkOffset2D> Editor::updatePicking(bool gizmoInput, VkRect2D viewpo
 
 void Editor::renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel)
 {
-    engine_.render(
-        activeView(), viewport, previewCamera_ ? Entity{} : selected_,
-        [&](VkCommandBuffer command)
+    const auto overlay = [&](VkCommandBuffer command)
+    {
+        const auto target = renderer_.overlayTarget();
+        if (target.format == overlay_.format && target.imageCount == overlay_.imageCount)
         {
-            const auto target = renderer_.overlayTarget();
-            if (target.format == overlay_.format && target.imageCount == overlay_.imageCount)
-            {
-                auto queueLock = renderer_.lockQueues();
-                ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command);
-            }
-        },
-        pickPixel);
+            auto queueLock = renderer_.lockQueues();
+            ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command);
+        }
+    };
+    if (engine_.playSession())
+        engine_.renderMainCamera(viewport, overlay);
+    else
+        engine_.render(activeView(), viewport, previewCamera_ ? Entity{} : selected_, overlay,
+                       pickPixel);
 }

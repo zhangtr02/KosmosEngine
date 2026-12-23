@@ -66,9 +66,10 @@ bool Editor::saveScene(bool saveAs)
 bool Editor::drawFileMenu()
 {
     FileAction action = FileAction::None;
+    const bool canEdit = !engine_.playSession() && !assetLoader_.isLoading();
     if (ImGui::BeginMainMenuBar())
     {
-        if (ImGui::BeginMenu("File", !assetLoader_.isLoading()))
+        if (ImGui::BeginMenu("File", canEdit))
         {
             if (ImGui::MenuItem("New Scene", "Ctrl+N"))
                 action = FileAction::New;
@@ -81,10 +82,11 @@ bool Editor::drawFileMenu()
                 action = FileAction::SaveAs;
             ImGui::EndMenu();
         }
+        drawPlayControls();
         ImGui::EndMainMenuBar();
     }
     const auto& io = ImGui::GetIO();
-    if (!assetLoader_.isLoading() && !io.WantTextInput && !gizmo_.dragging() &&
+    if (canEdit && !engine_.playSession() && !io.WantTextInput && !gizmo_.dragging() &&
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
     {
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_N, ImGuiInputFlags_RouteGlobal))
@@ -99,6 +101,7 @@ bool Editor::drawFileMenu()
     }
     if (glfwWindowShouldClose(window_))
     {
+        engine_.stopPlay();
         glfwSetWindowShouldClose(window_, false);
         if (dirty_ && glfwGetWindowAttrib(window_, GLFW_ICONIFIED))
             glfwRestoreWindow(window_);

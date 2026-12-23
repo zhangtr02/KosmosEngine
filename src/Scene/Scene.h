@@ -17,6 +17,11 @@ class Scene
   public:
     Scene() = default;
     explicit Scene(const SceneRenderSettings& defaults) : rendering(defaults) {}
+    Scene(Scene&&) = default;
+    Scene& operator=(Scene&&) = default;
+    // Preserve IDs and hierarchy, including gaps and unsaved edits.
+    Scene clone() const { return Scene(*this); }
+
     SceneRenderSettings rendering;
 
     Entity create(std::string name);
@@ -54,6 +59,7 @@ class Scene
     void update(float deltaTime);
 
   private:
+    Scene(const Scene&) = default;
     Entity mainCamera_;
     EntityManager entities_;
     TransformSystem transforms_;

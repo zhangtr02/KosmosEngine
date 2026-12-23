@@ -4,6 +4,8 @@
 
 void Editor::drawScenePanel(float aspect)
 {
+    const auto& scene = engine_.activeScene();
+    const bool readOnly = engine_.playSession() || !openingScene_.empty();
     bool create = false;
     if (ImGui::BeginMenuBar())
     {
@@ -28,7 +30,7 @@ void Editor::drawScenePanel(float aspect)
         if (payload->IsDataType(payloadType))
         {
             const auto child = *static_cast<const Entity*>(payload->Data);
-            if (openingScene_.empty() && scene_.transforms().canSetParent(child, parent) &&
+            if (!readOnly && scene_.transforms().canSetParent(child, parent) &&
                 scene_.transforms().parent(child) != parent &&
                 ImGui::AcceptDragDropPayload(payloadType))
             {
@@ -41,9 +43,9 @@ void Editor::drawScenePanel(float aspect)
 
     const auto drawRow = [&](auto& self, Entity entity) -> void
     {
-        const auto& children = scene_.transforms().children(entity);
+        const auto& children = scene.transforms().children(entity);
         ImGui::PushID(static_cast<int>(entity.id));
-        if (ImGui::Selectable(scene_.entities().name(entity).c_str(), selected_ == entity,
+        if (ImGui::Selectable(scene.entities().name(entity).c_str(), selected_ == entity,
                               ImGuiSelectableFlags_AllowDoubleClick))
         {
             selected_ = entity;
@@ -53,7 +55,7 @@ void Editor::drawScenePanel(float aspect)
         if (ImGui::BeginDragDropSource())
         {
             ImGui::SetDragDropPayload(payloadType, &entity, sizeof(entity));
-            ImGui::TextUnformatted(scene_.entities().name(entity).c_str());
+            ImGui::TextUnformatted(scene.entities().name(entity).c_str());
             ImGui::EndDragDropSource();
         }
         dropOn(entity);
@@ -75,8 +77,10 @@ void Editor::drawScenePanel(float aspect)
             ImGui::Unindent();
         }
     };
-    for (const auto root : scene_.transforms().roots())
+    for (const auto root : scene.transforms().roots())
         drawRow(drawRow, root);
+    if (readOnly)
+        return;
     // Keep a root drop target below the last row even when the list scrolls.
     auto space = ImGui::GetContentRegionAvail();
     space.x = std::max(space.x, 1.0f);
@@ -108,8 +112,8 @@ void Editor::drawScenePanel(float aspect)
         selected_ = droppedChild;
         dirty_ = true;
     }
-    if (openingScene_.empty() && selected_ && ImGui::IsWindowFocused() &&
-        !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+    if (selected_ && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
+        ImGui::IsKeyPressed(ImGuiKey_Delete, false))
         entityToDelete = selected_;
     if (entityToDelete)
     {

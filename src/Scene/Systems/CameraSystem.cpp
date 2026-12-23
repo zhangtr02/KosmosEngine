@@ -18,6 +18,19 @@ glm::dmat3 cameraBasis(const glm::dmat3& matrix)
 }
 } // namespace
 
+void CameraSystem::attach(Scene& scene, Entity root, const CameraView& view)
+{
+    // Both editor cameras and temporary play cameras are created at the scene root.
+    Transform pose;
+    if (!pose.setMatrix(glm::inverse(glm::dmat4(view.view))))
+        throw std::runtime_error("Cannot copy camera pose");
+    Transform local;
+    local.position = view.position;
+    local.rotation = pose.rotation;
+    scene.add<CameraComponent>(root, view.settings);
+    scene.transforms().setLocal(root, local);
+}
+
 CameraView CameraSystem::getView(const Scene& scene, Entity camera)
 {
     const auto* component = scene.tryGet<CameraComponent>(camera);

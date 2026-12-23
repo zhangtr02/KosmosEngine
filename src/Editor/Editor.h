@@ -34,6 +34,8 @@ class Editor
     };
     std::filesystem::path chooseFile(FileAction action);
     bool drawFileMenu();
+    void drawPlayControls();
+    void drawPlayDetails(const PlaySession& play);
     bool saveScene(bool saveAs);
     void replaceScene(SceneDocument document, std::filesystem::path path);
     void updateTitle();
