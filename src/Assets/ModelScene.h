@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AnimationClip.h"
 #include "Material.h"
 #include "Math/Aabb.h"
 #include <cstdint>
@@ -64,49 +65,6 @@ struct SkinJoint
     uint32_t morphNode = noParentNode;
 };
 
-enum class AnimationTarget
-{
-    Translation,
-    Rotation,
-    Scale,
-    Weights,
-    Visibility,
-    BaseColor,
-    TextureOffset,
-    TextureScale,
-    TextureRotation
-};
-
-struct AnimationBinding
-{
-    AnimationTarget target;
-    uint32_t index;
-    uint32_t element = 0; // Animated texture slot.
-};
-
-enum class AnimationInterpolation
-{
-    Linear,
-    Step,
-    CubicSpline
-};
-
-struct AnimationTrack
-{
-    AnimationBinding binding;
-    AnimationInterpolation interpolation;
-    std::vector<float> times;
-    std::vector<glm::vec4> values;
-    std::vector<float> weightValues;
-};
-
-struct AnimationClip
-{
-    std::string name;
-    float duration = 0.0f;
-    std::vector<AnimationTrack> tracks;
-};
-
 struct ModelScene
 {
     std::vector<std::string> materialVariants;
@@ -121,17 +79,3 @@ struct ModelScene
     std::vector<MaterialValues> restMaterials;
     uint32_t gpuMaterialCount = 0;
 };
-
-struct ModelPose
-{
-    std::vector<NodeTransform> local;
-    std::vector<glm::mat4> world;
-    std::vector<uint8_t> visibility;
-    std::vector<glm::mat4> joints;
-    std::vector<float> morphWeights;
-    std::vector<MaterialValues> materials;
-    Aabb bounds{};
-    uint64_t revision = 0; // Changes on evaluation, stays constant while paused.
-};
-
-void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time, ModelPose& pose);

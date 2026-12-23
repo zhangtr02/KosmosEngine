@@ -1,12 +1,12 @@
 #pragma once
 
+#include "Core/SceneRenderSettings.h"
 #include "Scene.h"
-#include "SceneRenderSettings.h"
 #include <filesystem>
 #include <functional>
 #include <optional>
 
-struct SceneState
+struct SceneDocument
 {
     Scene scene;
     std::optional<CameraPose> cameraPose;
@@ -19,6 +19,6 @@ using ModelLoader = std::function<ModelHandle(const std::filesystem::path&)>;
 
 void save(const Scene& scene, const CameraPose& cameraPose, const std::filesystem::path& path,
           const ModelPath& source);
-SceneState load(const std::filesystem::path& path, const ModelLoader& loadModel,
-                const SceneRenderSettings& defaults);
+SceneDocument load(const std::filesystem::path& path, const ModelLoader& loadModel,
+                   const SceneRenderSettings& defaults);
 } // namespace SceneSerializer

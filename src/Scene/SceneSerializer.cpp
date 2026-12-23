@@ -1,5 +1,5 @@
 #include "SceneSerializer.h"
-#include "AssetPath.h"
+#include "Assets/AssetPath.h"
 
 #include <algorithm>
 #include <chrono>
@@ -8,6 +8,7 @@
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
 #include <limits>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -97,7 +98,7 @@ void readSetting(const Json& group, const char* key, float& value, float minimum
 }
 
 // Missing fields keep the current environment's defaults, including in older v1 files.
-void readSettings(const Json& document, SceneState& result)
+void readSettings(const Json& document, SceneDocument& result)
 {
     auto& s = result.scene.rendering;
     const auto& camera = section(document, "camera");
@@ -211,10 +212,11 @@ void restoreAnimation(ModelComponent& model, const std::string& name, const Json
     if (clip >= clips.size())
         throw std::runtime_error("Animation clip not found on " + name);
     const auto state = animation.at("state").get<std::string>();
-    model.playClip(clip);
+    auto& animator = *model.animator();
+    animator.play(clip);
     if (state == "rest")
     {
-        model.resetAnimation();
+        animator.reset();
         return;
     }
     if (state != "playing" && state != "paused")
@@ -222,25 +224,26 @@ void restoreAnimation(ModelComponent& model, const std::string& name, const Json
     const float time = readNumber(animation.at("time"));
     if (time < 0 || time > clips[clip].duration || (state == "playing" && !clips[clip].duration))
         throw std::runtime_error("Invalid animation time on " + name);
-    model.seek(time);
-    model.setPlaying(state == "playing");
+    animator.seek(time);
+    animator.setPlaying(state == "playing");
 }
 
-Json describe(const SceneObject& object, Entity entity, const SceneSerializer::ModelPath& source,
+Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPath& source,
               const fs::path& directory)
 {
-    Json item{{"id", entity.id}, {"name", object.name}};
-    if (object.model)
+    Json item{{"id", entity.id}, {"name", scene.entities().name(entity)}};
+    const auto* model = scene.tryGet<ModelComponent>(entity);
+    if (model)
     {
-        const auto path =
-            fs::absolute(source(object.model->asset())).lexically_proximate(directory);
+        const auto path = fs::absolute(source(model->asset())).lexically_proximate(directory);
         const auto utf8 = path.generic_u8string();
         item["model"] = std::string(utf8.begin(), utf8.end());
     }
-    if (object.parent())
-        item["parent"] = object.parent().id;
+    const auto& transforms = scene.transforms();
+    if (const Entity parent = transforms.parent(entity))
+        item["parent"] = parent.id;
 
-    const auto& local = object.local();
+    const auto& local = transforms.local(entity);
     Json transform = Json::object();
     const auto write = [&](const char* key, glm::vec3 value, glm::vec3 fallback = glm::vec3(0))
     {
@@ -254,19 +257,21 @@ Json describe(const SceneObject& object, Entity entity, const SceneSerializer::M
     if (!transform.empty())
         item["transform"] = std::move(transform);
 
-    if (object.model)
+    if (model)
     {
-        const auto& model = *object.model;
-        if (model.materialVariant != defaultMaterialVariant)
-            item["materialVariant"] = model.materialVariant;
-        if (!model.asset().scene->clips.empty())
+        if (model->materialVariant != defaultMaterialVariant)
+            item["materialVariant"] = model->materialVariant;
+        if (const auto* animator = model->animator())
         {
-            const char* state = model.playing() ? "playing" : model.pose() ? "paused" : "rest";
-            item["animation"] = {{"clip", model.clip()}, {"state", state}, {"time", model.time()}};
+            const char* state = animator->isPlaying() ? "playing"
+                                : animator->pose()    ? "paused"
+                                                      : "rest";
+            item["animation"] = {
+                {"clip", animator->clipIndex()}, {"state", state}, {"time", animator->time()}};
         }
     }
-    if (object.light)
-        item["light"] = describeLight(*object.light);
+    if (const auto* light = scene.tryGet<LightComponent>(entity))
+        item["light"] = describeLight(*light);
     return item;
 }
 } // namespace
@@ -276,10 +281,10 @@ void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose, con
 {
     const auto directory = fs::absolute(path).parent_path();
     Json entities = Json::array();
-    for (const auto& [entity, object] : scene.objects())
+    for (const auto& [entity, name] : scene.entities())
     {
-        checkTransform(scene.worldTransform(entity));
-        entities.push_back(describe(object, entity, source, directory));
+        checkTransform(scene.transforms().world(entity));
+        entities.push_back(describe(scene, entity, source, directory));
     }
     Json document{{"version", version}};
     document.update(describeSettings(cameraPose, scene.rendering));
@@ -306,8 +311,8 @@ void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose, con
     }
 }
 
-SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel,
-                                 const SceneRenderSettings& defaults)
+SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel,
+                                    const SceneRenderSettings& defaults)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input)
@@ -319,7 +324,7 @@ SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadMo
     if (!entries.is_array())
         throw std::runtime_error("Expected an array of scene entities");
 
-    SceneState result{Scene(defaults), {}};
+    SceneDocument result{Scene(defaults), {}};
     readSettings(document, result);
     auto& scene = result.scene;
     const auto directory = fs::absolute(path).parent_path();
@@ -331,12 +336,12 @@ SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadMo
             throw std::runtime_error("Zero or duplicate scene entity ID");
         const auto entity = scene.create(item.at("name").get<std::string>());
         entities.emplace(id, entity);
-        auto& object = scene.get(entity);
+        const auto& name = scene.entities().name(entity);
         if (item.contains("transform"))
         {
             const auto& t = item.at("transform");
             if (!t.is_object())
-                throw std::runtime_error("Invalid transform on " + object.name);
+                throw std::runtime_error("Invalid transform on " + name);
             Transform local;
             if (t.contains("position"))
                 local.position = readVector(t.at("position"));
@@ -346,27 +351,28 @@ SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadMo
                 local.scale = readVector(t.at("scale"));
             if (t.contains("skew"))
                 local.skew = readVector(t.at("skew"));
-            scene.setLocalTransform(entity, local);
+            scene.transforms().setLocal(entity, local);
         }
         if (item.contains("model"))
         {
             const auto modelPath = item.at("model").get<std::string>();
             if (modelPath.empty() || modelPath.find('\0') != std::string::npos)
                 throw std::runtime_error("Invalid model path");
-            auto& model = object.model.emplace(loadModel(directory / utf8Path(modelPath)));
+            auto& model =
+                scene.add<ModelComponent>(entity, loadModel(directory / utf8Path(modelPath)));
             if (item.contains("materialVariant"))
             {
                 model.materialVariant = readIndex(item.at("materialVariant"));
                 if (model.materialVariant >= model.asset().scene->materialVariants.size())
-                    throw std::runtime_error("Material variant not found on " + object.name);
+                    throw std::runtime_error("Material variant not found on " + name);
             }
             if (item.contains("animation"))
-                restoreAnimation(model, object.name, item.at("animation"));
+                restoreAnimation(model, name, item.at("animation"));
         }
         else if (item.contains("animation") || item.contains("materialVariant"))
-            throw std::runtime_error("Missing model on " + object.name);
+            throw std::runtime_error("Missing model on " + name);
         if (item.contains("light"))
-            object.light = readLight(section(item, "light"));
+            scene.add<LightComponent>(entity, readLight(section(item, "light")));
     }
 
     // File IDs can have gaps and parents can follow their children. The saved TRS
@@ -377,10 +383,11 @@ SceneState SceneSerializer::load(const fs::path& path, const ModelLoader& loadMo
             continue;
         const auto parent = readIndex(item.at("parent"));
         const auto child = entities.at(readIndex(item.at("id")));
-        if (parent && (!entities.contains(parent) || !scene.setParent(child, entities.at(parent))))
-            throw std::runtime_error("Missing parent or cycle on " + scene.get(child).name);
+        if (parent && (!entities.contains(parent) ||
+                       !scene.transforms().setParent(child, entities.at(parent))))
+            throw std::runtime_error("Missing parent or cycle on " + scene.entities().name(child));
     }
     for (const auto& [id, entity] : entities)
-        checkTransform(scene.worldTransform(entity));
+        checkTransform(scene.transforms().world(entity));
     return result;
 }

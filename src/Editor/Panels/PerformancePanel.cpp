@@ -1,0 +1,121 @@
+#include "Editor/Editor.h"
+
+#include "PropertyWidgets.h"
+#include <algorithm>
+#include <format>
+#include <imgui.h>
+
+using namespace PropertyWidgets;
+
+void Editor::drawPerformancePanel()
+{
+    // Keep a single completed frame on screen long enough to read its breakdown.
+    if (ImGui::GetTime() >= nextProfileUpdate_ || profile_.cpuMs() == 0.0)
+    {
+        profile_ = renderer_.lastFrame();
+        nextProfileUpdate_ = ImGui::GetTime() + 0.25;
+    }
+    const float width = ImGui::GetWindowWidth() / appliedScale_;
+    ImGui::PushFont(nullptr, std::clamp(width / 13.5f, 12.0f, 15.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * appliedScale_, 2 * appliedScale_));
+    const bool compact = width < 150.0f;
+    const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+    const auto value = [right](const std::string& text)
+    {
+        const float x = right - ImGui::CalcTextSize(text.c_str()).x;
+        ImGui::SameLine();
+        if (ImGui::GetCursorPosX() > x)
+            ImGui::NewLine();
+        ImGui::SetCursorPosX(x);
+        ImGui::TextUnformatted(text.c_str());
+    };
+    const auto row = [&](const char* label, double ms)
+    {
+        ImGui::TextDisabled("%s", label);
+        value(std::format("{:.2f}", ms));
+    };
+    const auto total = [compact](double ms)
+    {
+        return compact ? std::format("{:.1f}", ms) : std::format("{:.2f} ms", ms);
+    };
+    const float fps = std::max(ImGui::GetIO().Framerate, 0.001f);
+    ImGui::Text("%.0f FPS", fps);
+    value(compact ? std::format("{:.0f} ms", 1000.0f / fps) : total(1000.0f / fps));
+    drawPropertyTooltip({"Frame", "Average frame time. Timings below sample one frame at 4 Hz."});
+    ImGui::Separator();
+    constexpr auto flags = ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanLabelWidth;
+    const bool cpu = ImGui::TreeNodeEx("CPU", flags);
+    drawPropertyTooltip({"CPU", "Render work only. Excludes editor updates, fence wait, "
+                                "acquire and present."});
+    value(total(profile_.cpuMs()));
+    if (cpu)
+    {
+        row("Prepare", profile_.prepareMs);
+        row("Record", profile_.recordMs);
+        row("Submit", profile_.submitMs);
+        ImGui::Separator();
+        row("Fence wait", profile_.fenceMs);
+        row("Acquire", profile_.acquireMs);
+        row("Present", profile_.presentMs);
+    }
+    const bool gpu = ImGui::TreeNodeEx("GPU", flags | ImGuiTreeNodeFlags_DefaultOpen);
+    drawPropertyTooltip({"GPU", "Executed frame graph passes. Post-process includes UI."});
+    value(profile_.passCount ? total(profile_.gpuMs) : "N/A");
+    if (gpu)
+        for (uint32_t i = 0; i < profile_.passCount; ++i)
+            row(profile_.passes[i].name, profile_.passes[i].ms);
+
+    const auto count = [&](const char* label, uint64_t n)
+    {
+        ImGui::TextDisabled("%s", label);
+        value(std::to_string(n));
+    };
+    const bool geometry = ImGui::TreeNodeEx("Geometry", flags);
+    drawPropertyTooltip({"Geometry",
+                         "Visibility counts camera draws. Mesh draws count submissions, "
+                         "including one per indirect batch. Triangles include repeated passes."});
+    if (geometry)
+    {
+        count("Visible", profile_.visible);
+        count("Culled", profile_.culled);
+        count("Mesh draws", profile_.meshDraws);
+        count("Triangles", profile_.triangles);
+    }
+    const bool lights = ImGui::TreeNodeEx("Lights", flags);
+    drawPropertyTooltip({"Lights", "Point and spot lights only."});
+    value(std::to_string(profile_.localLights));
+    if (lights)
+    {
+        count("Clusters", profile_.clusters);
+        count("Peak lights", profile_.clusters ? profile_.maxLightsPerCluster : 0);
+    }
+    const auto memory = [](VkDeviceSize bytes)
+    {
+        if (bytes && bytes < 1024 * 1024)
+            return std::format("{:.1f} KiB", bytes / 1024.0);
+        return std::format("{:.1f} MiB", bytes / 1048576.0);
+    };
+    const bool assets = ImGui::TreeNodeEx("Assets", flags);
+    drawPropertyTooltip({"Assets", "Model buffer and image allocations, shared by instances."});
+    value(memory(profile_.modelBufferBytes + profile_.modelTextureBytes));
+    if (assets)
+    {
+        count("Models", profile_.models);
+        count("Instances", profile_.instances);
+        ImGui::TextDisabled("Buffers");
+        value(memory(profile_.modelBufferBytes));
+        ImGui::TextDisabled("Textures");
+        value(memory(profile_.modelTextureBytes));
+    }
+    const bool textures = ImGui::TreeNodeEx("Render Targets", flags);
+    drawPropertyTooltip(
+        {"Render Targets", "Frame graph targets only. Pool size includes idle images."});
+    value(memory(profile_.textures.bytes));
+    if (textures)
+    {
+        count("Logical", profile_.textures.logical);
+        count("Physical", profile_.textures.physical);
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+}

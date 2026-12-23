@@ -1,0 +1,40 @@
+#pragma once
+
+#include "Assets/AssetManager.h"
+#include "Scene/SceneSerializer.h"
+#include <atomic>
+#include <future>
+
+class Renderer;
+
+class AssetLoader
+{
+  public:
+    struct Result
+    {
+        std::optional<SceneDocument> document;
+        ModelId modelId;
+        bool canceled = false;
+    };
+
+    AssetLoader(AssetManager& assets, Renderer& renderer) : assets_(assets), renderer_(renderer) {}
+    ~AssetLoader();
+    void importModel(const std::filesystem::path& source);
+    void openScene(const std::filesystem::path& source);
+    bool isLoading() const { return job_.valid(); }
+    ImportStage stage() const { return stage_.load(); }
+    bool isCanceling() const { return cancel_.load(); }
+    void cancel() { cancel_ = true; }
+    std::optional<Result> poll();
+
+  private:
+    void start(std::filesystem::path source, bool opening);
+    ModelHandle loadModel(const std::filesystem::path& source, const ImportProgress& progress);
+
+    AssetManager& assets_;
+    Renderer& renderer_;
+    std::atomic<ImportStage> stage_{ImportStage::Reading};
+    std::atomic<bool> cancel_{false};
+    std::future<Result> job_;
+    std::vector<ModelAsset> existing_, pending_;
+};

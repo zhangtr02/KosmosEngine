@@ -14,76 +14,138 @@ find_package(Stb REQUIRED)
 find_package(WebP CONFIG REQUIRED)
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 
+add_library(KosmosCore INTERFACE
+    src/Core/SceneRenderSettings.h
+)
+target_include_directories(KosmosCore INTERFACE src)
+target_compile_features(KosmosCore INTERFACE cxx_std_20)
+target_compile_definitions(KosmosCore INTERFACE GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+target_link_libraries(KosmosCore INTERFACE glm::glm)
+
+add_library(KosmosMath STATIC
+    src/Math/Aabb.h
+    src/Math/Frustum.h
+    src/Math/Plane.h
+    src/Math/Ray.h
+    src/Math/Transform.cpp src/Math/Transform.h
+)
+target_link_libraries(KosmosMath PUBLIC KosmosCore)
+
 add_library(KosmosAssets STATIC
-    src/Assets/Model.cpp src/Assets/Model.h
-    src/Assets/ModelScene.cpp src/Assets/ModelScene.h
+    src/Assets/AnimationClip.h
+    src/Assets/AssetManager.cpp src/Assets/AssetManager.h
     src/Assets/AssetPath.h
-    src/Assets/GltfImporter.cpp src/Assets/GltfImporter.h
-    src/Assets/GltfData.cpp src/Assets/GltfData.h
-    src/Assets/FbxImporter.cpp src/Assets/FbxImporter.h
-    src/Assets/TextureDecoder.cpp src/Assets/TextureDecoder.h
-    src/Assets/TangentGenerator.cpp src/Assets/TangentGenerator.h
+    src/Assets/Importers/CgltfAdapter.cpp src/Assets/Importers/CgltfAdapter.h
+    src/Assets/Importers/FbxImporter.cpp src/Assets/Importers/FbxImporter.h
+    src/Assets/Importers/GltfData.cpp src/Assets/Importers/GltfData.h
+    src/Assets/Importers/GltfImporter.cpp src/Assets/Importers/GltfImporter.h
+    src/Assets/Importers/ModelImporter.cpp src/Assets/Importers/ModelImporter.h
     src/Assets/Material.h
-    src/Math/Aabb.h src/Math/Plane.h src/Math/Frustum.h src/Math/Ray.h
-    src/Assets/CgltfAdapter.cpp src/Assets/CgltfAdapter.h
-    src/Assets/ModelImporter.h src/Assets/ModelImporter.cpp
+    src/Assets/ModelAsset.h
+    src/Assets/ImportedModel.cpp src/Assets/ImportedModel.h
+    src/Assets/ModelHandle.h
+    src/Assets/ModelScene.cpp src/Assets/ModelScene.h
+    src/Assets/Processing/TangentGenerator.cpp src/Assets/Processing/TangentGenerator.h
+    src/Assets/Processing/TextureDecoder.cpp src/Assets/Processing/TextureDecoder.h
     3rdparty/stb_image.cpp 3rdparty/ufbx/ufbx.c)
-target_include_directories(KosmosAssets PUBLIC src/Assets src)
 target_include_directories(KosmosAssets SYSTEM PRIVATE ${Stb_INCLUDE_DIR} ${CGLTF_INCLUDE_DIR}
     3rdparty/ufbx)
-target_compile_features(KosmosAssets PUBLIC cxx_std_20 PRIVATE c_std_99)
-target_compile_definitions(KosmosAssets PUBLIC GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
-target_link_libraries(KosmosAssets PUBLIC glm::glm
+target_compile_features(KosmosAssets PRIVATE c_std_99)
+target_link_libraries(KosmosAssets PUBLIC KosmosMath
     PRIVATE basisu::basisu_encoder draco::draco meshoptimizer::meshoptimizer
         mikktspace::mikktspace WebP::webpdecoder)
 
+add_library(KosmosAnimation STATIC
+    src/Animation/AnimationSampler.cpp src/Animation/AnimationSampler.h
+    src/Animation/Animator.cpp src/Animation/Animator.h
+    src/Animation/ModelPose.h
+)
+target_link_libraries(KosmosAnimation PUBLIC KosmosAssets)
+
 add_library(KosmosScene STATIC
-    src/Scene/Scene.cpp src/Scene/Scene.h src/Scene/SceneInstances.h
-    src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h src/Scene/SceneRenderSettings.h)
-target_link_libraries(KosmosScene PUBLIC KosmosAssets PRIVATE nlohmann_json::nlohmann_json)
+    src/Scene/Components/LightComponent.h
+    src/Scene/Components/ModelComponent.h
+    src/Scene/Components/TransformComponent.h
+    src/Scene/ComponentMap.h
+    src/Scene/Entity.h
+    src/Scene/EntityManager.cpp src/Scene/EntityManager.h
+    src/Scene/Scene.cpp src/Scene/Scene.h
+    src/Scene/SceneQuery.cpp src/Scene/SceneQuery.h
+    src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h
+    src/Scene/Systems/AnimationSystem.cpp src/Scene/Systems/AnimationSystem.h
+    src/Scene/Systems/TransformSystem.cpp src/Scene/Systems/TransformSystem.h
+)
+target_link_libraries(KosmosScene PUBLIC KosmosAnimation PRIVATE nlohmann_json::nlohmann_json)
 
 add_library(KosmosRenderer STATIC
-    src/Renderer/ColorGrading.cpp src/Renderer/ColorGrading.h
-    src/Renderer/Exposure.cpp src/Renderer/Exposure.h
-    src/Renderer/LightClusters.cpp src/Renderer/LightClusters.h
-    src/Renderer/FrameGraph.cpp src/Renderer/FrameGraph.h
-    src/Renderer/TexturePool.cpp src/Renderer/TexturePool.h
-    src/Renderer/FrameProfiler.cpp src/Renderer/FrameProfiler.h
-    src/Renderer/SphericalHarmonics.cpp src/Renderer/SphericalHarmonics.h
-    src/Renderer/RenderTypes.h src/Renderer/RenderSettings.h src/Renderer/ShaderTypes.h
+    src/Renderer/FrameGraph/FrameGraph.cpp src/Renderer/FrameGraph/FrameGraph.h
+    src/Renderer/FrameGraph/TexturePool.cpp src/Renderer/FrameGraph/TexturePool.h
+    src/Renderer/Lighting/Environment.cpp src/Renderer/Lighting/Environment.h
+    src/Renderer/Lighting/LightClusters.cpp src/Renderer/Lighting/LightClusters.h
+    src/Renderer/Lighting/Shadow.cpp src/Renderer/Lighting/Shadow.h
+    src/Renderer/Lighting/SphericalHarmonics.cpp src/Renderer/Lighting/SphericalHarmonics.h
+    src/Renderer/Passes/ForwardPass.cpp
+    src/Renderer/Passes/FramePipeline.cpp
+    src/Renderer/Passes/GeometryPass.cpp
+    src/Renderer/Passes/GpuCulling.cpp
+    src/Renderer/Passes/PickingPass.cpp
+    src/Renderer/Passes/PostProcessPasses.cpp
+    src/Renderer/Passes/ScreenSpacePasses.cpp
+    src/Renderer/PostProcess/ColorGrading.cpp src/Renderer/PostProcess/ColorGrading.h
+    src/Renderer/PostProcess/Exposure.cpp src/Renderer/PostProcess/Exposure.h
+    src/Renderer/Profiling/FrameProfiler.cpp src/Renderer/Profiling/FrameProfiler.h
+    src/Renderer/Renderer.cpp src/Renderer/Renderer.h
     src/Renderer/RenderQueue.cpp src/Renderer/RenderQueue.h
-    src/Renderer/GpuCulling.cpp
-    src/Renderer/Environment.cpp src/Renderer/Environment.h
-    src/Renderer/Shadow.cpp src/Renderer/Shadow.h
-    src/Renderer/RenderPasses.cpp src/Renderer/RenderResources.cpp
-    src/Renderer/Vulkan/VulkanSwapchain.cpp
+    src/Renderer/RenderScene.h
+    src/Renderer/RendererSettings.h
+    src/Renderer/RenderView.h
+    src/Renderer/Resources/Descriptors.cpp
+    src/Renderer/Resources/FrameUploads.cpp
+    src/Renderer/Resources/GpuModelCache.cpp src/Renderer/Resources/GpuModelCache.h
+    src/Renderer/Resources/ModelUpload.cpp
+    src/Renderer/Resources/RenderTargets.cpp
+    src/Renderer/ShaderTypes.h
     src/Renderer/Vulkan/VulkanContext.cpp src/Renderer/Vulkan/VulkanContext.h
-    src/Renderer/Vulkan/VulkanResources.cpp src/Renderer/Vulkan/VulkanPipeline.cpp
-    src/Renderer/Renderer.cpp src/Renderer/Renderer.h)
-target_include_directories(KosmosRenderer PUBLIC src/Renderer)
+    src/Renderer/Vulkan/VulkanPipelines.cpp src/Renderer/Vulkan/VulkanPipelines.h
+    src/Renderer/Vulkan/VulkanResources.cpp
+    src/Renderer/Vulkan/VulkanSwapchain.cpp src/Renderer/Vulkan/VulkanSwapchain.h
+)
 # San Giuseppe Bridge (HDRI Haven), san_giuseppe_bridge_4k.hdr from Amazon Lumberyard Bistro.
 # https://developer.nvidia.com/orca/amazon-lumberyard-bistro
 target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE
     PRIVATE KOSMOS_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders"
         KOSMOS_ENVIRONMENT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/environment.hdr")
-target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAssets PRIVATE glfw)
+target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVATE glfw)
 
-add_library(KosmosRuntime STATIC src/Runtime/AssetManager.cpp src/Runtime/AssetManager.h)
+add_library(KosmosRuntime STATIC
+    src/Runtime/AssetLoader.cpp src/Runtime/AssetLoader.h
+    src/Runtime/Engine.cpp src/Runtime/Engine.h
+    src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
+)
 target_link_libraries(KosmosRuntime PUBLIC KosmosScene KosmosRenderer)
 
 add_executable(KosmosEditor
-    src/Editor/main.cpp src/Editor/Editor.cpp src/Editor/Editor.h
-    src/Editor/EditorPanels.cpp src/Editor/EditorImport.cpp src/Editor/EditorScene.cpp
+    src/Editor/Editor.cpp src/Editor/Editor.h
     src/Editor/EditorCamera.cpp src/Editor/EditorCamera.h
-    src/Editor/LightGizmo.cpp
-    src/Editor/TransformGizmo.cpp src/Editor/TransformGizmo.h src/Editor/EditorViewport.h)
+    src/Editor/EditorImport.cpp
+    src/Editor/EditorScene.cpp
+    src/Editor/EditorViewport.h
+    src/Editor/Gizmos/LightGizmo.cpp
+    src/Editor/Gizmos/TransformGizmo.cpp src/Editor/Gizmos/TransformGizmo.h
+    src/Editor/main.cpp
+    src/Editor/Panels/AssetsPanel.cpp
+    src/Editor/Panels/DetailsPanel.cpp
+    src/Editor/Panels/PerformancePanel.cpp
+    src/Editor/Panels/PropertyWidgets.h
+    src/Editor/Panels/ScenePanel.cpp
+)
 set_target_properties(KosmosEditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
-foreach(TARGET IN ITEMS KosmosAssets KosmosScene KosmosRenderer KosmosRuntime KosmosEditor)
+foreach(TARGET IN ITEMS KosmosMath KosmosAssets KosmosAnimation KosmosScene KosmosRenderer KosmosRuntime KosmosEditor)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)

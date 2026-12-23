@@ -1,5 +1,5 @@
 #include "VulkanContext.h"
-#include "ShaderTypes.h"
+#include "Renderer/ShaderTypes.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <array>

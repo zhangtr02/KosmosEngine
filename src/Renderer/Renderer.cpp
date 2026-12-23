@@ -1,5 +1,5 @@
 #include "Renderer.h"
-#include "Environment.h"
+#include "Renderer/Lighting/Environment.h"
 #include "ShaderTypes.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -68,8 +68,23 @@ OverlayTarget Renderer::overlayTarget() const
             context_.device,
             context_.graphicsFamily,
             context_.graphicsQueue,
-            format_,
-            static_cast<uint32_t>(images_.size())};
+            swapchain_.format,
+            static_cast<uint32_t>(swapchain_.images.size())};
+}
+
+void Renderer::createSwapchain()
+{
+    const auto previous = swapchain_.format;
+    if (!swapchain_.recreate(window_))
+        return;
+    destroyRenderTargets();
+    if (!pipelines_.postprocessPipeline || previous != swapchain_.format)
+    {
+        vkDestroyPipeline(context_.device, pipelines_.postprocessPipeline, nullptr);
+        pipelines_.postprocessPipeline = VK_NULL_HANDLE;
+        createPipeline(PipelineType::Postprocess);
+    }
+    resized_ = false;
 }
 
 void Renderer::resetSceneHistory()
@@ -86,12 +101,12 @@ void Renderer::prepareTargets(VkRect2D& viewport, bool meterExposure)
     updateExposure(meterExposure);
     if (meterExposure && !exposureMapped_)
         createExposureMeter();
-    viewport.offset.x = std::clamp(viewport.offset.x, 0, int32_t(extent_.width - 1));
-    viewport.offset.y = std::clamp(viewport.offset.y, 0, int32_t(extent_.height - 1));
-    viewport.extent.width =
-        std::clamp(viewport.extent.width, 1u, extent_.width - uint32_t(viewport.offset.x));
-    viewport.extent.height =
-        std::clamp(viewport.extent.height, 1u, extent_.height - uint32_t(viewport.offset.y));
+    viewport.offset.x = std::clamp(viewport.offset.x, 0, int32_t(swapchain_.extent.width - 1));
+    viewport.offset.y = std::clamp(viewport.offset.y, 0, int32_t(swapchain_.extent.height - 1));
+    viewport.extent.width = std::clamp(viewport.extent.width, 1u,
+                                       swapchain_.extent.width - uint32_t(viewport.offset.x));
+    viewport.extent.height = std::clamp(viewport.extent.height, 1u,
+                                        swapchain_.extent.height - uint32_t(viewport.offset.y));
     const auto samples = supportsMsaa(settings.msaaSamples)
                              ? static_cast<VkSampleCountFlagBits>(settings.msaaSamples)
                              : VK_SAMPLE_COUNT_1_BIT;
@@ -100,10 +115,10 @@ void Renderer::prepareTargets(VkRect2D& viewport, bool meterExposure)
         configureRenderTargets(viewport.extent, samples);
 }
 
-std::vector<RenderInstance> Renderer::prepareInstances(std::span<const ModelInstance> instances)
+std::vector<PreparedInstance> Renderer::prepareInstances(std::span<const ModelInstance> instances)
 {
-    std::vector<RenderInstance> drawInstances;
-    drawInstances.reserve(instances.size());
+    std::vector<PreparedInstance> preparedInstances;
+    preparedInstances.reserve(instances.size());
     size_t jointCount = 1; // Zero is reserved for rigid draws.
     size_t morphCount = 1;
     size_t materialCount = 1;
@@ -117,17 +132,17 @@ std::vector<RenderInstance> Renderer::prepareInstances(std::span<const ModelInst
             throw std::runtime_error("Too many pose values in the scene");
         if (scene.gpuMaterialCount > (UINT32_MAX >> materialIndexShift) + 1u - materialCount)
             throw std::runtime_error("Too many GPU materials in the scene");
-        drawInstances.push_back({&instance, instance.objectId,
-                                 joints.empty() ? 0 : static_cast<uint32_t>(jointCount),
-                                 weights.empty() ? 0 : static_cast<uint32_t>(morphCount),
-                                 static_cast<uint32_t>(materialCount - 1), joints, weights,
-                                 materials});
+        preparedInstances.push_back(
+            {&instance, instance.objectId, joints.empty() ? 0 : static_cast<uint32_t>(jointCount),
+             weights.empty() ? 0 : static_cast<uint32_t>(morphCount),
+             static_cast<uint32_t>(materialCount - 1), joints, weights, materials});
         jointCount += joints.size();
         morphCount += weights.size();
         materialCount += scene.gpuMaterialCount;
     }
-    uploadPose(drawInstances, jointCount, morphCount, materialCount);
-    return drawInstances;
+    uploadPose(preparedInstances, jointCount, morphCount, materialCount);
+    models_.prepareInstances(preparedInstances, profiler_.current);
+    return preparedInstances;
 }
 
 namespace
@@ -157,7 +172,7 @@ RenderView makeRenderView(std::span<const ModelInstance> instances, const glm::m
 }
 } // namespace
 
-void Renderer::draw(const SceneInstances& input, const SceneRenderSettings& rendering,
+void Renderer::draw(const RenderScene& input, const SceneRenderSettings& rendering,
                     const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
                     VkRect2D viewport, const std::function<void(VkCommandBuffer)>& overlay,
                     std::optional<VkOffset2D> pickPixel)
@@ -180,19 +195,19 @@ void Renderer::draw(const SceneInstances& input, const SceneRenderSettings& rend
     checkVk(vkWaitForFences(context_.device, 1, &frameFence_, VK_TRUE, UINT64_MAX),
             "Wait for frame");
     const double prepareStart = glfwGetTime();
+    models_.collectGarbage();
     collectCulling();
     profiler_.collect(context_.device);
-    collectModels(instances);
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
     const bool meterExposure = rendering.exposure.automatic && !instances.empty();
     updateColorLut(rendering.whiteBalance);
     prepareTargets(viewport, meterExposure);
-    auto drawInstances = prepareInstances(instances);
+    auto preparedInstances = prepareInstances(instances);
     uint32_t imageIndex;
     const double acquireStart = glfwGetTime();
-    VkResult result = vkAcquireNextImageKHR(context_.device, swapchain_, UINT64_MAX, acquired_,
-                                            VK_NULL_HANDLE, &imageIndex);
+    VkResult result = vkAcquireNextImageKHR(context_.device, swapchain_.handle, UINT64_MAX,
+                                            acquired_, VK_NULL_HANDLE, &imageIndex);
     profile.acquireMs = (glfwGetTime() - acquireStart) * 1000.0;
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
@@ -223,17 +238,8 @@ void Renderer::draw(const SceneInstances& input, const SceneRenderSettings& rend
     const bool bloom = scene.lighting.w > 0.0f;
     double recordStart;
     {
-        // The draw lists borrow models that the importer can append to on another thread.
-        std::lock_guard lock(modelsMutex_);
-        for (auto& instance : drawInstances)
-        {
-            const auto& model = *models_[instance.source->model.id.index].resources;
-            instance.parts = model.draws;
-            instance.definitions = model.materials;
-            instance.indexedMaterials = model.indexedMaterials;
-        }
         const uint32_t gpuLimit = settings.gpuDriven ? context_.maxCullingInputs : 0;
-        auto renderables = prepareRenderables(drawInstances, scene.viewProjection, gpuLimit);
+        auto renderables = prepareRenderables(preparedInstances, scene.viewProjection, gpuLimit);
         const auto shadowUpdates =
             shadowCache_.update(scene, renderables, camera, rendering, settings, lights);
         auto draws = buildRenderQueue(renderables, view);
@@ -242,12 +248,12 @@ void Renderer::draw(const SceneInstances& input, const SceneRenderSettings& rend
             draws.batchOpaque(surface);
         if (draws.hasBindless)
         {
-            if (!bindlessPipelines_.front())
+            if (!pipelines_.bindlessPipelines.front())
                 createPipeline(PipelineType::Bindless);
-            if (surface && !bindlessSurfacePipelines_.front())
+            if (surface && !pipelines_.bindlessSurfacePipelines.front())
                 createPipeline(PipelineType::BindlessSurface);
         }
-        for (const auto& instance : drawInstances)
+        for (const auto& instance : preparedInstances)
             if (instance.source->selected)
                 draws.selectedId = instance.objectId;
         profile.visible = static_cast<uint32_t>(draws.opaque.size() + draws.transmissive.size() +
@@ -257,11 +263,11 @@ void Renderer::draw(const SceneInstances& input, const SceneRenderSettings& rend
             scene.ssrParams = {};
         const bool ssao = rendering.ssao && !draws.opaque.empty();
         const bool ssr = scene.ssrParams.z > 0.0f;
-        if ((!shadowUpdates.empty() || (ssao && !ssr)) && !depthPipelines_.front())
+        if ((!shadowUpdates.empty() || (ssao && !ssr)) && !pipelines_.depthPipelines.front())
             createPipeline(PipelineType::Depth);
-        if (ssao && !ssao_.pipeline)
+        if (ssao && !pipelines_.ssaoFilter.pipeline)
             createPipeline(PipelineType::Ssao);
-        if (ssr && !ssrPipeline_)
+        if (ssr && !pipelines_.ssrPipeline)
         {
             createPipeline(PipelineType::Surface);
             createPipeline(PipelineType::HiZ);
@@ -276,7 +282,7 @@ void Renderer::draw(const SceneInstances& input, const SceneRenderSettings& rend
         if (draws.needsPicking())
             preparePicking(draws);
         scene.renderOptions.y = draws.selectedId;
-        if (bloom && !bloom_.pipeline)
+        if (bloom && !pipelines_.bloomFilter.pipeline)
             createPipeline(PipelineType::Bloom);
         // The frame fence has completed; no GPU submission is reading this coherent memory.
         std::memcpy(sceneMapped_, &scene, sizeof(scene));
@@ -311,7 +317,7 @@ void Renderer::submitAndPresent(uint32_t imageIndex, bool suboptimal, bool meter
     wait.semaphore = acquired_;
     wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
-    signal.semaphore = rendered_[imageIndex];
+    signal.semaphore = swapchain_.rendered[imageIndex];
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     VkCommandBufferSubmitInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
     command.commandBuffer = commandBuffer_;
@@ -324,9 +330,9 @@ void Renderer::submitAndPresent(uint32_t imageIndex, bool suboptimal, bool meter
     submit.pSignalSemaphoreInfos = &signal;
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     present.waitSemaphoreCount = 1;
-    present.pWaitSemaphores = &rendered_[imageIndex];
+    present.pWaitSemaphores = &swapchain_.rendered[imageIndex];
     present.swapchainCount = 1;
-    present.pSwapchains = &swapchain_;
+    present.pSwapchains = &swapchain_.handle;
     present.pImageIndices = &imageIndex;
     {
         auto lock = lockQueues();
@@ -354,40 +360,13 @@ void Renderer::destroy()
     {
         vkDeviceWaitIdle(context_.device);
         profiler_.destroy(context_.device);
-        for (auto& slot : models_)
-            if (slot.resources)
-                destroyModel(*slot.resources);
-        destroyPipelines(meshPipelines_);
-        destroyPipelines(standardPipelines_);
-        destroyPipelines(bindlessPipelines_);
-        destroyPipelines(maskedPipelines_);
-        destroyPipelines(transparentPipelines_);
-        destroyPipelines(depthPipelines_);
-        destroyPipelines(surfacePipelines_);
-        destroyPipelines(bindlessSurfacePipelines_);
-        vkDestroyPipeline(context_.device, opaqueSunDepth_, nullptr);
-        destroyPipelines(pickingPipelines_);
-        vkDestroyPipeline(context_.device, bloom_.pipeline, nullptr);
-        vkDestroyPipeline(context_.device, ssao_.pipeline, nullptr);
-        vkDestroyPipeline(context_.device, hiZPipeline_, nullptr);
-        vkDestroyPipeline(context_.device, ssrPipeline_, nullptr);
-        vkDestroyPipeline(context_.device, postprocessPipeline_, nullptr);
+        models_.clear();
+        pipelines_.destroy();
         vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
         vkDestroyPipeline(context_.device, culling_.pipeline, nullptr);
         vkDestroyPipeline(context_.device, culling_.compactPipeline, nullptr);
         vkDestroyPipelineLayout(context_.device, culling_.layout, nullptr);
-        vkDestroyPipelineLayout(context_.device, pipelineLayout_, nullptr);
-        vkDestroyPipelineLayout(context_.device, filterPipelineLayout_, nullptr);
-        vkDestroyPipelineLayout(context_.device, ssrPipelineLayout_, nullptr);
-        vkDestroyPipelineLayout(context_.device, postprocessPipelineLayout_, nullptr);
         vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, descriptorLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, materialTableLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, frameLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, screenLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, ssrDescriptorLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, filterDescriptorLayout_, nullptr);
-        vkDestroyDescriptorSetLayout(context_.device, postprocessDescriptorLayout_, nullptr);
         if (sceneMapped_)
             vkUnmapMemory(context_.device, sceneBuffer_.memory);
         sceneMapped_ = nullptr;
@@ -426,9 +405,15 @@ void Renderer::destroy()
         context_.destroyImage(prefilteredSheen_);
         context_.destroyImage(brdfLut_);
         context_.destroyImage(colorLut_);
-        destroySwapchain();
+        destroyRenderTargets();
+        swapchain_.destroy();
         vkDestroyFence(context_.device, frameFence_, nullptr);
         vkDestroySemaphore(context_.device, acquired_, nullptr);
         vkDestroyCommandPool(context_.device, commandPool_, nullptr);
     }
+}
+
+void Renderer::createPipeline(PipelineType type)
+{
+    pipelines_.create(type, swapchain_.format, depthFormat_, sceneSamples_);
 }

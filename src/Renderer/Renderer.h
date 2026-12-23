@@ -1,14 +1,17 @@
 #pragma once
 
-#include "Exposure.h"
-#include "FrameProfiler.h"
-#include "LightClusters.h"
+#include "Core/SceneRenderSettings.h"
 #include "RenderQueue.h"
-#include "RenderSettings.h"
-#include "Scene/SceneRenderSettings.h"
-#include "Shadow.h"
-#include "TexturePool.h"
-#include "Vulkan/VulkanContext.h"
+#include "Renderer/FrameGraph/FrameGraph.h"
+#include "Renderer/Lighting/LightClusters.h"
+#include "Renderer/Lighting/Shadow.h"
+#include "Renderer/PostProcess/Exposure.h"
+#include "Renderer/Profiling/FrameProfiler.h"
+#include "Renderer/Resources/GpuModelCache.h"
+#include "Renderer/Vulkan/VulkanContext.h"
+#include "Renderer/Vulkan/VulkanPipelines.h"
+#include "Renderer/Vulkan/VulkanSwapchain.h"
+#include "RendererSettings.h"
 #include <functional>
 #include <optional>
 #include <utility>
@@ -35,7 +38,7 @@ class Renderer
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    RenderSettings settings;
+    RendererSettings settings;
     bool supportsMsaa(uint32_t samples) const
     {
         return samples == 1 || ((samples == 2 || samples == 4) && (supportedSamples_ & samples));
@@ -45,50 +48,22 @@ class Renderer
     const SceneRenderSettings& sceneDefaults() const { return sceneDefaults_; }
     void resetSceneHistory();
     OverlayTarget overlayTarget() const;
-    ModelHandle uploadModel(Model&& model, const ImportProgress& progress = {});
-    bool releaseModel(ModelId id);
+    void uploadModel(ModelId id, ImportedModel& model, const ImportProgress& progress = {});
+    bool releaseModel(ModelId id) { return models_.release(id); }
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(context_.queueMutex); }
-    void draw(const SceneInstances& input, const SceneRenderSettings& rendering,
-              const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
-              VkRect2D viewport, const std::function<void(VkCommandBuffer)>& overlay = {},
+    void draw(const RenderScene& input, const SceneRenderSettings& rendering, const glm::mat4& view,
+              const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
+              const std::function<void(VkCommandBuffer)>& overlay = {},
               std::optional<VkOffset2D> pickPixel = {});
     // Viewport-local pixel in, stable object ID out. Zero is background.
     std::optional<uint32_t> takePickResult();
 
   private:
-    static constexpr VkFormat objectIdFormat = VK_FORMAT_R32_UINT;
-    static constexpr VkFormat hiZFormat = VK_FORMAT_R32_SFLOAT;
-    static constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-    static constexpr VkFormat aoFormat =
-        VK_FORMAT_R16G16_SFLOAT; // Visibility and linear view depth.
     static constexpr VkImageUsageFlags msaaColorUsage =
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
     static constexpr VkExtent2D shadowExtent{shadowMapSize, shadowMapSize};
     static constexpr VkExtent2D pointShadowExtent{512, 512};
 
-    enum class PipelineType
-    {
-        Mesh,
-        Standard,
-        Bindless,
-        StandardMasked,
-        Transparent,
-        Picking,
-        Depth,
-        Surface,
-        BindlessSurface,
-        Ssao,
-        HiZ,
-        Ssr,
-        Bloom,
-        Postprocess
-    };
-    // Both SSAO and Bloom run an initial pass followed by two separable blur passes.
-    struct ScreenFilter
-    {
-        VkPipeline pipeline{};
-        std::array<VkDescriptorSet, 3> sets{};
-    };
     struct GpuCulling
     {
         VkPipelineLayout layout{};
@@ -112,35 +87,6 @@ class Renderer
         glm::vec3 position{}, forward{};
         std::vector<ModelId> models;
     };
-    struct ModelResources
-    {
-        VulkanBuffer vertices;
-        VulkanBuffer indices;
-        VulkanBuffer geometryData;
-        VulkanImage environment;
-        VulkanBuffer irradiance;
-        std::vector<VulkanImage> textures;
-        std::vector<std::pair<TextureSampler, VkSampler>> samplers;
-        std::vector<Material> materials;
-        std::vector<Draw> draws;
-        VkDescriptorPool pool{};
-        std::vector<VkDescriptorSet> sets;
-        VulkanBuffer standardMaterials;
-        VkDescriptorSet materialTable{};
-        std::vector<uint8_t> indexedMaterials;
-        VkDeviceSize textureBytes{};
-    };
-    struct ModelSlot
-    {
-        uint32_t generation = 1;
-        std::optional<ModelResources> resources;
-        bool pendingDestroy = false;
-
-        bool live(uint32_t expected) const
-        {
-            return resources && !pendingDestroy && generation == expected;
-        }
-    };
     VulkanImage createTexture(const TextureSource& source, const UploadCommands& upload);
     void createEnvironment();
     VulkanBuffer createIrradianceBuffer(const IrradianceSH& sh);
@@ -149,23 +95,17 @@ class Renderer
     void createDescriptors();
     void writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
                            VkSampler sampler);
-    VkSampler materialSampler(ModelResources& model, const TextureSampler& state);
-    void createMaterialTable(ModelResources& model, const ModelScene& scene,
+    VkSampler materialSampler(GpuModel& model, const TextureSampler& state);
+    void createMaterialTable(GpuModel& model, const ModelScene& scene,
                              const UploadCommands& upload);
-    void createModelDescriptors(ModelResources& model, const ModelScene& scene,
+    void createModelDescriptors(GpuModel& model, const ModelScene& scene,
                                 const UploadCommands& upload);
-    void destroyModel(ModelResources& model);
-    void collectModels(std::span<const ModelInstance> instances);
     void createShadowResources();
     void createPipeline(PipelineType type);
-    using TopologyPipelines = std::array<VkPipeline, static_cast<size_t>(PrimitiveTopology::Count)>;
-    TopologyPipelines& geometryPipelines(PipelineType type);
-    void destroyPipelines(TopologyPipelines& pipelines);
     void configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
     void preparePicking(const RenderQueue& draws);
     void destroyRenderTargets();
     void createSwapchain();
-    void destroySwapchain();
     void destroy();
     void ensureStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
                              uint32_t binding, VkMemoryPropertyFlags memory,
@@ -176,9 +116,9 @@ class Renderer
     void recordCulling(const glm::mat4& viewProjection);
     void collectCulling();
     void uploadLights(std::span<const GpuLight> lights);
-    void uploadPose(std::span<const RenderInstance> instances, size_t jointCount, size_t morphCount,
-                    size_t materialCount);
-    std::vector<RenderInstance> prepareInstances(std::span<const ModelInstance> instances);
+    void uploadPose(std::span<const PreparedInstance> instances, size_t jointCount,
+                    size_t morphCount, size_t materialCount);
+    std::vector<PreparedInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareTargets(VkRect2D& viewport, bool meterExposure);
     void prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances,
                             bool enabled);
@@ -203,6 +143,11 @@ class Renderer
     void recordFullscreen(VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet input,
                           VkImageView target, VkExtent2D extent,
                           const glm::vec4* parameters = nullptr);
+    FrameGraph::Texture addFilter(FrameGraph& graph, const char* name, const ScreenFilter& filter,
+                                  FrameGraph::Texture input, VkFormat format, VkSampler sampler,
+                                  glm::vec4 parameters);
+    FrameGraph::Texture addReflections(FrameGraph& graph, FrameGraph::Texture cameraDepth,
+                                       FrameGraph::Texture surface);
     void recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D viewport, bool bloom,
                      bool meterExposure, const GpuScene& scene, const ShadowUpdates& shadows,
                      const std::function<void(VkCommandBuffer)>& overlay);
@@ -210,9 +155,8 @@ class Renderer
     GLFWwindow* window_;
     VulkanContext context_;
     TexturePool texturePool_{context_};
-    VkSwapchainKHR swapchain_{};
-    VkFormat format_{};
-    VkExtent2D extent_{};
+    VulkanSwapchain swapchain_{context_};
+    VulkanPipelines pipelines_{context_};
     VkExtent2D sceneExtent_{};
     VkFormat depthFormat_{};
     VkSampleCountFlags supportedSamples_ = VK_SAMPLE_COUNT_1_BIT;
@@ -236,19 +180,11 @@ class Renderer
     VulkanBuffer pickReadback_;
     bool pickPending_ = false;
     VkExtent2D halfExtent_{};
-    ScreenFilter ssao_;
-    VkPipeline hiZPipeline_{};
     VkDescriptorSet hiZSet_{};
-    VkDescriptorSetLayout ssrDescriptorLayout_{};
     VkDescriptorSet ssrSet_{};
-    VkPipelineLayout ssrPipelineLayout_{};
-    VkPipeline ssrPipeline_{};
     ReflectionHistory reflections_;
-    VkDescriptorSetLayout screenLayout_{};
     VkDescriptorSet screenSet_{};
-    ScreenFilter bloom_;
-    std::vector<ModelSlot> models_;
-    std::mutex modelsMutex_;
+    GpuModelCache models_{context_};
     SceneRenderSettings sceneDefaults_;
     VulkanImage environment_;
     VulkanBuffer irradiance_;
@@ -259,33 +195,10 @@ class Renderer
     VkSampler clampSampler_{};
     VkSampler linearMipSampler_{};
     VkSampler sampler_{};
-    VkDescriptorSetLayout descriptorLayout_{};
-    VkDescriptorSetLayout materialTableLayout_{};
-    VkDescriptorSetLayout frameLayout_{};
     VkDescriptorPool descriptorPool_{};
     VkDescriptorSet frameSet_{};
     std::array<VkDescriptorSet, 2> transmissionSets_{};
-    VkPipelineLayout pipelineLayout_{};
-    TopologyPipelines meshPipelines_{}; // Full material extensions and transmission.
-    TopologyPipelines standardPipelines_{};
-    TopologyPipelines bindlessPipelines_{};
-    TopologyPipelines maskedPipelines_{};
-    TopologyPipelines transparentPipelines_{};
-    TopologyPipelines pickingPipelines_{};
-    TopologyPipelines depthPipelines_{};
-    TopologyPipelines surfacePipelines_{};
-    TopologyPipelines bindlessSurfacePipelines_{};
-    VkPipeline opaqueSunDepth_{};
-    VkDescriptorSetLayout filterDescriptorLayout_{};
-    VkPipelineLayout filterPipelineLayout_{};
-    VkDescriptorSetLayout postprocessDescriptorLayout_{};
     VkDescriptorSet postprocessSet_{};
-    VkPipelineLayout postprocessPipelineLayout_{};
-    VkPipeline postprocessPipeline_{};
-    std::vector<VkImage> images_;
-    std::vector<VkImageView> views_;
-    // Presentation semaphores belong to images, not frames in flight.
-    std::vector<VkSemaphore> rendered_;
     VkCommandPool commandPool_{};
     VkCommandBuffer commandBuffer_{};
     VulkanBuffer sceneBuffer_;

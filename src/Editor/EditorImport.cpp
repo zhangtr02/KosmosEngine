@@ -1,9 +1,8 @@
-#include "AssetPath.h"
+#include "Assets/AssetPath.h"
 #include "Editor.h"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
-#include <chrono>
 #include <imgui.h>
 #include <iterator>
 #include <stdexcept>
@@ -20,10 +19,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-struct ImportCanceled
-{
-};
-
 const char* importStageLabel(ImportStage stage)
 {
     switch (stage)
@@ -78,7 +73,7 @@ fs::path Editor::chooseFile(FileAction action)
 
 void Editor::startImport(FileAction action)
 {
-    if (importJob_.valid())
+    if (assetLoader_.isLoading())
         return;
     try
     {
@@ -98,29 +93,12 @@ void Editor::startImport(FileAction action)
                 return;
             }
         }
-        stopImport_.store(false, std::memory_order_relaxed);
-        importStage_.store(ImportStage::Reading, std::memory_order_relaxed);
         importNoticeUntil_ = 0.0;
         openingScene_ = opening ? source : fs::path{};
-        auto load = [this, source, opening,
-                     defaults = renderer_.sceneDefaults()]() -> std::optional<SceneState>
-        {
-            const auto report = [this](ImportStage stage)
-            {
-                if (stopImport_.load(std::memory_order_relaxed))
-                    throw ImportCanceled{};
-                importStage_.store(stage, std::memory_order_relaxed);
-            };
-            const auto resolve = [&](const fs::path& path)
-            {
-                return assets_.loadModel(path, report);
-            };
-            if (opening)
-                return SceneSerializer::load(source, resolve, defaults);
-            resolve(source);
-            return {};
-        };
-        importJob_ = std::async(std::launch::async, std::move(load));
+        if (opening)
+            assetLoader_.openScene(source);
+        else
+            assetLoader_.importModel(source);
     }
     catch (const std::exception& error)
     {
@@ -132,28 +110,24 @@ void Editor::startImport(FileAction action)
 
 void Editor::pollImport()
 {
-    if (!importJob_.valid() ||
-        importJob_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-        return;
-
-    assets_.publish();
     try
     {
-        auto loaded = importJob_.get();
-        if (stopImport_.load(std::memory_order_relaxed))
-            throw ImportCanceled{};
-        if (loaded)
-            replaceScene(std::move(*loaded), openingScene_);
+        auto result = assetLoader_.poll();
+        if (!result)
+            return;
+        if (result->canceled)
+            showImportResult("Import canceled");
+        else if (result->document)
+        {
+            replaceScene(std::move(*result->document), openingScene_);
+            showImportResult("Scene opened");
+        }
         else
         {
-            selectedAsset_ = assets_.models().back().id();
+            selectedAsset_ = result->modelId;
             filter_[0] = '\0';
+            showImportResult("Import complete");
         }
-        showImportResult(loaded ? "Scene opened" : "Import complete");
-    }
-    catch (const ImportCanceled&)
-    {
-        showImportResult("Import canceled");
     }
     catch (const std::exception& error)
     {
@@ -171,7 +145,7 @@ void Editor::showImportResult(const char* result)
 
 void Editor::drawImportNotification(float right, float bottom, float scale)
 {
-    const bool importing = importJob_.valid();
+    const bool importing = assetLoader_.isLoading();
     if (!importing && ImGui::GetTime() >= importNoticeUntil_)
         return;
 
@@ -184,7 +158,7 @@ void Editor::drawImportNotification(float right, float bottom, float scale)
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.15f, 0.21f, 0.30f, 1.0f));
     if (ImGui::Begin("##ImportNotification", nullptr, flags))
     {
-        const bool stopping = importing && stopImport_.load(std::memory_order_relaxed);
+        const bool stopping = importing && assetLoader_.isCanceling();
         if (importing)
         {
             const float height = ImGui::GetFrameHeight();
@@ -207,14 +181,13 @@ void Editor::drawImportNotification(float right, float bottom, float scale)
             ImGui::SameLine(ImGui::GetWindowWidth() - style.WindowPadding.x - buttonWidth);
             ImGui::BeginDisabled(stopping);
             if (ImGui::Button("Cancel"))
-                stopImport_.store(true, std::memory_order_relaxed);
+                assetLoader_.cancel();
             ImGui::EndDisabled();
         }
         if (!importName_.empty())
             ImGui::TextWrapped("%s", importName_.c_str());
         if (importing && !stopping)
-            ImGui::TextDisabled("%s",
-                                importStageLabel(importStage_.load(std::memory_order_relaxed)));
+            ImGui::TextDisabled("%s", importStageLabel(assetLoader_.stage()));
     }
     ImGui::End();
     ImGui::PopStyleColor(2);

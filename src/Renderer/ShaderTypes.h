@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Model.h"
-#include "Scene/SceneRenderSettings.h"
+#include "Assets/ImportedModel.h"
+#include "Core/SceneRenderSettings.h"
 #include <array>
 #include <cstddef>
 
@@ -16,7 +16,7 @@ inline constexpr uint32_t advancedTextureBase = 14;
 inline constexpr uint32_t materialBindingCount =
     advancedTextureBase + MaterialTextureCount - BaseTextureCount;
 inline constexpr uint32_t materialSamplerCount =
-    materialBindingCount - 3; // Scene, SH and geometry buffers.
+    materialBindingCount - 3;                     // Scene, SH and geometry buffers.
 inline constexpr uint32_t screenSamplerCount = 4; // AO, depth, normal/roughness and reflections.
 inline constexpr uint32_t textureTableSize = 512; // Matches material.slang.
 
@@ -116,18 +116,20 @@ struct GpuScene
     glm::vec4 ssrParams{};        // Thickness, bias, maximum distance (zero skips tracing), stride.
     glm::mat4 worldFromClip{};
 };
-static_assert(
-    sizeof(GpuScene) == 1248 && offsetof(GpuScene, cameraPosition) == 64 &&
-    offsetof(GpuScene, lighting) == 80 && offsetof(GpuScene, directionalViewProjections) == 96 &&
-    offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
-    offsetof(GpuScene, cascadeBias) == 384 && offsetof(GpuScene, cascadeTexelSize) == 400 &&
-    offsetof(GpuScene, shadowParams) == 416 && offsetof(GpuScene, directional) == 432 &&
-    offsetof(GpuScene, clusterGrid) == 496 && offsetof(GpuScene, clusterDepth) == 512 &&
-    offsetof(GpuScene, localShadowParams) == 528 &&
-    offsetof(GpuScene, localShadowProjection) == 544 &&
-    offsetof(GpuScene, pointViewProjections) == 560 &&
-    offsetof(GpuScene, spotViewProjection) == 944 && offsetof(GpuScene, renderOptions) == 1008 &&
-    offsetof(GpuScene, worldToEnvironment) == 1024 &&
-    offsetof(GpuScene, previousViewProjection) == 1088 &&
-    offsetof(GpuScene, cameraProjection) == 1152 && offsetof(GpuScene, ssrParams) == 1168 &&
-    offsetof(GpuScene, worldFromClip) == 1184);
+static_assert(sizeof(GpuScene) == 1248 && offsetof(GpuScene, cameraPosition) == 64 &&
+              offsetof(GpuScene, lighting) == 80 &&
+              offsetof(GpuScene, directionalViewProjections) == 96 &&
+              offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
+              offsetof(GpuScene, cascadeBias) == 384 &&
+              offsetof(GpuScene, cascadeTexelSize) == 400 &&
+              offsetof(GpuScene, shadowParams) == 416 && offsetof(GpuScene, directional) == 432 &&
+              offsetof(GpuScene, clusterGrid) == 496 && offsetof(GpuScene, clusterDepth) == 512 &&
+              offsetof(GpuScene, localShadowParams) == 528 &&
+              offsetof(GpuScene, localShadowProjection) == 544 &&
+              offsetof(GpuScene, pointViewProjections) == 560 &&
+              offsetof(GpuScene, spotViewProjection) == 944 &&
+              offsetof(GpuScene, renderOptions) == 1008 &&
+              offsetof(GpuScene, worldToEnvironment) == 1024 &&
+              offsetof(GpuScene, previousViewProjection) == 1088 &&
+              offsetof(GpuScene, cameraProjection) == 1152 &&
+              offsetof(GpuScene, ssrParams) == 1168 && offsetof(GpuScene, worldFromClip) == 1184);

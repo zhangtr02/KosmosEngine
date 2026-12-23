@@ -1,4 +1,4 @@
-#include "AssetPath.h"
+#include "Assets/AssetPath.h"
 #include "Editor.h"
 
 #include <GLFW/glfw3.h>
@@ -15,21 +15,20 @@ void Editor::updateTitle()
     glfwSetWindowTitle(window_, title.c_str());
 }
 
-void Editor::replaceScene(SceneState state, fs::path path)
+void Editor::replaceScene(SceneDocument document, fs::path path)
 {
-    scene_ = std::move(state.scene);
+    engine_.replaceScene(std::move(document.scene));
     scenePath_ = std::move(path);
     selected_ = {};
     pickPress_.reset();
     gizmo_.endDrag();
     pendingTemperature_.reset();
-    renderer_.resetSceneHistory();
     glfwSetInputMode(window_, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    if (state.cameraPose)
-        camera_.setPose(*state.cameraPose);
+    if (document.cameraPose)
+        camera_.setPose(*document.cameraPose);
     else
         camera_ = EditorCamera{};
-    frameScene_ = !state.cameraPose && scene_.hasModels();
+    focusScene_ = !document.cameraPose && !scene_.components<ModelComponent>().empty();
     sceneJustLoaded_ = true;
     dirty_ = false;
     error_.clear();
@@ -71,7 +70,7 @@ bool Editor::drawFileMenu()
     FileAction action = FileAction::None;
     if (ImGui::BeginMainMenuBar())
     {
-        if (ImGui::BeginMenu("File", !importJob_.valid()))
+        if (ImGui::BeginMenu("File", !assetLoader_.isLoading()))
         {
             if (ImGui::MenuItem("New Scene", "Ctrl+N"))
                 action = FileAction::New;
@@ -87,7 +86,7 @@ bool Editor::drawFileMenu()
         ImGui::EndMainMenuBar();
     }
     const auto& io = ImGui::GetIO();
-    if (!importJob_.valid() && !io.WantTextInput && !gizmo_.dragging() &&
+    if (!assetLoader_.isLoading() && !io.WantTextInput && !gizmo_.dragging() &&
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
     {
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_N, ImGuiInputFlags_RouteGlobal))
@@ -105,8 +104,8 @@ bool Editor::drawFileMenu()
         glfwSetWindowShouldClose(window_, false);
         if (dirty_ && glfwGetWindowAttrib(window_, GLFW_ICONIFIED))
             glfwRestoreWindow(window_);
-        if (importJob_.valid())
-            stopImport_.store(true, std::memory_order_relaxed);
+        if (assetLoader_.isLoading())
+            assetLoader_.cancel();
         action = FileAction::Close;
     }
 

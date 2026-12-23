@@ -16,12 +16,12 @@ enum class Batch
 
 bool compatible(const Renderable& a, const Renderable& b, Batch batch)
 {
-    if (a.instance->source->model.id != b.instance->source->model.id ||
-        a.mirrored != b.mirrored || a.doubleSided != b.doubleSided)
+    if (a.instance->source->model.id != b.instance->source->model.id || a.mirrored != b.mirrored ||
+        a.doubleSided != b.doubleSided)
         return false;
 
-    const auto& left = *a.part;
-    const auto& right = *b.part;
+    const auto& left = *a.primitive;
+    const auto& right = *b.primitive;
     // Depth can ignore material bindings only if neither draw tests alpha.
     const auto materials = a.instance->definitions;
     if (batch == Batch::Depth && materials[left.materialIndex].alphaMode == AlphaMode::Opaque)
@@ -66,33 +66,35 @@ bool Renderable::intersects(const glm::mat4& clip, std::span<const Plane> planes
     return true;
 }
 
-std::vector<Renderable> prepareRenderables(std::span<const RenderInstance> instances,
+std::vector<Renderable> prepareRenderables(std::span<const PreparedInstance> instances,
                                            const glm::mat4& clip, uint32_t gpuLimit)
 {
     size_t count = 0;
     for (const auto& instance : instances)
-        count += instance.parts.size();
+        count += instance.primitives.size();
     std::vector<Renderable> result;
     result.reserve(count);
     for (const auto& instance : instances)
     {
         const auto& source = *instance.source;
-        for (const auto& part : instance.parts)
+        for (const auto& primitive : instance.primitives)
         {
-            if (!source.nodeVisible(part.node) || !part.usesVariant(source.materialVariant))
+            if (!source.nodeVisible(primitive.node) ||
+                !primitive.usesVariant(source.materialVariant))
                 continue;
-            const bool skinned = part.skin != noSkin;
-            const auto transform = skinned ? source.transform : source.nodeTransform(part.node);
+            const bool skinned = primitive.skin != noSkin;
+            const auto transform =
+                skinned ? source.transform : source.nodeTransform(primitive.node);
             const float determinant = glm::determinant(glm::mat3(transform));
             if (!std::isfinite(determinant))
                 continue;
             // Rigid bounds do not cover skinning or morph animation.
-            const auto& bounds = source.model.scene->nodes[part.node].meshBounds;
-            const auto& material = instance.definitions[part.materialIndex];
-            const auto& values = instance.materials[part.materialIndex];
+            const auto& bounds = source.model.scene->nodes[primitive.node].meshBounds;
+            const auto& material = instance.definitions[primitive.materialIndex];
+            const auto& values = instance.materials[primitive.materialIndex];
             Renderable item{&instance,
-                            &part,
-                            bounds && !skinned && !part.morphCount ? &*bounds : nullptr,
+                            &primitive,
+                            bounds && !skinned && !primitive.morphCount ? &*bounds : nullptr,
                             transform,
                             determinant < 0.0f,
                             material.doubleSided && values.advanced.transmission.y == 0.0f,
@@ -100,8 +102,8 @@ std::vector<Renderable> prepareRenderables(std::span<const RenderInstance> insta
                             values.advanced.transmission.x > 0.0f};
             // Only rigid, single-instance triangles can use firstInstance as a draw index.
             if (gpuLimit && item.bounds && !item.blend && !item.transmission &&
-                part.topology == PrimitiveTopology::Triangles && !part.firstInstance &&
-                part.instanceCount == 1)
+                primitive.topology == PrimitiveTopology::Triangles && !primitive.firstInstance &&
+                primitive.instanceCount == 1)
             {
                 --gpuLimit;
                 item.path = DrawPath::Indirect;
@@ -134,10 +136,11 @@ RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm:
             continue;
         }
         // Skinned vertices use the instance matrix, but sorting uses the node's center.
-        const auto& part = *item.part;
-        const auto model =
-            part.skin == noSkin ? item.transform : item.instance->source->nodeTransform(part.node);
-        const auto center = model * glm::vec4(part.center, 1);
+        const auto& primitive = *item.primitive;
+        const auto model = primitive.skin == noSkin
+                               ? item.transform
+                               : item.instance->source->nodeTransform(primitive.node);
+        const auto center = model * glm::vec4(primitive.center, 1);
         const float depth = (view * center).z;
         auto& list = item.blend ? lists.blended : lists.opaque;
         list.push_back({&item, std::isfinite(depth) ? depth : 0.0f});

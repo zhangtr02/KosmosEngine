@@ -1,14 +1,10 @@
 #pragma once
 
+#include "Editor/Gizmos/TransformGizmo.h"
 #include "EditorCamera.h"
-#include "Renderer.h"
-#include "Runtime/AssetManager.h"
-#include "Scene/SceneSerializer.h"
-#include "TransformGizmo.h"
+#include "Runtime/Engine.h"
 
-#include <atomic>
 #include <filesystem>
-#include <future>
 #include <optional>
 #include <string>
 
@@ -17,7 +13,7 @@ struct GLFWwindow;
 class Editor
 {
   public:
-    Editor(GLFWwindow* window, Renderer& renderer);
+    Editor(GLFWwindow* window, Engine& engine);
     ~Editor();
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
@@ -37,7 +33,7 @@ class Editor
     std::filesystem::path chooseFile(FileAction action);
     bool drawFileMenu();
     bool saveScene(bool saveAs);
-    void replaceScene(SceneState state, std::filesystem::path path);
+    void replaceScene(SceneDocument document, std::filesystem::path path);
     void updateTitle();
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
@@ -50,36 +46,35 @@ class Editor
     void pollImport();
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
-    bool addObject(const std::string& baseName, std::optional<ModelHandle> model = {},
-                   std::optional<LightComponent> light = {});
+    bool createEntity(const std::string& baseName, std::optional<ModelHandle> model = {},
+                      std::optional<LightComponent> light = {});
     float navigationDistance() const;
-    void frameObject(Entity entity, float aspect);
-    void drawScene(float aspect);
-    void drawPerformance();
-    void drawAssets(float aspect);
-    void drawDetails(bool& editingLightAngle);
-    void drawModel(ModelComponent& model);
-    void drawAnimation(ModelComponent& model);
+    void focusEntity(Entity entity, float aspect);
+    void drawScenePanel(float aspect);
+    void drawPerformancePanel();
+    void drawAssetsPanel(float aspect);
+    void drawDetailsPanel(bool& editingLightAngle);
+    void drawModelProperties(ModelComponent& model);
+    void drawAnimationControls(Animator& animator);
     void drawRenderingSettings();
 
     GLFWwindow* window_;
+    Engine& engine_;
     Renderer& renderer_;
-    AssetManager assets_;
+    AssetManager& assets_;
+    AssetLoader& assetLoader_;
+    Scene& scene_;
     EditorCamera camera_;
     TransformGizmo gizmo_;
     OverlayTarget overlay_{};
-    std::atomic<ImportStage> importStage_{ImportStage::Reading};
-    std::atomic<bool> stopImport_{false};
-    std::future<std::optional<SceneState>> importJob_;
     std::filesystem::path openingScene_;
     std::string importName_;
     const char* importResult_ = nullptr;
     double importNoticeUntil_ = 0.0;
-    Scene scene_;
     std::filesystem::path scenePath_;
     FileAction pendingAction_ = FileAction::None;
     bool dirty_ = false;
-    bool frameScene_ = false;
+    bool focusScene_ = false;
     bool sceneJustLoaded_ = false;
     ModelId selectedAsset_;
     Entity selected_;

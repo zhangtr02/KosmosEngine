@@ -1,5 +1,5 @@
 #include "Editor.h"
-#include "Renderer.h"
+#include "Runtime/Engine.h"
 
 #include <GLFW/glfw3.h>
 #include <glm/vec2.hpp>
@@ -42,8 +42,8 @@ int main()
     int result = EXIT_SUCCESS;
     try
     {
-        Renderer renderer(window);
-        Editor editor(window, renderer);
+        Engine engine(window);
+        Editor editor(window, engine);
         double previousTime = glfwGetTime();
         for (;;)
         {

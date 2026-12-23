@@ -1,11 +1,14 @@
 #pragma once
 
+#include "Assets/ImportedModel.h"
 #include "Math/Plane.h"
-#include "RenderTypes.h"
+#include "RenderScene.h"
 #include <optional>
+#include <span>
 #include <vector>
 
-struct RenderInstance
+struct GpuModel;
+struct PreparedInstance
 {
     const ModelInstance* source;
     uint32_t objectId;
@@ -15,9 +18,10 @@ struct RenderInstance
     std::span<const glm::mat4> joints;
     std::span<const float> weights;
     std::span<const MaterialValues> materials;
-    std::span<const Draw> parts{};
+    std::span<const MeshPrimitive> primitives{};
     std::span<const Material> definitions{};
     std::span<const uint8_t> indexedMaterials{};
+    const GpuModel* gpu{};
 };
 
 // The camera path is fixed before visibility testing, independent of batch size.
@@ -32,8 +36,8 @@ enum class DrawPath : uint8_t
 struct Renderable
 {
     static constexpr uint32_t cameraBit = 1;
-    const RenderInstance* instance;
-    const Draw* part;
+    const PreparedInstance* instance;
+    const MeshPrimitive* primitive;
     const Aabb* bounds;
     glm::mat4 transform;
     bool mirrored;
@@ -46,7 +50,7 @@ struct Renderable
     bool supportsBindless() const
     {
         const auto table = instance->indexedMaterials;
-        return !table.empty() && table[part->materialIndex];
+        return !table.empty() && table[primitive->materialIndex];
     }
 
     // Material groups on a rigid node share its local bounds and transform.
@@ -86,6 +90,6 @@ struct RenderQueue
 };
 
 // Keep both the instances and renderables alive through command recording.
-std::vector<Renderable> prepareRenderables(std::span<const RenderInstance> instances,
+std::vector<Renderable> prepareRenderables(std::span<const PreparedInstance> instances,
                                            const glm::mat4& clip, uint32_t gpuLimit);
 RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm::mat4& view);

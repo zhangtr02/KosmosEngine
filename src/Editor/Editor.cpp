@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "Scene/SceneQuery.h"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -28,32 +29,7 @@ Transform lightTransform(const Scene& scene, const EditorCamera& camera,
 {
     const auto frame = glm::inverse(camera.view());
     const Ray ray{camera.position(), -glm::vec3(frame[2])};
-    // Test individual nodes so the camera can be inside a large model.
-    float distance = std::numeric_limits<float>::infinity();
-    const auto consider = [&](const Aabb& bounds)
-    {
-        if (const auto hit = ray.intersect(bounds); hit && *hit > camera.nearPlane())
-            distance = std::min(distance, *hit);
-    };
-    for (const auto& instance : scene.instances().models)
-    {
-        const auto& nodes = instance.model.scene->nodes;
-        bool hasBounds = false;
-        for (uint32_t i = 0; i < nodes.size(); ++i)
-        {
-            if (!nodes[i].meshBounds || !instance.nodeVisible(i))
-                continue;
-            consider(nodes[i].meshBounds->transformed(instance.nodeTransform(i)));
-            hasBounds = true;
-        }
-        // Skinned meshes store their bounds on joints instead of the mesh node.
-        if (!hasBounds && !instance.model.scene->joints.empty())
-        {
-            const auto& bounds = instance.pose ? instance.pose->bounds : instance.model.bounds;
-            consider(bounds.transformed(instance.transform));
-        }
-    }
-
+    const float distance = SceneQuery::raycastBounds(scene, ray, camera.nearPlane());
     Transform local;
     const auto pose = camera.pose();
     float pitch = pose.pitch;
@@ -74,8 +50,9 @@ Transform lightTransform(const Scene& scene, const EditorCamera& camera,
 }
 } // namespace
 
-Editor::Editor(GLFWwindow* window, Renderer& renderer)
-    : window_(window), renderer_(renderer), assets_(renderer), scene_(renderer.sceneDefaults())
+Editor::Editor(GLFWwindow* window, Engine& engine)
+    : window_(window), engine_(engine), renderer_(engine.renderer()), assets_(engine.assets()),
+      assetLoader_(engine.assetLoader()), scene_(engine.scene())
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -97,14 +74,14 @@ Editor::Editor(GLFWwindow* window, Renderer& renderer)
 
 Editor::~Editor()
 {
-    stopImport_.store(true, std::memory_order_relaxed);
-    if (importJob_.valid())
-        importJob_.wait();
+    assetLoader_.cancel();
     destroyOverlay();
 }
 
 void Editor::destroyOverlay()
 {
+    // The runtime may still be finishing a canceled upload on the same queue.
+    auto queueLock = renderer_.lockQueues();
     vkDeviceWaitIdle(renderer_.overlayTarget().device);
     const auto& io = ImGui::GetIO();
     if (io.BackendRendererUserData)
@@ -176,25 +153,36 @@ float Editor::updateStyle()
     return scale;
 }
 
-bool Editor::addObject(const std::string& baseName, std::optional<ModelHandle> model,
-                       std::optional<LightComponent> light)
+bool Editor::createEntity(const std::string& baseName, std::optional<ModelHandle> model,
+                          std::optional<LightComponent> light)
 {
     try
     {
         auto name = baseName;
         const auto inUse = [&](const auto& entry)
         {
-            return entry.second.name == name;
+            return entry.second == name;
         };
-        for (int suffix = 2; std::ranges::any_of(scene_.objects(), inUse); ++suffix)
+        for (int suffix = 2; std::ranges::any_of(scene_.entities(), inUse); ++suffix)
             name = baseName + " (" + std::to_string(suffix) + ")";
         const auto local = light ? lightTransform(scene_, camera_, *light) : Transform{};
-        selected_ = scene_.create(std::move(name), std::move(model));
-        if (light)
+        const auto entity = scene_.create(std::move(name));
+        try
         {
-            scene_.get(selected_).light = light;
-            scene_.setLocalTransform(selected_, local);
+            if (model)
+                scene_.add<ModelComponent>(entity, std::move(*model));
+            if (light)
+            {
+                scene_.add<LightComponent>(entity, *light);
+                scene_.transforms().setLocal(entity, local);
+            }
         }
+        catch (...)
+        {
+            scene_.destroy(entity);
+            throw;
+        }
+        selected_ = entity;
         dirty_ = true;
         error_.clear();
         return true;
@@ -209,15 +197,13 @@ bool Editor::addObject(const std::string& baseName, std::optional<ModelHandle> m
 float Editor::navigationDistance() const
 {
     float distance = std::numeric_limits<float>::infinity();
-    for (const auto& [entity, object] : scene_.objects())
+    for (const auto& [entity, model] : scene_.components<ModelComponent>())
     {
-        if (!object.model)
-            continue;
         // Measure in the object's oriented frame, with scale baked into the bounds.
-        const auto world = scene_.worldTransform(entity);
+        const auto world = scene_.transforms().world(entity);
         const auto scale =
             glm::vec3(glm::length(world[0]), glm::length(world[1]), glm::length(world[2]));
-        const auto bounds = object.model->bounds().scaled(scale);
+        const auto bounds = model.bounds().scaled(scale);
         const auto eye =
             glm::vec3(glm::inverse(world) * glm::vec4(camera_.position(), 1.0f)) * scale;
         // Keep moving inside the box, but cap the influence of very large scenes.
@@ -226,22 +212,24 @@ float Editor::navigationDistance() const
     return std::isfinite(distance) ? std::max(distance, 0.0001f) : 2.0f;
 }
 
-void Editor::frameObject(Entity entity, float aspect)
+void Editor::focusEntity(Entity entity, float aspect)
 {
-    const auto& object = scene_.get(entity);
-    const auto world = scene_.worldTransform(entity);
-    if (!object.model)
+    const auto& transforms = scene_.transforms();
+    const auto world = transforms.world(entity);
+    const auto* model = scene_.tryGet<ModelComponent>(entity);
+    if (!model)
     {
         camera_.frameModel(glm::vec3(world[3]), 1.0f, aspect, scene_.rendering.verticalFovDegrees);
         selected_ = entity;
         return;
     }
-    const auto& bounds = object.model->bounds();
+    const auto& bounds = model->bounds();
     const auto center = glm::vec3(world * glm::vec4(bounds.center(), 1.0f));
     // A detached object can still carry shear from its former parent.
-    const bool useWorldBounds = object.parent() || glm::length(object.local().skew) > 0.00001f;
-    const float radius = useWorldBounds ? bounds.transformed(world).radius()
-                                        : bounds.scaled(object.local().scale).radius();
+    const auto& local = transforms.local(entity);
+    const bool useWorldBounds = transforms.parent(entity) || glm::length(local.skew) > 0.00001f;
+    const float radius =
+        useWorldBounds ? bounds.transformed(world).radius() : bounds.scaled(local.scale).radius();
     camera_.frameModel(center, std::max(radius, 0.00001f), aspect,
                        scene_.rendering.verticalFovDegrees);
     selected_ = entity;
@@ -254,7 +242,7 @@ std::optional<VkOffset2D> Editor::updatePicking(bool gizmoInput, VkRect2D viewpo
     if (const auto id = renderer_.takePickResult())
     {
         const Entity hit{*id};
-        selected_ = scene_.objects().contains(hit) ? hit : Entity{};
+        selected_ = scene_.entities().isAlive(hit) ? hit : Entity{};
     }
     std::optional<VkOffset2D> pickPixel;
     const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
@@ -297,7 +285,7 @@ bool Editor::frame(float deltaTime)
     const bool opening = !openingScene_.empty();
     // Show the saved animation time on the first frame, even with a saved camera pose.
     if (!sceneJustLoaded_)
-        scene_.update(deltaTime);
+        engine_.update(deltaTime);
     sceneJustLoaded_ = false;
     const auto& io = ImGui::GetIO();
     const float width = std::max(io.DisplaySize.x, 1.0f);
@@ -319,15 +307,12 @@ bool Editor::frame(float deltaTime)
                             {uint32_t(std::max(viewSize.x * scale.x, 1.0f)),
                              uint32_t(std::max(viewSize.y * scale.y, 1.0f))}};
     const float aspect = float(viewport.extent.width) / float(viewport.extent.height);
-    if (frameScene_)
+    if (focusScene_)
     {
-        Aabb bounds;
-        for (const auto& [entity, object] : scene_.objects())
-            if (object.model)
-                bounds.expand(object.model->bounds().transformed(scene_.worldTransform(entity)));
+        const auto bounds = SceneQuery::bounds(scene_);
         camera_.frameModel(bounds.center(), std::max(bounds.radius(), 0.00001f), aspect,
                            scene_.rendering.verticalFovDegrees);
-        frameScene_ = false;
+        focusScene_ = false;
     }
     const float tanHalfFov = glm::tan(glm::radians(scene_.rendering.verticalFovDegrees * 0.5f));
     const bool hovered =
@@ -353,23 +338,23 @@ bool Editor::frame(float deltaTime)
     ImGui::PushStyleColor(ImGuiCol_MenuBarBg, ImGui::GetStyleColorVec4(ImGuiCol_TitleBg));
     if (beginPanel("Scene", {gap, top + gap}, {left, sceneHeight},
                    ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_MenuBar))
-        drawScene(aspect);
+        drawScenePanel(aspect);
     ImGui::End();
     ImGui::PopStyleColor();
     if (beginPanel("Performance", {gap, top + sceneHeight + 2.0f * gap}, {left, performanceHeight}))
-        drawPerformance();
+        drawPerformancePanel();
     ImGui::End();
     if (beginPanel("Assets", {gap, top + topHeight + gap * 2.0f},
                    {std::max(width - gap * 2.0f, 1.0f), bottom}))
-        drawAssets(aspect);
+        drawAssetsPanel(aspect);
     ImGui::End();
     if (selected_ && gizmoInput && !gizmo_.dragging() && !io.WantCaptureKeyboard &&
         io.KeyMods == ImGuiMod_None && ImGui::IsKeyPressed(ImGuiKey_F, false))
-        frameObject(selected_, aspect);
+        focusEntity(selected_, aspect);
     view.view = camera_.view();
     view.nearPlane = camera_.nearPlane();
 
-    if (!scene_.hasModels() && !selected_)
+    if (scene_.components<ModelComponent>().empty() && !selected_)
     {
         constexpr const char* hint = "Add a model from Assets";
         const auto size = ImGui::CalcTextSize(hint);
@@ -384,20 +369,20 @@ bool Editor::frame(float deltaTime)
     gizmo_.updateTool(gizmoInput);
     if (selected_)
     {
-        auto& object = scene_.get(selected_);
+        auto& transforms = scene_.transforms();
         // Work in parent space so edits write directly to the local transform.
         auto parentView = view;
-        parentView.view *= scene_.worldTransform(object.parent());
-        auto local = object.local();
+        parentView.view *= transforms.world(transforms.parent(selected_));
+        auto local = transforms.local(selected_);
         gizmo_.edit(parentView, gizmoInput, local.position, local.rotation, local.scale);
-        if (scene_.setLocalTransform(selected_, local))
+        if (transforms.setLocal(selected_, local))
             dirty_ = true;
     }
     if (gizmoInput && !gizmo_.dragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         pickPress_ = glm::vec2(io.MousePos.x, io.MousePos.y);
     bool editingLightAngle = false;
     if (beginPanel("Details", {width - right - gap, top + gap}, {right, topHeight}))
-        drawDetails(editingLightAngle);
+        drawDetailsPanel(editingLightAngle);
     ImGui::End();
     ImGui::EndDisabled();
     const auto light = drawLightGizmos(view, gizmoInput && !gizmo_.dragging(), editingLightAngle);
@@ -417,10 +402,8 @@ bool Editor::frame(float deltaTime)
 
 void Editor::renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel)
 {
-    const auto instances = scene_.instances(selected_);
-    renderer_.draw(
-        instances, scene_.rendering, camera_.view(), camera_.position(), camera_.nearPlane(),
-        viewport,
+    engine_.render(
+        camera_.view(), camera_.position(), camera_.nearPlane(), viewport, selected_,
         [&](VkCommandBuffer command)
         {
             const auto target = renderer_.overlayTarget();
