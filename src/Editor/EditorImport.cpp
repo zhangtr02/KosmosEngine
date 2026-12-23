@@ -2,8 +2,6 @@
 #include "Editor.h"
 
 #include <GLFW/glfw3.h>
-#include <algorithm>
-#include <imgui.h>
 #include <iterator>
 #include <stdexcept>
 #include <utility>
@@ -40,19 +38,6 @@ const char* importStageLabel(ImportStage stage)
     }
     return "Working";
 }
-
-void drawSpinner(float scale)
-{
-    const float height = ImGui::GetFrameHeight();
-    const auto cursor = ImGui::GetCursorScreenPos();
-    const float angle = static_cast<float>(ImGui::GetTime()) * 5.0f;
-    auto* draw = ImGui::GetWindowDrawList();
-    draw->PathArcTo({cursor.x + 7.0f * scale, cursor.y + height * 0.5f}, 5.0f * scale, angle,
-                    angle + 4.6f);
-    draw->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark), 0, 2.0f * scale);
-    ImGui::Dummy({14.0f * scale, height});
-    ImGui::SameLine();
-}
 } // namespace
 
 fs::path Editor::chooseFile(FileAction action)
@@ -83,128 +68,94 @@ fs::path Editor::chooseFile(FileAction action)
 #endif
 }
 
-void Editor::startImport(FileAction action)
+void Editor::chooseImportFile(FileAction action)
 {
     if (assetLoader_.isLoading())
         return;
     try
     {
         const auto source = chooseFile(action);
-        if (source.empty())
-            return;
-        const bool opening = action == FileAction::Open;
-        importName_ = pathUtf8(source.filename());
-        error_.clear();
-        if (!opening)
-        {
-            if (const auto* asset = assets_.find(source))
-            {
-                selectedAsset_ = asset->id();
-                filter_[0] = '\0';
-                showImportResult("Already imported");
-                return;
-            }
-        }
-        importNoticeUntil_ = 0.0;
-        openingScene_ = opening ? source : fs::path{};
+        if (!source.empty())
+            beginImport(action, source);
+    }
+    catch (const std::exception& error)
+    {
+        notifications_.show(NotificationType::Error, "File picker failed", error.what());
+    }
+}
+
+void Editor::beginImport(FileAction action, const fs::path& source)
+{
+    const bool opening = action == FileAction::Open;
+    const auto cancel = [this]
+    {
+        assetLoader_.cancel();
+    };
+    importNotice_ = notifications_.progress(opening ? "Opening scene" : "Importing model",
+                                            pathUtf8(source.filename()), cancel);
+    try
+    {
         if (opening)
+        {
+            openingScene_ = source;
             assetLoader_.openScene(source);
+        }
+        else if (const auto* asset = assets_.find(source))
+        {
+            selectedAsset_ = asset->id();
+            filter_[0] = '\0';
+            finishImport(NotificationType::Info, "Already imported");
+        }
         else
             assetLoader_.importModel(source);
     }
     catch (const std::exception& error)
     {
-        openingScene_.clear();
-        error_ = error.what();
-        showImportResult("Import failed");
+        finishImport(NotificationType::Error, opening ? "Open scene failed" : "Import failed",
+                     error.what());
     }
+}
+
+void Editor::finishImport(NotificationType type, const char* title, const char* error)
+{
+    notifications_.finish(importNotice_, type, title, error);
+    openingScene_.clear();
+    importNotice_ = 0;
 }
 
 void Editor::pollImport()
 {
+    if (!assetLoader_.isLoading())
+        return;
+
+    const bool opening = !openingScene_.empty();
     try
     {
         auto result = assetLoader_.poll();
         if (!result)
+        {
+            if (!assetLoader_.isCanceling())
+                notifications_.update(importNotice_, importStageLabel(assetLoader_.stage()));
             return;
+        }
         if (result->canceled)
-            showImportResult("Import canceled");
+            finishImport(NotificationType::Info,
+                         opening ? "Open scene canceled" : "Import canceled");
         else if (result->document)
         {
             replaceScene(std::move(*result->document), openingScene_);
-            showImportResult("Scene opened");
+            finishImport(NotificationType::Success, "Scene opened");
         }
         else
         {
             selectedAsset_ = result->modelId;
             filter_[0] = '\0';
-            showImportResult("Import complete");
+            finishImport(NotificationType::Success, "Import complete");
         }
     }
     catch (const std::exception& error)
     {
-        error_ = error.what();
-        showImportResult("Import failed");
+        finishImport(NotificationType::Error, opening ? "Open scene failed" : "Import failed",
+                     error.what());
     }
-    openingScene_.clear();
-}
-
-void Editor::showImportResult(const char* result)
-{
-    importResult_ = result;
-    importNoticeUntil_ = ImGui::GetTime() + 2.5;
-}
-
-void Editor::drawNotifications(float right, float bottom, float scale)
-{
-    const bool importing = assetLoader_.isLoading();
-    const bool showImport = importing || ImGui::GetTime() < importNoticeUntil_;
-    if (!showImport && !buildingColliders_)
-        return;
-
-    ImGui::SetNextWindowPos({right, bottom}, ImGuiCond_Always, {1.0f, 1.0f});
-    ImGui::SetNextWindowSize({270.0f * scale, 0.0f});
-    constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                           ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-                           ImGuiWindowFlags_NoFocusOnAppearing;
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.045f, 0.058f, 0.077f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.15f, 0.21f, 0.30f, 1.0f));
-    if (ImGui::Begin("##Notifications", nullptr, flags))
-    {
-        if (showImport)
-        {
-            const bool stopping = importing && assetLoader_.isCanceling();
-            if (importing)
-                drawSpinner(scale);
-            ImGui::AlignTextToFramePadding();
-            const char* activity = openingScene_.empty() ? "Importing" : "Opening scene";
-            ImGui::TextUnformatted(importing ? (stopping ? "Canceling..." : activity)
-                                             : importResult_);
-            if (importing)
-            {
-                const auto& style = ImGui::GetStyle();
-                const float buttonWidth =
-                    ImGui::CalcTextSize("Cancel").x + style.FramePadding.x * 2.0f;
-                ImGui::SameLine(ImGui::GetWindowWidth() - style.WindowPadding.x - buttonWidth);
-                ImGui::BeginDisabled(stopping);
-                if (ImGui::Button("Cancel"))
-                    assetLoader_.cancel();
-                ImGui::EndDisabled();
-            }
-            if (!importName_.empty())
-                ImGui::TextWrapped("%s", importName_.c_str());
-            if (importing && !stopping)
-                ImGui::TextDisabled("%s", importStageLabel(assetLoader_.stage()));
-        }
-        if (buildingColliders_)
-        {
-            if (showImport)
-                ImGui::Separator();
-            drawSpinner(scale);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Building mesh colliders");
-        }
-    }
-    ImGui::End();
-    ImGui::PopStyleColor(2);
 }

@@ -46,13 +46,12 @@ void Editor::drawPlayControls()
         {
             engine_.startPlay(activeView());
             pickPress_.reset();
-            error_.clear();
         }
     }
     catch (const std::exception& error)
     {
         engine_.stopPlay();
-        error_ = error.what();
+        notifications_.show(NotificationType::Error, "Play Mode failed", error.what());
     }
 }
 

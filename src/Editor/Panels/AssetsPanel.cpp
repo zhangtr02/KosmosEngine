@@ -14,7 +14,7 @@ void Editor::drawAssetsPanel(float aspect)
     const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     ImGui::BeginDisabled(assetLoader_.isLoading());
     if (ImGui::Button("Import"))
-        startImport(FileAction::Import);
+        chooseImportFile(FileAction::Import);
     ImGui::EndDisabled();
     const float addWidth = ImGui::CalcTextSize("Add to Scene").x + style.FramePadding.x * 2.0f;
     if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + addWidth)
@@ -41,7 +41,12 @@ void Editor::drawAssetsPanel(float aspect)
     ImGui::BeginDisabled(assetLoader_.isLoading() || assets_.models().empty());
     if (drawPropertyButton(unloadUnused))
     {
-        assets_.unloadUnused();
+        const auto count = assets_.unloadUnused();
+        if (count)
+            notifications_.show(NotificationType::Info, "Assets unloaded",
+                                std::to_string(count) + (count == 1 ? " model" : " models"));
+        else
+            notifications_.show(NotificationType::Info, "No unused assets");
         if (!assets_.find(selectedAsset_))
             selectedAsset_ = {};
     }
@@ -51,8 +56,6 @@ void Editor::drawAssetsPanel(float aspect)
         ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##filter", "Search", filter_, sizeof(filter_));
-    if (!error_.empty())
-        ImGui::TextWrapped("%s", error_.c_str());
     ImGui::Separator();
 
     ImGui::BeginChild("Asset list");

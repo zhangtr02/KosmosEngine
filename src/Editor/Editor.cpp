@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "Editor/Notifications/NotificationView.h"
 #include "Scene/SceneQuery.h"
 #include "Scene/Systems/CameraSystem.h"
 
@@ -307,13 +308,23 @@ bool Editor::createEntity(const std::string& baseName, const std::function<void(
         }
         selected_ = entity;
         dirty_ = true;
-        error_.clear();
         return true;
     }
     catch (const std::exception& error)
     {
-        error_ = error.what();
+        notifications_.show(NotificationType::Error, "Create object failed", error.what());
         return false;
+    }
+}
+
+void Editor::updateColliderNotification()
+{
+    if (buildingColliders_ && !colliderNotice_)
+        colliderNotice_ = notifications_.progress("Building mesh colliders");
+    else if (!buildingColliders_ && colliderNotice_)
+    {
+        notifications_.dismiss(colliderNotice_);
+        colliderNotice_ = 0;
     }
 }
 
@@ -330,6 +341,7 @@ bool Editor::frame(float deltaTime)
     else
         io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     ImGui::NewFrame();
+    notifications_.tick(deltaTime);
     pollImport();
     if (selected_ && !scene_.entities().isAlive(selected_))
         selected_ = {};
@@ -337,6 +349,7 @@ bool Editor::frame(float deltaTime)
         previewCamera({});
     const bool wasPlaying = engine_.playSession() != nullptr;
     buildingColliders_ = !wasPlaying && !engine_.preparePhysics();
+    updateColliderNotification();
     if (!drawMenuBar())
     {
         ImGui::EndFrame();
@@ -377,7 +390,7 @@ bool Editor::frame(float deltaTime)
         {
             if (!play)
                 throw;
-            error_ = error.what();
+            notifications_.show(NotificationType::Error, "Play Mode stopped", error.what());
             engine_.stopPlay();
             play = nullptr;
         }
@@ -385,6 +398,7 @@ bool Editor::frame(float deltaTime)
     sceneJustLoaded_ = false;
     if (play && !play->scene().mainCamera())
     {
+        notifications_.show(NotificationType::Warning, "Play Mode stopped", "No active camera.");
         engine_.stopPlay();
         play = nullptr;
     }
@@ -501,7 +515,7 @@ bool Editor::frame(float deltaTime)
     }
     if (dirty_ != wasDirty)
         updateTitle();
-    drawNotifications(io.DisplaySize.x - 10 * uiScale, io.DisplaySize.y - 10 * uiScale, uiScale);
+    NotificationView::draw(notifications_, uiScale);
     ImGui::Render();
     renderScene(viewport, pickPixel);
     return true;

@@ -170,6 +170,8 @@ add_executable(KosmosEditor
     src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
     src/Editor/EditorWidgets.cpp src/Editor/EditorWidgets.h src/Editor/Icons.h
     src/Editor/PhysicsDebug.cpp src/Editor/PhysicsDebug.h
+    src/Editor/Notifications/NotificationManager.cpp src/Editor/Notifications/NotificationManager.h
+    src/Editor/Notifications/NotificationView.cpp src/Editor/Notifications/NotificationView.h
     src/Editor/Gizmos/CameraGizmo.cpp
     src/Editor/Gizmos/ColliderGizmo.cpp
     src/Editor/Gizmos/LightGizmo.cpp

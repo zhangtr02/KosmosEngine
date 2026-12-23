@@ -19,4 +19,10 @@ inline constexpr char Player[] = "\ue21e";     // person-standing
 inline constexpr char Trigger[] = "\ue257";    // scan
 inline constexpr char Model[] = "\ue061";      // box
 inline constexpr char Empty[] = "\ue4b0";      // circle-dashed
+inline constexpr char Info[] = "\ue0f9";       // info
+inline constexpr char Success[] = "\ue226";    // circle-check
+inline constexpr char Warning[] = "\ue193";    // triangle-alert
+inline constexpr char Error[] = "\ue084";      // circle-x
+inline constexpr char Progress[] = "\ue10a";   // loader-circle
+inline constexpr char Close[] = "\ue1b2";      // x
 } // namespace Icons

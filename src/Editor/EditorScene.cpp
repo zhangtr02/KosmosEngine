@@ -31,7 +31,6 @@ void Editor::replaceScene(SceneDocument document, fs::path path)
     focusScene_ = !document.editorCamera.pose && !scene_.components<ModelComponent>().empty();
     sceneJustLoaded_ = true;
     dirty_ = false;
-    error_.clear();
     updateTitle();
 }
 
@@ -54,13 +53,13 @@ bool Editor::saveScene(bool saveAs)
                               });
         scenePath_ = path;
         dirty_ = false;
-        error_.clear();
+        notifications_.show(NotificationType::Success, "Scene saved", pathUtf8(path.filename()));
         updateTitle();
         return true;
     }
     catch (const std::exception& error)
     {
-        error_ = std::string("Cannot save scene: ") + error.what();
+        notifications_.show(NotificationType::Error, "Save scene failed", error.what());
         return false;
     }
 }
@@ -150,6 +149,6 @@ bool Editor::drawMenuBar()
     if (action == FileAction::New)
         replaceScene({Scene(renderer_.sceneDefaults()), {}}, {});
     if (action == FileAction::Open)
-        startImport(action);
+        chooseImportFile(action);
     return action != FileAction::Close;
 }

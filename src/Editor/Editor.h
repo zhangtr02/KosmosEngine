@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Editor/Gizmos/TransformGizmo.h"
+#include "Editor/Notifications/NotificationManager.h"
 #include "Editor/PhysicsDebug.h"
 #include "EditorCamera.h"
 #include "Input/GlfwInput.h"
@@ -61,10 +62,11 @@ class Editor
     void syncOverlay();
     void destroyOverlay();
     float updateStyle();
-    void startImport(FileAction action);
+    void chooseImportFile(FileAction action);
+    void beginImport(FileAction action, const std::filesystem::path& source);
     void pollImport();
-    void showImportResult(const char* result);
-    void drawNotifications(float right, float bottom, float scale);
+    void finishImport(NotificationType type, const char* title, const char* error = "");
+    void updateColliderNotification();
     bool createEntity(const std::string& baseName, const std::function<void(Entity)>& setup = {});
     void createCamera();
     void createPlayer();
@@ -102,9 +104,9 @@ class Editor
     TransformGizmo gizmo_;
     OverlayTarget overlay_{};
     std::filesystem::path openingScene_;
-    std::string importName_;
-    const char* importResult_ = nullptr;
-    double importNoticeUntil_ = 0.0;
+    NotificationManager notifications_;
+    NotificationId importNotice_ = 0;
+    NotificationId colliderNotice_ = 0;
     std::filesystem::path scenePath_;
     FileAction pendingAction_ = FileAction::None;
     PhysicsDebug physicsDebug_;
@@ -122,5 +124,4 @@ class Editor
     double nextProfileUpdate_ = 0.0;
     float appliedScale_ = 0.0f;
     char filter_[64]{};
-    std::string error_;
 };
