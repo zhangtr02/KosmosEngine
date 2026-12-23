@@ -49,15 +49,16 @@ PhysicsSystem::PhysicsSystem(const Scene& scene)
         const auto shape = geometry(scene, entity, *collider);
         // Retain the render scale and the offset between the pivot and shape center.
         const auto bodyToEntity = glm::inverse(poseMatrix(shape.pose)) * transforms.world(entity);
-        const auto handle = world_->createBody(entity, settings, shape, collider->material);
+        const auto handle = world_->createBody(entity, settings, shape, *collider);
         bodies_.emplace(entity, handle);
         bindings_.push_back({entity, handle, bodyToEntity});
     }
 }
 
-std::optional<RaycastHit> PhysicsSystem::raycast(const Ray& ray, float maxDistance) const
+std::optional<RaycastHit> PhysicsSystem::raycast(const Ray& ray, float maxDistance,
+                                                 const PhysicsQueryFilter& filter) const
 {
-    return world_ ? world_->raycast(ray, maxDistance) : std::nullopt;
+    return world_ ? world_->raycast(ray, maxDistance, filter) : std::nullopt;
 }
 
 const PhysicsWorld::Body* PhysicsSystem::dynamicBody(Entity entity) const
@@ -135,9 +136,25 @@ void PhysicsSystem::syncBodies(const Scene& scene, float dt)
 
 void PhysicsSystem::step(Scene& scene, float dt)
 {
+    events_.clear();
     if (!world_)
         return;
-    world_->step(dt);
+    world_->step(dt, events_);
+    for (const auto& event : events_)
+    {
+        if (event.type == PhysicsEventType::TriggerEnter)
+        {
+            if (auto* count = overlaps_.tryGet(event.first))
+                ++*count;
+            else
+                overlaps_.emplace(event.first, 1u);
+        }
+        else if (event.type == PhysicsEventType::TriggerExit)
+        {
+            if (auto* count = overlaps_.tryGet(event.first); count && --*count == 0)
+                overlaps_.remove(event.first);
+        }
+    }
 
     auto& transforms = scene.transforms();
     for (const auto& binding : bindings_)

@@ -12,6 +12,7 @@ namespace
 constexpr ImU32 green = IM_COL32(48, 235, 160, 220);
 constexpr ImU32 blue = IM_COL32(77, 165, 255, 220);
 constexpr ImU32 orange = IM_COL32(255, 164, 57, 230);
+constexpr ImU32 purple = IM_COL32(185, 101, 255, 245);
 constexpr ImU32 yellow = IM_COL32(255, 227, 58, 255);
 constexpr ImU32 red = IM_COL32(255, 74, 73, 255);
 constexpr ImU32 cyan = IM_COL32(63, 249, 255, 255);
@@ -144,7 +145,7 @@ void Editor::drawColliderGizmo(const EditorViewport& view) const
     auto* draw = ImGui::GetBackgroundDrawList();
     draw->PushClipRect({view.origin.x, view.origin.y},
                        {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
-    drawCollider(view, scene_, selected_, *collider, green);
+    drawCollider(view, scene_, selected_, *collider, collider->isTrigger ? purple : green);
     draw->PopClipRect();
 }
 
@@ -170,7 +171,9 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
     {
         const auto* body = scene.tryGet<RigidBodyComponent>(entity);
         const auto type = body ? body->type : Type::Static;
-        const auto color = type == Type::Static ? green : type == Type::Dynamic ? blue : orange;
+        auto color = type == Type::Static ? green : type == Type::Dynamic ? blue : orange;
+        if (collider.isTrigger)
+            color = play && play->physics().isTriggerActive(entity) ? yellow : purple;
         drawCollider(view, scene, entity, collider, color);
     }
     if (const auto& trace = physicsDebug_.lastTrace(); play && trace)

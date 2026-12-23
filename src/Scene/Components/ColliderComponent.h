@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Scene/CollisionFilter.h"
 #include "Scene/PhysicsMaterial.h"
 #include <glm/vec3.hpp>
 
@@ -18,6 +19,8 @@ struct ColliderComponent
     float radius = 0.5f;
     float height = 2.0f;
     PhysicsMaterial material;
+    CollisionFilter filter;
+    bool isTrigger = false;
 
     bool operator==(const ColliderComponent&) const = default;
 };

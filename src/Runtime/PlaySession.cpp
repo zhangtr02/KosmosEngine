@@ -16,6 +16,7 @@ PlaySession::PlaySession(const Scene& source, const CameraView& fallback)
 
 void PlaySession::setPaused(bool paused)
 {
+    events_.clear();
     paused_ = paused;
     if (paused)
         releaseInput();
@@ -39,6 +40,8 @@ void PlaySession::tick(const BeforePhysics& beforePhysics)
     if (beforePhysics)
         beforePhysics(physics_);
     physics_.step(scene_, dt);
+    const auto events = physics_.events();
+    events_.insert(events_.end(), events.begin(), events.end());
     scene_.update(dt);
     ++ticks_;
 }
@@ -46,11 +49,15 @@ void PlaySession::tick(const BeforePhysics& beforePhysics)
 void PlaySession::step()
 {
     if (paused_)
+    {
+        events_.clear();
         tick({});
+    }
 }
 
 void PlaySession::update(double deltaTime, const Input* input, const BeforePhysics& beforePhysics)
 {
+    events_.clear();
     if (paused_)
         return;
 

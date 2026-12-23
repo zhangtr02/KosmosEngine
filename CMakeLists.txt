@@ -78,6 +78,7 @@ add_library(KosmosScene STATIC
     src/Scene/Components/ModelComponent.h
     src/Scene/Components/RigidBodyComponent.h
     src/Scene/Components/TransformComponent.h
+    src/Scene/CollisionFilter.h
     src/Scene/ComponentMap.h
     src/Scene/EditorCameraState.h
     src/Scene/PhysicsMaterial.h
@@ -94,6 +95,9 @@ target_link_libraries(KosmosScene PUBLIC KosmosAnimation PRIVATE nlohmann_json::
 
 add_library(KosmosPhysics STATIC
     src/Physics/ColliderGeometry.cpp src/Physics/ColliderGeometry.h
+    src/Physics/JoltContactListener.h
+    src/Physics/JoltLayers.h
+    src/Physics/PhysicsEvent.h
     src/Physics/PhysicsQuery.h
     src/Physics/PhysicsWorld.cpp src/Physics/PhysicsWorld.h
 )

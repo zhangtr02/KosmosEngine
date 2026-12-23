@@ -15,6 +15,7 @@ inline constexpr char Create[] = "\ue13d";     // plus
 inline constexpr char Camera[] = "\ue1a5";     // video
 inline constexpr char PointLight[] = "\ue1c2"; // lightbulb
 inline constexpr char SpotLight[] = "\ue0d3";  // flashlight
+inline constexpr char Trigger[] = "\ue257";    // scan
 inline constexpr char Model[] = "\ue061";      // box
 inline constexpr char Empty[] = "\ue4b0";      // circle-dashed
 } // namespace Icons

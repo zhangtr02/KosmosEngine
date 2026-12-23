@@ -12,6 +12,9 @@ const char* entityIcon(const Scene& scene, Entity entity)
         return Icons::Camera;
     if (const auto* light = scene.tryGet<LightComponent>(entity))
         return light->type == LightComponent::Type::Spot ? Icons::SpotLight : Icons::PointLight;
+    if (const auto* collider = scene.tryGet<ColliderComponent>(entity);
+        collider && collider->isTrigger)
+        return Icons::Trigger;
     return scene.tryGet<ModelComponent>(entity) ? Icons::Model : Icons::Empty;
 }
 } // namespace

@@ -1,4 +1,6 @@
 #include "PhysicsWorld.h"
+#include "JoltContactListener.h"
+#include "JoltLayers.h"
 
 // Jolt requires its platform definitions before every other Jolt header.
 #include <Jolt/Jolt.h>
@@ -8,10 +10,7 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
-#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
-#include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/CastResult.h>
-#include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -42,9 +41,6 @@ struct JoltLibrary
     }
 };
 
-constexpr JPH::ObjectLayer fixedLayer = 0;
-constexpr JPH::ObjectLayer movingLayer = 1;
-
 JPH::Vec3 toJolt(glm::vec3 v) { return {v.x, v.y, v.z}; }
 glm::vec3 fromJolt(JPH::Vec3 v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
 JPH::Quat toJolt(glm::quat q) { return {q.x, q.y, q.z, q.w}; }
@@ -66,22 +62,17 @@ JPH::ShapeRefC makeShape(const ColliderGeometry& collider)
 
 struct PhysicsWorld::Impl
 {
-    JPH::BroadPhaseLayerInterfaceTable layers{2, 2};
-    JPH::ObjectLayerPairFilterTable pairs{2};
-    std::optional<JPH::ObjectVsBroadPhaseLayerFilterTable> broadPhase;
+    JoltLayers layers;
+    JoltContactListener listener;
     JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
     JPH::TempAllocatorMalloc scratch;
     JPH::PhysicsSystem system;
 
     explicit Impl(uint32_t capacity)
     {
-        layers.MapObjectToBroadPhaseLayer(fixedLayer, JPH::BroadPhaseLayer(0));
-        layers.MapObjectToBroadPhaseLayer(movingLayer, JPH::BroadPhaseLayer(1));
-        pairs.EnableCollision(movingLayer, fixedLayer);
-        pairs.EnableCollision(movingLayer, movingLayer);
-        broadPhase.emplace(layers, 2, pairs, 2);
         const auto contacts = std::max(1024u, capacity * 8);
-        system.Init(capacity, 0, contacts * 2, contacts, layers, *broadPhase, pairs);
+        system.Init(capacity, 0, contacts * 2, contacts, layers, layers, layers);
+        system.SetContactListener(&listener);
         // A small penetration allowance keeps errors from accumulating up a stack.
         auto settings = system.GetPhysicsSettings();
         settings.mPenetrationSlop = 0.003f;
@@ -100,20 +91,25 @@ PhysicsWorld::~PhysicsWorld() = default;
 
 PhysicsWorld::Body PhysicsWorld::createBody(Entity entity, const RigidBodyComponent& settings,
                                             const ColliderGeometry& collider,
-                                            const PhysicsMaterial& material)
+                                            const ColliderComponent& component)
 {
     using Type = RigidBodyComponent::Type;
-    const bool fixed = settings.type == Type::Static;
+    if (component.isTrigger && settings.type == Type::Dynamic)
+        throw std::invalid_argument("Dynamic body cannot be a trigger");
+    // Active kinematic sensors also detect sleeping bodies and static geometry.
+    const bool fixed = !component.isTrigger && settings.type == Type::Static;
     const auto motion = fixed                            ? JPH::EMotionType::Static
                         : settings.type == Type::Dynamic ? JPH::EMotionType::Dynamic
                                                          : JPH::EMotionType::Kinematic;
     const auto shape = makeShape(collider);
-    JPH::BodyCreationSettings body(shape, toJolt(collider.pose.position),
-                                   toJolt(collider.pose.rotation), motion,
-                                   fixed ? fixedLayer : movingLayer);
+    JPH::BodyCreationSettings body(
+        shape, toJolt(collider.pose.position), toJolt(collider.pose.rotation), motion,
+        impl_->layers.intern(component.filter, fixed, component.isTrigger));
+    body.mIsSensor = component.isTrigger;
+    body.mCollideKinematicVsNonDynamic = component.isTrigger;
     body.mUserData = entity.id;
-    body.mFriction = material.friction;
-    body.mRestitution = material.restitution;
+    body.mFriction = component.material.friction;
+    body.mRestitution = component.material.restitution;
     if (settings.type == Type::Dynamic)
     {
         body.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -154,7 +150,8 @@ BodyPose PhysicsWorld::pose(Body body) const
     return {fromJolt(p), {q.GetW(), q.GetX(), q.GetY(), q.GetZ()}};
 }
 
-std::optional<RaycastHit> PhysicsWorld::raycast(const Ray& ray, float maxDistance) const
+std::optional<RaycastHit> PhysicsWorld::raycast(const Ray& ray, float maxDistance,
+                                                const PhysicsQueryFilter& filter) const
 {
     const float length = glm::length(ray.direction);
     if (!(length > 0 && maxDistance > 0) || !std::isfinite(length) || !std::isfinite(maxDistance) ||
@@ -164,7 +161,8 @@ std::optional<RaycastHit> PhysicsWorld::raycast(const Ray& ray, float maxDistanc
     // Jolt uses a finite displacement and returns a fraction of its length.
     const JPH::RRayCast segment(toJolt(ray.origin), toJolt(ray.direction / length * maxDistance));
     JPH::RayCastResult hit;
-    if (!impl_->system.GetNarrowPhaseQuery().CastRay(segment, hit))
+    const JoltRayFilter rayFilter(impl_->layers, filter);
+    if (!impl_->system.GetNarrowPhaseQuery().CastRay(segment, hit, {}, {}, rayFilter))
         return {};
 
     JPH::BodyLockRead lock(impl_->system.GetBodyLockInterface(), hit.mBodyID);
@@ -208,9 +206,10 @@ glm::vec3 PhysicsWorld::angularVelocity(Body body) const
     return fromJolt(impl_->system.GetBodyInterface().GetAngularVelocity(JPH::BodyID(body.id)));
 }
 
-void PhysicsWorld::step(float dt)
+void PhysicsWorld::step(float dt, std::vector<PhysicsEvent>& events)
 {
     if (impl_->system.Update(dt, 1, &impl_->scratch, &impl_->jobs) !=
         JPH::EPhysicsUpdateError::None)
         throw std::runtime_error("Jolt contact or body pair capacity exceeded");
+    impl_->listener.flush(impl_->system.GetBodyLockInterfaceNoLock(), events);
 }

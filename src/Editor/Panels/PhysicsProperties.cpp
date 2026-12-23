@@ -69,6 +69,30 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model)
         }
     }
 }
+
+void drawLayers(const Property& property, uint32_t& bits)
+{
+    ImGui::PushID(property.label);
+    ImGui::TextUnformatted(property.label);
+    drawPropertyTooltip(property);
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float width = (ImGui::GetContentRegionAvail().x - gap * 7) / 8;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, ImGui::GetStyle().FramePadding.y});
+    for (int i = 0; i < 8; ++i)
+    {
+        if (i)
+            ImGui::SameLine(0, gap);
+        const uint32_t bit = 1u << i;
+        const char label[]{char('1' + i), '\0'};
+        const auto color = (bits & bit) ? ImGuiCol_Header : ImGuiCol_FrameBg;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(color));
+        if (ImGui::Button(label, {width, 0}))
+            bits ^= bit;
+        ImGui::PopStyleColor();
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+}
 } // namespace
 
 void Editor::drawPhysicsProperties()
@@ -95,7 +119,10 @@ void Editor::drawPhysicsProperties()
         for (auto type : {Type::Static, Type::Dynamic, Type::Kinematic})
         {
             const bool current = collider && type == (body ? body->type : Type::Static);
-            if (!ImGui::Selectable(types[int(type)], current) || current)
+            const bool disabled = collider && collider->isTrigger && type == Type::Dynamic;
+            if (!ImGui::Selectable(types[int(type)], current,
+                                   disabled ? ImGuiSelectableFlags_Disabled : 0) ||
+                current)
                 continue;
             if (!collider)
             {
@@ -122,10 +149,25 @@ void Editor::drawPhysicsProperties()
     if (!worldCollider(*collider, scene_.transforms().world(selected_)))
         ImGui::TextWrapped("Colliders require nonzero scale and no shear.");
 
-    ImGui::SeparatorText("Material");
-    drawNumber({{"Friction", "Resistance to sliding."}, 0.0f, 1.0f, 0.01f, "%.2f"},
-               collider->material.friction);
-    drawNumber({{"Restitution", "Bounciness on impact."}, 0.0f, 1.0f, 0.01f, "%.2f"},
-               collider->material.restitution);
+    ImGui::BeginDisabled(body && body->type == Type::Dynamic);
+    drawPropertyCheckbox(
+        {"Trigger", "Detect overlaps without blocking. Requires Static or Kinematic."},
+        collider->isTrigger);
+    ImGui::EndDisabled();
+    if (ImGui::TreeNode("Collision"))
+    {
+        drawLayers({"Layer", "Layers this collider belongs to."}, collider->filter.layer);
+        drawLayers({"Mask", "Layers to detect. Triggers use only their own mask."},
+                   collider->filter.mask);
+        ImGui::TreePop();
+    }
+    if (!collider->isTrigger)
+    {
+        ImGui::SeparatorText("Material");
+        drawNumber({{"Friction", "Resistance to sliding."}, 0.0f, 1.0f, 0.01f, "%.2f"},
+                   collider->material.friction);
+        drawNumber({{"Restitution", "Bounciness on impact."}, 0.0f, 1.0f, 0.01f, "%.2f"},
+                   collider->material.restitution);
+    }
     dirty_ |= before != *collider;
 }

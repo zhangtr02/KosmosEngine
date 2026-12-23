@@ -204,6 +204,12 @@ ColliderComponent readCollider(const Json& item)
 {
     const auto& data = section(item, "collider");
     ColliderComponent collider;
+    collider.isTrigger = data.value("isTrigger", false);
+    if (data.contains("layer"))
+        collider.filter.layer = readIndex(data.at("layer"));
+    if (data.contains("mask"))
+        collider.filter.mask = readIndex(data.at("mask"));
+
     // Older scenes stored contact properties on the rigid body.
     const auto& legacy = section(item, "rigidBody");
     const auto& material = section(data, "material");
@@ -255,6 +261,9 @@ Json describeCollider(const ColliderComponent& collider)
                                                           : "sphere";
     const auto center = collider.center;
     Json data{{"shape", shape}, {"center", {center.x, center.y, center.z}}};
+    data["isTrigger"] = collider.isTrigger;
+    data["layer"] = collider.filter.layer;
+    data["mask"] = collider.filter.mask;
     data["material"] = {{"friction", collider.material.friction},
                         {"restitution", collider.material.restitution}};
     if (collider.shape == Shape::Box)
@@ -491,7 +500,13 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
         if (item.contains("collider"))
             scene.add<ColliderComponent>(entity, readCollider(item));
         if (item.contains("rigidBody"))
-            scene.add<RigidBodyComponent>(entity, readRigidBody(section(item, "rigidBody")));
+        {
+            const auto body = readRigidBody(section(item, "rigidBody"));
+            const auto* collider = scene.tryGet<ColliderComponent>(entity);
+            if (collider && collider->isTrigger && body.type == RigidBodyComponent::Type::Dynamic)
+                throw std::runtime_error("Dynamic body cannot be a trigger: " + name);
+            scene.add<RigidBodyComponent>(entity, body);
+        }
         if (item.contains("camera"))
             scene.add<CameraComponent>(entity, readCamera(section(item, "camera")));
         if (item.contains("cameraController"))

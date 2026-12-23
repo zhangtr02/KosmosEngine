@@ -2,6 +2,7 @@
 
 #include "Physics/PhysicsWorld.h"
 #include "Scene/ComponentMap.h"
+#include <span>
 #include <vector>
 
 class Scene;
@@ -14,7 +15,12 @@ class PhysicsSystem
     void syncBodies(const Scene& scene, float dt);
     void step(Scene& scene, float dt);
 
-    std::optional<RaycastHit> raycast(const Ray& ray, float maxDistance) const;
+    // Events of the last fixed step. Overlaps persist across steps and pauses.
+    std::span<const PhysicsEvent> events() const { return events_; }
+    bool isTriggerActive(Entity entity) const { return overlaps_.tryGet(entity) != nullptr; }
+
+    std::optional<RaycastHit> raycast(const Ray& ray, float maxDistance,
+                                      const PhysicsQueryFilter& filter = {}) const;
     // World-space commands. Apply forces each tick and impulses once at the desired point.
     bool addForce(Entity entity, glm::vec3 force);
     bool addImpulse(Entity entity, glm::vec3 impulse, std::optional<glm::vec3> point = {});
@@ -35,4 +41,6 @@ class PhysicsSystem
     std::unique_ptr<PhysicsWorld> world_;
     ComponentMap<PhysicsWorld::Body> bodies_;
     std::vector<Binding> bindings_;
+    std::vector<PhysicsEvent> events_;
+    ComponentMap<unsigned> overlaps_;
 };

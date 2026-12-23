@@ -1,10 +1,12 @@
 #pragma once
 
 #include "ColliderGeometry.h"
+#include "PhysicsEvent.h"
 #include "PhysicsQuery.h"
 #include "Scene/Components/RigidBodyComponent.h"
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 // Jolt types and allocations stay behind this boundary. Handles live for one world only.
 class PhysicsWorld
@@ -19,18 +21,19 @@ class PhysicsWorld
     explicit PhysicsWorld(uint32_t capacity);
     ~PhysicsWorld();
     Body createBody(Entity entity, const RigidBodyComponent& settings,
-                    const ColliderGeometry& collider, const PhysicsMaterial& material);
+                    const ColliderGeometry& collider, const ColliderComponent& component);
     void removeBody(Body body);
     void setStaticPose(Body body, const BodyPose& pose);
     void moveKinematic(Body body, const BodyPose& pose, float dt);
     BodyPose pose(Body body) const;
-    std::optional<RaycastHit> raycast(const Ray& ray, float maxDistance) const;
+    std::optional<RaycastHit> raycast(const Ray& ray, float maxDistance,
+                                      const PhysicsQueryFilter& filter = {}) const;
     void addForce(Body body, glm::vec3 force);
     void addImpulse(Body body, glm::vec3 impulse, std::optional<glm::vec3> point);
     void setLinearVelocity(Body body, glm::vec3 velocity);
     glm::vec3 linearVelocity(Body body) const;
     glm::vec3 angularVelocity(Body body) const;
-    void step(float dt);
+    void step(float dt, std::vector<PhysicsEvent>& events);
 
   private:
     struct Impl;

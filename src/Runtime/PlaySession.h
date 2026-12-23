@@ -17,6 +17,9 @@ class PlaySession
     const Scene& scene() const { return scene_; }
 
     PhysicsSystem& physics() { return physics_; }
+    const PhysicsSystem& physics() const { return physics_; }
+    // All fixed steps from the last update or manual step, in simulation order.
+    std::span<const PhysicsEvent> events() const { return events_; }
     // Runs after transform sync and before integration. The callback is borrowed for one frame.
     using BeforePhysics = std::function<void(PhysicsSystem&)>;
 
@@ -35,6 +38,7 @@ class PlaySession
 
     Scene scene_;
     PhysicsSystem physics_;
+    std::vector<PhysicsEvent> events_;
     std::optional<Input> pendingInput_;
     CameraControllerSystem cameras_;
     double accumulator_ = 0;
