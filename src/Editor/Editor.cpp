@@ -336,6 +336,7 @@ bool Editor::frame(float deltaTime)
     if (previewCamera_ && !scene_.tryGet<CameraComponent>(previewCamera_))
         previewCamera({});
     const bool wasPlaying = engine_.playSession() != nullptr;
+    buildingColliders_ = !wasPlaying && !engine_.preparePhysics();
     if (!drawMenuBar())
     {
         ImGui::EndFrame();
@@ -500,8 +501,7 @@ bool Editor::frame(float deltaTime)
     }
     if (dirty_ != wasDirty)
         updateTitle();
-    drawImportNotification(io.DisplaySize.x - 10 * uiScale, io.DisplaySize.y - 10 * uiScale,
-                           uiScale);
+    drawNotifications(io.DisplaySize.x - 10 * uiScale, io.DisplaySize.y - 10 * uiScale, uiScale);
     ImGui::Render();
     renderScene(viewport, pickPixel);
     return true;

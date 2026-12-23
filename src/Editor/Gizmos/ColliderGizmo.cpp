@@ -17,24 +17,39 @@ constexpr ImU32 yellow = IM_COL32(255, 227, 58, 255);
 constexpr ImU32 red = IM_COL32(255, 74, 73, 255);
 constexpr ImU32 cyan = IM_COL32(63, 249, 255, 255);
 
+void drawLine(const EditorViewport& view, glm::vec3 a, glm::vec3 b, ImU32 color)
+{
+    a = glm::vec3(view.view * glm::vec4(a, 1));
+    b = glm::vec3(view.view * glm::vec4(b, 1));
+    if (!view.clipToNearPlane(a, b))
+        return;
+    const auto p = view.projectCamera(a);
+    const auto q = view.projectCamera(b);
+    ImGui::GetBackgroundDrawList()->AddLine({p.x, p.y}, {q.x, q.y}, color, view.uiScale);
+}
+
 void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
                   const ColliderComponent& collider, ImU32 color)
 {
+    if (collider.shape == ColliderComponent::Shape::Mesh)
+    {
+        if (const auto* model = scene.tryGet<ModelComponent>(entity))
+        {
+            ColliderComponent box;
+            box.center = model->asset().bounds.center();
+            box.size = model->asset().bounds.extent() * 2.0f;
+            drawCollider(view, scene, entity, box, color);
+        }
+        return;
+    }
     const auto shape = worldCollider(collider, scene.transforms().world(entity));
     if (!shape)
         return;
-    auto* draw = ImGui::GetBackgroundDrawList();
-    const auto axes = glm::mat3(view.view) * glm::mat3_cast(shape->pose.rotation);
-    const auto center = glm::vec3(view.view * glm::vec4(shape->pose.position, 1));
+    const auto axes = glm::mat3_cast(shape->pose.rotation);
+    const auto center = shape->pose.position;
     const auto line = [&](glm::vec3 a, glm::vec3 b)
     {
-        a = center + axes * a;
-        b = center + axes * b;
-        if (!view.clipToNearPlane(a, b))
-            return;
-        const auto p = view.projectCamera(a);
-        const auto q = view.projectCamera(b);
-        draw->AddLine({p.x, p.y}, {q.x, q.y}, color, view.uiScale);
+        drawLine(view, center + axes * a, center + axes * b, color);
     };
 
     using Shape = ColliderComponent::Shape;
@@ -141,7 +156,7 @@ void drawTrace(const EditorViewport& view, const PhysicsDebug::Trace& trace)
 void Editor::drawColliderGizmo(const EditorViewport& view) const
 {
     const auto* collider = scene_.tryGet<ColliderComponent>(selected_);
-    if (!collider)
+    if (!collider || collider->shape == ColliderComponent::Shape::Mesh)
         return;
     auto* draw = ImGui::GetBackgroundDrawList();
     draw->PushClipRect({view.origin.x, view.origin.y},
@@ -167,6 +182,19 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
     view.nearPlane = camera.settings.nearPlane;
     draw->PushClipRect({view.origin.x, view.origin.y},
                        {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
+    // Inspect the surface under the reticle, or the floor ahead when looking horizontally.
+    std::optional<RaycastHit> probe;
+    if (play)
+    {
+        const PhysicsQueryFilter filter{.exclude = CharacterSystem::controlledCharacter(scene)};
+        for (float y : {0.5f, 0.85f})
+        {
+            const auto ray = Ray::fromViewport(view.view, {0.5f, y}, view.aspect, view.tanHalfFov);
+            probe = play->physics().raycast(ray, 6.0f, filter);
+            if (probe)
+                break;
+        }
+    }
     using Type = RigidBodyComponent::Type;
     for (const auto& [entity, collider] : scene.components<ColliderComponent>())
     {
@@ -177,6 +205,17 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
             color = play && play->physics().isTriggerActive(entity) ? yellow : purple;
         if (play)
         {
+            if (collider.shape == ColliderComponent::Shape::Mesh)
+            {
+                if (!probe || probe->entity != entity)
+                    continue;
+                const auto vertices =
+                    play->physics().nearbyTriangles(entity, probe->position, 0.85f);
+                for (size_t i = 0; i < vertices.size(); i += 3)
+                    for (int j = 0; j < 3; ++j)
+                        drawLine(view, vertices[i + j], vertices[i + (j + 1) % 3], color);
+                continue;
+            }
             if (const auto* state = play->characters().state(entity))
             {
                 const auto shape = worldCollider(collider, scene.transforms().world(entity));

@@ -11,7 +11,8 @@ struct ColliderComponent
     {
         Box,
         Sphere,
-        Capsule
+        Capsule,
+        Mesh
     };
     Shape shape = Shape::Box;
     glm::vec3 center{};

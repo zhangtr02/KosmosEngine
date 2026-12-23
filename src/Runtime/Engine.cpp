@@ -6,6 +6,7 @@ Engine::Engine(GLFWwindow* window)
     : renderer_(window), assets_(
                              [this](ModelId id)
                              {
+                                 shapes_.release(id);
                                  renderer_.releaseModel(id);
                              }),
       scene_(renderer_.sceneDefaults()), assetLoader_(assets_, renderer_)
@@ -19,11 +20,27 @@ void Engine::replaceScene(Scene scene)
     renderer_.resetSceneHistory();
 }
 
+bool Engine::preparePhysics()
+{
+    shapes_.poll();
+    for (const auto& [entity, collider] : scene_.components<ColliderComponent>())
+    {
+        if (collider.shape != ColliderComponent::Shape::Mesh)
+            continue;
+        if (const auto* model = scene_.tryGet<ModelComponent>(entity);
+            model && !shapes_.request(model->asset()))
+            return false;
+    }
+    return true;
+}
+
 void Engine::startPlay(const CameraView& fallback)
 {
     if (play_ || assetLoader_.isLoading())
         return;
-    play_.emplace(scene_, fallback);
+    if (!preparePhysics())
+        throw std::runtime_error("Building mesh colliders");
+    play_.emplace(scene_, fallback, &shapes_);
     renderer_.resetSceneHistory();
 }
 

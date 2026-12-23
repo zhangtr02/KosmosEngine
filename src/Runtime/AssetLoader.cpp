@@ -1,6 +1,7 @@
 #include "AssetLoader.h"
 #include "Assets/AssetPath.h"
 #include "Assets/Importers/ModelImporter.h"
+#include "Assets/Processing/CollisionMeshBuilder.h"
 #include "Renderer/Renderer.h"
 #include <algorithm>
 #include <chrono>
@@ -100,6 +101,7 @@ ModelHandle AssetLoader::loadModel(const fs::path& source, const ImportProgress&
         pending_.reserve(pending_.size() * 2 + 1);
     auto scene = std::make_shared<ModelScene>();
     asset.handle = {assets_.allocateId(), model.bounds, scene};
+    model.scene.collisionMesh = buildCollisionMesh(model);
     renderer_.uploadModel(asset.id(), model, progress);
     *scene = std::move(model.scene);
     pending_.push_back(std::move(asset));

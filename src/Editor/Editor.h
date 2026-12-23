@@ -64,7 +64,7 @@ class Editor
     void startImport(FileAction action);
     void pollImport();
     void showImportResult(const char* result);
-    void drawImportNotification(float right, float bottom, float scale);
+    void drawNotifications(float right, float bottom, float scale);
     bool createEntity(const std::string& baseName, const std::function<void(Entity)>& setup = {});
     void createCamera();
     void createPlayer();
@@ -111,6 +111,7 @@ class Editor
     bool dirty_ = false;
     bool focusScene_ = false;
     bool sceneJustLoaded_ = false;
+    bool buildingColliders_ = false;
     ModelId selectedAsset_;
     Entity selected_;
     Entity inspected_;

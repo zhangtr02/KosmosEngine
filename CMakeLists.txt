@@ -35,6 +35,8 @@ target_link_libraries(KosmosMath PUBLIC KosmosCore)
 
 add_library(KosmosAssets STATIC
     src/Assets/AnimationClip.h
+    src/Assets/CollisionMesh.h
+    src/Assets/Processing/CollisionMeshBuilder.cpp src/Assets/Processing/CollisionMeshBuilder.h
     src/Assets/AssetManager.cpp src/Assets/AssetManager.h
     src/Assets/AssetPath.h
     src/Assets/Importers/CgltfAdapter.cpp src/Assets/Importers/CgltfAdapter.h
@@ -98,6 +100,8 @@ add_library(KosmosPhysics STATIC
     src/Physics/ColliderGeometry.cpp src/Physics/ColliderGeometry.h
     src/Physics/JoltContactListener.h
     src/Physics/JoltLayers.h
+    src/Physics/JoltMesh.h
+    src/Physics/PhysicsShapeCache.cpp src/Physics/PhysicsShapeCache.h
     src/Physics/PhysicsEvent.h
     src/Physics/PhysicsQuery.h
     src/Physics/PhysicsWorld.cpp src/Physics/PhysicsWorld.h

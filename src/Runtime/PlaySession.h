@@ -13,7 +13,8 @@
 class PlaySession
 {
   public:
-    PlaySession(const Scene& source, const CameraView& fallback);
+    PlaySession(const Scene& source, const CameraView& fallback,
+                const PhysicsShapeCache* shapes = nullptr);
     Scene& scene() { return scene_; }
     const Scene& scene() const { return scene_; }
 

@@ -1,6 +1,7 @@
 #include "PhysicsWorld.h"
 #include "JoltContactListener.h"
 #include "JoltLayers.h"
+#include "JoltMesh.h"
 
 // Jolt requires its platform definitions before every other Jolt header.
 #include <Jolt/Jolt.h>
@@ -15,6 +16,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -72,9 +74,17 @@ class BlockingHit final : public JPH::ClosestHitCollisionCollector<JPH::CastShap
     glm::vec3 direction_;
 };
 
-JPH::ShapeRefC makeShape(const ColliderGeometry& collider)
+JPH::ShapeRefC makeShape(const ColliderGeometry& collider, const PhysicsMesh* mesh = nullptr)
 {
     using Shape = ColliderComponent::Shape;
+    if (collider.shape == Shape::Mesh)
+    {
+        if (!mesh)
+            throw std::invalid_argument("Mesh colliders require a cooked static shape");
+        if (collider.meshScale == glm::vec3(1))
+            return mesh->shape;
+        return new JPH::ScaledShape(mesh->shape, toJolt(collider.meshScale));
+    }
     if (collider.shape == Shape::Box)
     {
         const auto half = collider.size * 0.5f;
@@ -108,9 +118,11 @@ struct PhysicsWorld::Impl
     }
 };
 
+void initializeJolt() { static JoltLibrary library; }
+
 PhysicsWorld::PhysicsWorld(uint32_t capacity)
 {
-    static JoltLibrary library;
+    initializeJolt();
     impl_ = std::make_unique<Impl>(std::max(64u, capacity));
 }
 
@@ -118,9 +130,13 @@ PhysicsWorld::~PhysicsWorld() = default;
 
 PhysicsWorld::Body PhysicsWorld::createBody(Entity entity, const RigidBodyComponent& settings,
                                             const ColliderGeometry& collider,
-                                            const ColliderComponent& component)
+                                            const ColliderComponent& component,
+                                            const PhysicsMesh* mesh)
 {
     using Type = RigidBodyComponent::Type;
+    if (collider.shape == ColliderComponent::Shape::Mesh &&
+        (component.isTrigger || settings.type != Type::Static))
+        throw std::invalid_argument("Mesh colliders require a solid static body");
     if (component.isTrigger && settings.type == Type::Dynamic)
         throw std::invalid_argument("Dynamic body cannot be a trigger");
     // Active kinematic sensors also detect sleeping bodies and static geometry.
@@ -128,7 +144,7 @@ PhysicsWorld::Body PhysicsWorld::createBody(Entity entity, const RigidBodyCompon
     const auto motion = fixed                            ? JPH::EMotionType::Static
                         : settings.type == Type::Dynamic ? JPH::EMotionType::Dynamic
                                                          : JPH::EMotionType::Kinematic;
-    const auto shape = makeShape(collider);
+    const auto shape = makeShape(collider, mesh);
     JPH::BodyCreationSettings body(
         shape, toJolt(collider.pose.position), toJolt(collider.pose.rotation), motion,
         impl_->layers.intern(component.filter, fixed, component.isTrigger));
@@ -217,6 +233,8 @@ std::optional<ShapeCastHit> PhysicsWorld::shapeCast(const ColliderGeometry& shap
     JPH::ShapeCastSettings settings;
     settings.mUseShrunkenShapeAndConvexRadius = true;
     settings.mReturnDeepestPoint = true;
+    // Let Jolt reject internal edges that would snag a capsule crossing coplanar faces.
+    settings.mActiveEdgeMovementDirection = toJolt(displacement);
     BlockingHit collector(displacement / length);
     impl_->system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector,
                                                   {}, {}, JoltQueryFilter(impl_->layers, filter));
@@ -243,6 +261,38 @@ std::vector<OverlapHit> PhysicsWorld::overlap(const ColliderGeometry& shape,
             continue;
         const auto id = impl_->system.GetBodyInterface().GetUserData(hit.mBodyID2);
         result.push_back({Entity{uint32_t(id)}, surfaceNormal(hit), hit.mPenetrationDepth});
+    }
+    return result;
+}
+
+std::vector<glm::vec3> PhysicsWorld::nearbyTriangles(Body body, glm::vec3 center,
+                                                     float radius) const
+{
+    // Query the cooked BVH, never scan the full render mesh for a debug overlay.
+    constexpr int limit = 256;
+    const auto shape = impl_->system.GetBodyInterface().GetTransformedShape(JPH::BodyID(body.id));
+    const JPH::AABox area(toJolt(center - radius), toJolt(center + radius));
+    // ScaledShape is a decorator. Only the leaf supports triangle enumeration.
+    JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> leaves;
+    shape.CollectTransformedShapes(area, leaves);
+    std::vector<glm::vec3> result;
+    for (const auto& leaf : leaves.mHits)
+    {
+        JPH::TransformedShape::GetTrianglesContext context;
+        leaf.GetTrianglesStart(context, area, JPH::RVec3::sZero());
+        JPH::Float3 vertices[3 * limit];
+        const int count = leaf.GetTrianglesNext(context, limit, vertices);
+        // BVH leaves can extend outside the requested area.
+        for (int i = 0; i < 3 * count; i += 3)
+        {
+            const JPH::Vec3 a(vertices[i]), b(vertices[i + 1]), c(vertices[i + 2]);
+            JPH::AABox bounds;
+            bounds.Encapsulate(a);
+            bounds.Encapsulate(b);
+            bounds.Encapsulate(c);
+            if (area.Overlaps(bounds))
+                result.insert(result.end(), {fromJolt(a), fromJolt(b), fromJolt(c)});
+        }
     }
     return result;
 }

@@ -1,4 +1,5 @@
 #include "PhysicsSystem.h"
+#include "Physics/PhysicsShapeCache.h"
 #include "Scene/Scene.h"
 
 #include <algorithm>
@@ -25,7 +26,7 @@ ColliderGeometry geometry(const Scene& scene, Entity entity, const ColliderCompo
 }
 } // namespace
 
-PhysicsSystem::PhysicsSystem(const Scene& scene)
+PhysicsSystem::PhysicsSystem(const Scene& scene, const PhysicsShapeCache* shapes)
 {
     const auto count = scene.components<ColliderComponent>().size();
     if (!count)
@@ -49,10 +50,28 @@ PhysicsSystem::PhysicsSystem(const Scene& scene)
         const auto shape = geometry(scene, entity, *collider);
         // Retain the render scale and the offset between the pivot and shape center.
         const auto bodyToEntity = glm::inverse(poseMatrix(shape.pose)) * transforms.world(entity);
-        const auto handle = world_->createBody(entity, settings, shape, *collider);
+        const PhysicsMesh* mesh = nullptr;
+        if (collider->shape == ColliderComponent::Shape::Mesh)
+        {
+            const auto* model = scene.tryGet<ModelComponent>(entity);
+            const auto* entry = shapes && model ? shapes->find(model->asset().id) : nullptr;
+            if (!entry || !entry->mesh)
+                throw std::runtime_error(
+                    scene.entities().name(entity) + ": " +
+                    (entry && !entry->error.empty() ? entry->error : "Mesh collider not ready"));
+            mesh = entry->mesh.get();
+        }
+        const auto handle = world_->createBody(entity, settings, shape, *collider, mesh);
         bodies_.emplace(entity, handle);
         bindings_.push_back({entity, handle, bodyToEntity});
     }
+}
+
+std::vector<glm::vec3> PhysicsSystem::nearbyTriangles(Entity entity, glm::vec3 center,
+                                                      float radius) const
+{
+    const auto* body = bodies_.tryGet(entity);
+    return body ? world_->nearbyTriangles(*body, center, radius) : std::vector<glm::vec3>{};
 }
 
 std::optional<RaycastHit> PhysicsSystem::raycast(const Ray& ray, float maxDistance,

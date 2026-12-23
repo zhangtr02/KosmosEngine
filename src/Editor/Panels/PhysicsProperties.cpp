@@ -23,34 +23,43 @@ void fitCollider(ColliderComponent& collider, const Aabb& bounds)
     collider.height = std::max(size.y, 2.0f * collider.radius);
 }
 
-void drawShape(ColliderComponent& collider, const ModelComponent* model, bool character)
+void drawShape(ColliderComponent& collider, const ModelComponent* model, bool character,
+               bool allowMesh)
 {
-    constexpr const char* names[]{"Box", "Sphere", "Capsule"};
+    constexpr const char* names[]{"Box", "Sphere", "Capsule", "Mesh"};
     const auto& style = ImGui::GetStyle();
     const float fitWidth =
-        model ? ImGui::CalcTextSize("Fit").x + 2 * style.FramePadding.x + style.ItemSpacing.x
-              : 0.0f;
+        model && collider.shape != Shape::Mesh
+            ? ImGui::CalcTextSize("Fit").x + 2 * style.FramePadding.x + style.ItemSpacing.x
+            : 0.0f;
     ImGui::BeginDisabled(character);
     if (beginPropertyCombo({"Shape", "Local collision shape."}, "##Shape",
                            names[int(collider.shape)], fitWidth))
     {
-        for (auto shape : {Shape::Box, Shape::Sphere, Shape::Capsule})
-            if (ImGui::Selectable(names[int(shape)], shape == collider.shape) &&
+        for (auto shape : {Shape::Box, Shape::Sphere, Shape::Capsule, Shape::Mesh})
+            if (ImGui::Selectable(names[int(shape)], shape == collider.shape,
+                                  shape == Shape::Mesh && !allowMesh ? ImGuiSelectableFlags_Disabled
+                                                                     : 0) &&
                 shape != collider.shape)
             {
                 collider.shape = shape;
-                if (model)
+                if (shape == Shape::Mesh)
+                    collider.center = {};
+                else if (model)
                     fitCollider(collider, model->asset().bounds);
             }
         ImGui::EndCombo();
     }
-    if (model)
+    if (model && collider.shape != Shape::Mesh)
     {
         ImGui::SameLine();
         if (drawPropertyButton({"Fit", "Fit the collider to the model's rest bounds."}))
             fitCollider(collider, model->asset().bounds);
     }
     ImGui::EndDisabled();
+    if (collider.shape == Shape::Mesh)
+        return;
+
     drawNumber({{"Center", "Local offset from the object pivot."}, 0.0f, 0.0f, 0.01f, "%.3f"},
                collider.center.x, 3);
     if (collider.shape == Shape::Box)
@@ -140,7 +149,9 @@ void Editor::drawPhysicsProperties()
         for (auto type : {Type::Static, Type::Dynamic, Type::Kinematic})
         {
             const bool current = collider && type == (body ? body->type : Type::Static);
-            const bool disabled = collider && collider->isTrigger && type == Type::Dynamic;
+            const bool disabled =
+                collider && ((collider->isTrigger && type == Type::Dynamic) ||
+                             (collider->shape == Shape::Mesh && type != Type::Static));
             if (!ImGui::Selectable(types[int(type)], current,
                                    disabled ? ImGuiSelectableFlags_Disabled : 0) ||
                 current)
@@ -167,11 +178,29 @@ void Editor::drawPhysicsProperties()
 
     const auto before = *collider;
     ImGui::SeparatorText("Collider");
-    drawShape(*collider, model, character != nullptr);
+    const bool allowMesh = model && model->asset().scene->collisionMesh &&
+                           (!body || body->type == Type::Static) && !collider->isTrigger;
+    drawShape(*collider, model, character != nullptr, allowMesh);
+    if (collider->shape == Shape::Mesh && model)
+    {
+        const auto* entry = engine_.physicsShapes().find(model->asset().id);
+        if (entry && entry->mesh)
+        {
+            ImGui::Text("Triangles  %zu", entry->triangles);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Built in %.1f ms, %.2f MiB", entry->buildSeconds * 1000,
+                                  double(entry->bytes) / 1048576);
+        }
+        else if (entry && !entry->error.empty())
+            ImGui::TextWrapped("%s", entry->error.c_str());
+        else
+            ImGui::TextDisabled("Building...");
+    }
     if (!worldCollider(*collider, scene_.transforms().world(selected_)))
         ImGui::TextWrapped("Colliders require nonzero scale and no shear.");
 
-    ImGui::BeginDisabled(character || (body && body->type == Type::Dynamic));
+    ImGui::BeginDisabled(character || collider->shape == Shape::Mesh ||
+                         (body && body->type == Type::Dynamic));
     drawPropertyCheckbox(
         {"Trigger", "Detect overlaps without blocking. Requires Static or Kinematic."},
         collider->isTrigger);

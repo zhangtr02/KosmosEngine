@@ -3,8 +3,9 @@
 
 #include <algorithm>
 
-PlaySession::PlaySession(const Scene& source, const CameraView& fallback)
-    : scene_(source.clone()), physics_(scene_)
+PlaySession::PlaySession(const Scene& source, const CameraView& fallback,
+                         const PhysicsShapeCache* shapes)
+    : scene_(source.clone()), physics_(scene_, shapes)
 {
     if (!scene_.mainCamera())
     {

@@ -8,6 +8,8 @@
 #include <memory>
 #include <vector>
 
+struct PhysicsMesh;
+
 // Jolt types and allocations stay behind this boundary. Handles live for one world only.
 class PhysicsWorld
 {
@@ -22,7 +24,9 @@ class PhysicsWorld
     explicit PhysicsWorld(uint32_t capacity);
     ~PhysicsWorld();
     Body createBody(Entity entity, const RigidBodyComponent& settings,
-                    const ColliderGeometry& collider, const ColliderComponent& component);
+                    const ColliderGeometry& collider, const ColliderComponent& component,
+                    const PhysicsMesh* mesh = nullptr);
+    std::vector<glm::vec3> nearbyTriangles(Body body, glm::vec3 center, float radius) const;
     void removeBody(Body body);
     void setStaticPose(Body body, const BodyPose& pose);
     void moveKinematic(Body body, const BodyPose& pose, float dt);

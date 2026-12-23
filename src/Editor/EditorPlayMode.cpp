@@ -11,8 +11,9 @@ void Editor::drawPlayControls()
 {
     auto* play = engine_.playSession();
     const bool paused = play && play->paused();
-    const bool ready = !play && !assetLoader_.isLoading() && !sceneJustLoaded_ && !focusScene_ &&
-                       !gizmo_.dragging() && !navigating() && !ImGui::GetIO().WantTextInput &&
+    const bool ready = !play && !buildingColliders_ && !assetLoader_.isLoading() &&
+                       !sceneJustLoaded_ && !focusScene_ && !gizmo_.dragging() && !navigating() &&
+                       !ImGui::GetIO().WantTextInput &&
                        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 
     // Keep all four targets in the same place across mode changes.

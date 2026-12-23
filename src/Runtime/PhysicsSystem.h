@@ -6,12 +6,14 @@
 #include <vector>
 
 class Scene;
+class PhysicsShapeCache;
 
 // Bind a play scene to one physics world. Bodies are created from the authored snapshot.
 class PhysicsSystem
 {
   public:
-    explicit PhysicsSystem(const Scene& scene);
+    explicit PhysicsSystem(const Scene& scene, const PhysicsShapeCache* shapes = nullptr);
+    std::vector<glm::vec3> nearbyTriangles(Entity entity, glm::vec3 center, float radius) const;
     void syncBodies(const Scene& scene, float dt);
     void moveKinematic(Entity entity, const BodyPose& target, float dt);
     void step(Scene& scene, float dt);

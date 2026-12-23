@@ -15,13 +15,26 @@ std::optional<ColliderGeometry> worldCollider(const ColliderComponent& collider,
             return {};
         axes[i] /= scale[i];
     }
-    // A rigid shape cannot represent shear. All three primitives are mirror symmetric.
+    // A rigid shape cannot represent shear.
     if (std::abs(glm::dot(axes[0], axes[1])) > 1e-4f ||
         std::abs(glm::dot(axes[1], axes[2])) > 1e-4f ||
         std::abs(glm::dot(axes[2], axes[0])) > 1e-4f)
         return {};
-    if (glm::determinant(axes) < 0)
+    const auto translation = glm::vec3(world[3]);
+    if (glm::any(glm::isnan(translation)) || glm::any(glm::isinf(translation)))
+        return {};
+    const bool mirrored = glm::determinant(axes) < 0;
+    if (mirrored)
         axes[0] = -axes[0];
+
+    if (collider.shape == ColliderComponent::Shape::Mesh)
+    {
+        // Mesh vertices already include their offset from the model pivot.
+        if (mirrored)
+            scale.x = -scale.x;
+        return ColliderGeometry{
+            {translation, glm::normalize(glm::quat_cast(axes))}, collider.shape, {}, 0, 0, scale};
+    }
 
     const auto position = glm::vec3(world * glm::vec4(collider.center, 1));
     // Preserve circular cross sections even under non-uniform scaling.

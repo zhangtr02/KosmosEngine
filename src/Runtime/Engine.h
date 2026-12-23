@@ -2,6 +2,7 @@
 
 #include "AssetLoader.h"
 #include "Core/CameraSettings.h"
+#include "Physics/PhysicsShapeCache.h"
 #include "PlaySession.h"
 #include "Renderer/Renderer.h"
 #include <optional>
@@ -18,6 +19,8 @@ class Engine
     Scene& scene() { return scene_; }
     Scene& activeScene() { return play_ ? play_->scene() : scene_; }
     PlaySession* playSession() { return play_ ? &*play_ : nullptr; }
+    const PhysicsShapeCache& physicsShapes() const { return shapes_; }
+    bool preparePhysics();
     void startPlay(const CameraView& fallback);
     void stopPlay();
     AssetManager& assets() { return assets_; }
@@ -36,6 +39,7 @@ class Engine
 
   private:
     Renderer renderer_;
+    PhysicsShapeCache shapes_;
     AssetManager assets_;
     Scene scene_;
     std::optional<PlaySession> play_;

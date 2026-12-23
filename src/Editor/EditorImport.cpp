@@ -41,6 +41,18 @@ const char* importStageLabel(ImportStage stage)
     return "Working";
 }
 
+void drawSpinner(float scale)
+{
+    const float height = ImGui::GetFrameHeight();
+    const auto cursor = ImGui::GetCursorScreenPos();
+    const float angle = static_cast<float>(ImGui::GetTime()) * 5.0f;
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->PathArcTo({cursor.x + 7.0f * scale, cursor.y + height * 0.5f}, 5.0f * scale, angle,
+                    angle + 4.6f);
+    draw->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark), 0, 2.0f * scale);
+    ImGui::Dummy({14.0f * scale, height});
+    ImGui::SameLine();
+}
 } // namespace
 
 fs::path Editor::chooseFile(FileAction action)
@@ -143,10 +155,11 @@ void Editor::showImportResult(const char* result)
     importNoticeUntil_ = ImGui::GetTime() + 2.5;
 }
 
-void Editor::drawImportNotification(float right, float bottom, float scale)
+void Editor::drawNotifications(float right, float bottom, float scale)
 {
     const bool importing = assetLoader_.isLoading();
-    if (!importing && ImGui::GetTime() >= importNoticeUntil_)
+    const bool showImport = importing || ImGui::GetTime() < importNoticeUntil_;
+    if (!showImport && !buildingColliders_)
         return;
 
     ImGui::SetNextWindowPos({right, bottom}, ImGuiCond_Always, {1.0f, 1.0f});
@@ -156,38 +169,41 @@ void Editor::drawImportNotification(float right, float bottom, float scale)
                            ImGuiWindowFlags_NoFocusOnAppearing;
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.045f, 0.058f, 0.077f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.15f, 0.21f, 0.30f, 1.0f));
-    if (ImGui::Begin("##ImportNotification", nullptr, flags))
+    if (ImGui::Begin("##Notifications", nullptr, flags))
     {
-        const bool stopping = importing && assetLoader_.isCanceling();
-        if (importing)
+        if (showImport)
         {
-            const float height = ImGui::GetFrameHeight();
-            const auto cursor = ImGui::GetCursorScreenPos();
-            const float angle = static_cast<float>(ImGui::GetTime()) * 5.0f;
-            auto* draw = ImGui::GetWindowDrawList();
-            draw->PathArcTo({cursor.x + 7.0f * scale, cursor.y + height * 0.5f}, 5.0f * scale,
-                            angle, angle + 4.6f);
-            draw->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark), 0, 2.0f * scale);
-            ImGui::Dummy({14.0f * scale, height});
-            ImGui::SameLine();
+            const bool stopping = importing && assetLoader_.isCanceling();
+            if (importing)
+                drawSpinner(scale);
+            ImGui::AlignTextToFramePadding();
+            const char* activity = openingScene_.empty() ? "Importing" : "Opening scene";
+            ImGui::TextUnformatted(importing ? (stopping ? "Canceling..." : activity)
+                                             : importResult_);
+            if (importing)
+            {
+                const auto& style = ImGui::GetStyle();
+                const float buttonWidth =
+                    ImGui::CalcTextSize("Cancel").x + style.FramePadding.x * 2.0f;
+                ImGui::SameLine(ImGui::GetWindowWidth() - style.WindowPadding.x - buttonWidth);
+                ImGui::BeginDisabled(stopping);
+                if (ImGui::Button("Cancel"))
+                    assetLoader_.cancel();
+                ImGui::EndDisabled();
+            }
+            if (!importName_.empty())
+                ImGui::TextWrapped("%s", importName_.c_str());
+            if (importing && !stopping)
+                ImGui::TextDisabled("%s", importStageLabel(assetLoader_.stage()));
         }
-        ImGui::AlignTextToFramePadding();
-        const char* activity = openingScene_.empty() ? "Importing" : "Opening scene";
-        ImGui::TextUnformatted(importing ? (stopping ? "Canceling..." : activity) : importResult_);
-        if (importing)
+        if (buildingColliders_)
         {
-            const auto& style = ImGui::GetStyle();
-            const float buttonWidth = ImGui::CalcTextSize("Cancel").x + style.FramePadding.x * 2.0f;
-            ImGui::SameLine(ImGui::GetWindowWidth() - style.WindowPadding.x - buttonWidth);
-            ImGui::BeginDisabled(stopping);
-            if (ImGui::Button("Cancel"))
-                assetLoader_.cancel();
-            ImGui::EndDisabled();
+            if (showImport)
+                ImGui::Separator();
+            drawSpinner(scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Building mesh colliders");
         }
-        if (!importName_.empty())
-            ImGui::TextWrapped("%s", importName_.c_str());
-        if (importing && !stopping)
-            ImGui::TextDisabled("%s", importStageLabel(assetLoader_.stage()));
     }
     ImGui::End();
     ImGui::PopStyleColor(2);

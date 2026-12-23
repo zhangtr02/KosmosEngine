@@ -18,6 +18,7 @@ struct ColliderGeometry
     glm::vec3 size;
     float radius;
     float halfCylinder;
+    glm::vec3 meshScale{1};
 };
 
 std::optional<ColliderGeometry> worldCollider(const ColliderComponent& collider,

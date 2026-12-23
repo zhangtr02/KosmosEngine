@@ -9,6 +9,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -65,8 +66,11 @@ struct SkinJoint
     uint32_t morphNode = noParentNode;
 };
 
+struct CollisionMesh;
+
 struct ModelScene
 {
+    std::shared_ptr<const CollisionMesh> collisionMesh;
     std::vector<std::string> materialVariants;
     std::vector<SceneNode> nodes; // Parents precede their children.
     std::vector<glm::mat4> restWorld;

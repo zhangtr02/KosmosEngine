@@ -228,6 +228,13 @@ ColliderComponent readCollider(const Json& item)
         if (glm::any(glm::lessThan(collider.size, glm::vec3(0.001f))))
             throw std::runtime_error("Invalid box size");
     }
+    else if (shape == "mesh")
+    {
+        if (!item.contains("model") || collider.isTrigger)
+            throw std::runtime_error("Mesh collider requires a model and cannot be a trigger");
+        collider.shape = ColliderComponent::Shape::Mesh;
+        collider.center = {};
+    }
     else if (shape == "sphere" || shape == "capsule")
     {
         collider.shape = shape == "sphere" ? ColliderComponent::Shape::Sphere
@@ -256,11 +263,14 @@ Json describeRigidBody(const RigidBodyComponent& body)
 Json describeCollider(const ColliderComponent& collider)
 {
     using Shape = ColliderComponent::Shape;
-    const auto shape = collider.shape == Shape::Box       ? "box"
+    const auto shape = collider.shape == Shape::Mesh      ? "mesh"
+                       : collider.shape == Shape::Box     ? "box"
                        : collider.shape == Shape::Capsule ? "capsule"
                                                           : "sphere";
     const auto center = collider.center;
-    Json data{{"shape", shape}, {"center", {center.x, center.y, center.z}}};
+    Json data{{"shape", shape}};
+    if (collider.shape != Shape::Mesh)
+        data["center"] = {center.x, center.y, center.z};
     data["isTrigger"] = collider.isTrigger;
     data["layer"] = collider.filter.layer;
     data["mask"] = collider.filter.mask;
@@ -268,7 +278,7 @@ Json describeCollider(const ColliderComponent& collider)
                         {"restitution", collider.material.restitution}};
     if (collider.shape == Shape::Box)
         data["size"] = {collider.size.x, collider.size.y, collider.size.z};
-    else
+    else if (collider.shape != Shape::Mesh)
     {
         data["radius"] = collider.radius;
         if (collider.shape == Shape::Capsule)
@@ -507,6 +517,9 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
         {
             const auto body = readRigidBody(section(item, "rigidBody"));
             const auto* collider = scene.tryGet<ColliderComponent>(entity);
+            if (collider && collider->shape == ColliderComponent::Shape::Mesh &&
+                body.type != RigidBodyComponent::Type::Static)
+                throw std::runtime_error("Mesh collider must be static: " + name);
             if (collider && collider->isTrigger && body.type == RigidBodyComponent::Type::Dynamic)
                 throw std::runtime_error("Dynamic body cannot be a trigger: " + name);
             scene.add<RigidBodyComponent>(entity, body);
