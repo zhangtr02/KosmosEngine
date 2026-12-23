@@ -186,6 +186,88 @@ void checkTransform(const glm::mat4& matrix)
         throw std::runtime_error("Invalid or singular scene transform");
 }
 
+RigidBodyComponent readRigidBody(const Json& data)
+{
+    RigidBodyComponent body;
+    const auto type = data.at("type").get<std::string>();
+    if (type == "dynamic")
+        body.type = RigidBodyComponent::Type::Dynamic;
+    else if (type == "kinematic")
+        body.type = RigidBodyComponent::Type::Kinematic;
+    else if (type != "static")
+        throw std::runtime_error("Unknown rigid body type: " + type);
+    readSetting(data, "mass", body.mass, 0.001f, 1e6f);
+    return body;
+}
+
+ColliderComponent readCollider(const Json& item)
+{
+    const auto& data = section(item, "collider");
+    ColliderComponent collider;
+    // Older scenes stored contact properties on the rigid body.
+    const auto& legacy = section(item, "rigidBody");
+    const auto& material = section(data, "material");
+    readSetting(material.contains("friction") ? material : legacy, "friction",
+                collider.material.friction, 0, 1);
+    readSetting(material.contains("restitution") ? material : legacy, "restitution",
+                collider.material.restitution, 0, 1);
+
+    const auto shape = data.at("shape").get<std::string>();
+    if (data.contains("center"))
+        collider.center = readVector(data.at("center"));
+    if (shape == "box")
+    {
+        if (data.contains("size"))
+            collider.size = readVector(data.at("size"));
+        if (glm::any(glm::lessThan(collider.size, glm::vec3(0.001f))))
+            throw std::runtime_error("Invalid box size");
+    }
+    else if (shape == "sphere" || shape == "capsule")
+    {
+        collider.shape = shape == "sphere" ? ColliderComponent::Shape::Sphere
+                                           : ColliderComponent::Shape::Capsule;
+        readSetting(data, "radius", collider.radius, 0.001f);
+        if (shape == "capsule")
+        {
+            collider.height = std::max(collider.height, 2 * collider.radius);
+            readSetting(data, "height", collider.height, 2 * collider.radius);
+        }
+    }
+    else
+        throw std::runtime_error("Unknown collider shape: " + shape);
+    return collider;
+}
+
+Json describeRigidBody(const RigidBodyComponent& body)
+{
+    using Type = RigidBodyComponent::Type;
+    const auto type = body.type == Type::Dynamic     ? "dynamic"
+                      : body.type == Type::Kinematic ? "kinematic"
+                                                     : "static";
+    return {{"type", type}, {"mass", body.mass}};
+}
+
+Json describeCollider(const ColliderComponent& collider)
+{
+    using Shape = ColliderComponent::Shape;
+    const auto shape = collider.shape == Shape::Box       ? "box"
+                       : collider.shape == Shape::Capsule ? "capsule"
+                                                          : "sphere";
+    const auto center = collider.center;
+    Json data{{"shape", shape}, {"center", {center.x, center.y, center.z}}};
+    data["material"] = {{"friction", collider.material.friction},
+                        {"restitution", collider.material.restitution}};
+    if (collider.shape == Shape::Box)
+        data["size"] = {collider.size.x, collider.size.y, collider.size.z};
+    else
+    {
+        data["radius"] = collider.radius;
+        if (collider.shape == Shape::Capsule)
+            data["height"] = collider.height;
+    }
+    return data;
+}
+
 LightComponent readLight(const Json& data)
 {
     LightComponent light;
@@ -293,6 +375,10 @@ Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPat
                 {"clip", animator->clipIndex()}, {"state", state}, {"time", animator->time()}};
         }
     }
+    if (const auto* body = scene.tryGet<RigidBodyComponent>(entity))
+        item["rigidBody"] = describeRigidBody(*body);
+    if (const auto* collider = scene.tryGet<ColliderComponent>(entity))
+        item["collider"] = describeCollider(*collider);
     if (const auto* light = scene.tryGet<LightComponent>(entity))
         item["light"] = describeLight(*light);
     if (const auto* camera = scene.tryGet<CameraComponent>(entity))
@@ -402,6 +488,10 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
         }
         else if (item.contains("animation") || item.contains("materialVariant"))
             throw std::runtime_error("Missing model on " + name);
+        if (item.contains("collider"))
+            scene.add<ColliderComponent>(entity, readCollider(item));
+        if (item.contains("rigidBody"))
+            scene.add<RigidBodyComponent>(entity, readRigidBody(section(item, "rigidBody")));
         if (item.contains("camera"))
             scene.add<CameraComponent>(entity, readCamera(section(item, "camera")));
         if (item.contains("cameraController"))

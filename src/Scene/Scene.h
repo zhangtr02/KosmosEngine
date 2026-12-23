@@ -5,8 +5,10 @@
 #include "EntityManager.h"
 #include "Scene/Components/CameraComponent.h"
 #include "Scene/Components/CameraControllerComponent.h"
+#include "Scene/Components/ColliderComponent.h"
 #include "Scene/Components/LightComponent.h"
 #include "Scene/Components/ModelComponent.h"
+#include "Scene/Components/RigidBodyComponent.h"
 #include "Scene/Systems/TransformSystem.h"
 #include <stdexcept>
 #include <tuple>
@@ -36,6 +38,9 @@ class Scene
         if constexpr (std::is_same_v<T, CameraControllerComponent>)
             if (!tryGet<CameraComponent>(entity))
                 throw std::invalid_argument("Camera controller requires a camera");
+        if constexpr (std::is_same_v<T, RigidBodyComponent>)
+            if (!tryGet<ColliderComponent>(entity))
+                throw std::invalid_argument("Rigid body requires a collider");
         if (!entities_.isAlive(entity))
             throw std::invalid_argument("Invalid scene entity");
         return std::get<ComponentMap<T>>(components_).emplace(entity, std::forward<Args>(args)...);
@@ -43,6 +48,8 @@ class Scene
     template <typename T> void remove(Entity entity)
     {
         std::get<ComponentMap<T>>(components_).remove(entity);
+        if constexpr (std::is_same_v<T, ColliderComponent>)
+            remove<RigidBodyComponent>(entity);
         if constexpr (std::is_same_v<T, CameraComponent>)
         {
             remove<CameraControllerComponent>(entity);
@@ -73,6 +80,7 @@ class Scene
     TransformSystem transforms_;
     // Register optional components here. Destruction visits all registered maps.
     std::tuple<ComponentMap<ModelComponent>, ComponentMap<LightComponent>,
-               ComponentMap<CameraComponent>, ComponentMap<CameraControllerComponent>>
+               ComponentMap<CameraComponent>, ComponentMap<CameraControllerComponent>,
+               ComponentMap<RigidBodyComponent>, ComponentMap<ColliderComponent>>
         components_;
 };

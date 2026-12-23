@@ -211,6 +211,7 @@ void Editor::drawDetailsPanel(bool& editingLightAngle)
         if (auto* light = scene_.tryGet<LightComponent>(entity);
             light && drawLightProperties(*light, editingLightAngle))
             dirty_ = true;
+        drawPhysicsProperties();
     }
     else
     {

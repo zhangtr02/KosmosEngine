@@ -50,6 +50,7 @@ class Editor
     bool navigating() const { return navigation_ != Navigation::Idle; }
     bool routePlayInput(const PlaySession& play, const Input& input, bool hovered);
     bool canScaleSelection() const;
+    void drawColliderGizmo(const EditorViewport& view) const;
     Entity drawCameraGizmos(const EditorViewport& view, bool acceptsInput) const;
     Entity drawLightGizmos(const EditorViewport& view, bool acceptsInput, bool editingAngle) const;
     void renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel);
@@ -70,6 +71,7 @@ class Editor
     void drawAssetsPanel(float aspect);
     void drawInspector(bool& editingLightAngle);
     void drawDetailsPanel(bool& editingLightAngle);
+    void drawPhysicsProperties();
     void drawModelProperties(ModelComponent& model);
     void drawAnimationControls(Animator& animator);
     void drawRenderingSettings();

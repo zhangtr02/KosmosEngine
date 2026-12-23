@@ -1,0 +1,23 @@
+#pragma once
+
+#include "Scene/PhysicsMaterial.h"
+#include <glm/vec3.hpp>
+
+// Local dimensions. Box size and capsule height are full lengths, including the caps.
+struct ColliderComponent
+{
+    enum class Shape
+    {
+        Box,
+        Sphere,
+        Capsule
+    };
+    Shape shape = Shape::Box;
+    glm::vec3 center{};
+    glm::vec3 size{1.0f};
+    float radius = 0.5f;
+    float height = 2.0f;
+    PhysicsMaterial material;
+
+    bool operator==(const ColliderComponent&) const = default;
+};

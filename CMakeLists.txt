@@ -7,6 +7,7 @@ find_package(draco CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
+find_package(Jolt CONFIG REQUIRED)
 find_package(meshoptimizer CONFIG REQUIRED)
 find_package(mikktspace CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -70,13 +71,16 @@ add_library(KosmosInput STATIC
 target_link_libraries(KosmosInput PUBLIC KosmosCore PRIVATE glfw)
 
 add_library(KosmosScene STATIC
-    src/Scene/Components/CameraControllerComponent.h
     src/Scene/Components/CameraComponent.h
+    src/Scene/Components/CameraControllerComponent.h
+    src/Scene/Components/ColliderComponent.h
     src/Scene/Components/LightComponent.h
     src/Scene/Components/ModelComponent.h
+    src/Scene/Components/RigidBodyComponent.h
     src/Scene/Components/TransformComponent.h
     src/Scene/ComponentMap.h
     src/Scene/EditorCameraState.h
+    src/Scene/PhysicsMaterial.h
     src/Scene/Entity.h
     src/Scene/EntityManager.cpp src/Scene/EntityManager.h
     src/Scene/Scene.cpp src/Scene/Scene.h
@@ -87,6 +91,12 @@ add_library(KosmosScene STATIC
     src/Scene/Systems/TransformSystem.cpp src/Scene/Systems/TransformSystem.h
 )
 target_link_libraries(KosmosScene PUBLIC KosmosAnimation PRIVATE nlohmann_json::nlohmann_json)
+
+add_library(KosmosPhysics STATIC
+    src/Physics/ColliderGeometry.cpp src/Physics/ColliderGeometry.h
+    src/Physics/PhysicsWorld.cpp src/Physics/PhysicsWorld.h
+)
+target_link_libraries(KosmosPhysics PUBLIC KosmosScene PRIVATE Jolt::Jolt)
 
 add_library(KosmosRenderer STATIC
     src/Renderer/FrameGraph/FrameGraph.cpp src/Renderer/FrameGraph/FrameGraph.h
@@ -133,10 +143,11 @@ add_library(KosmosRuntime STATIC
     src/Runtime/CameraControllerSystem.cpp src/Runtime/CameraControllerSystem.h
     src/Runtime/Engine.cpp src/Runtime/Engine.h
     src/Runtime/FreeFlightController.cpp src/Runtime/FreeFlightController.h
+    src/Runtime/PhysicsSystem.cpp src/Runtime/PhysicsSystem.h
     src/Runtime/PlaySession.cpp src/Runtime/PlaySession.h
     src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
 )
-target_link_libraries(KosmosRuntime PUBLIC KosmosInput KosmosScene KosmosRenderer)
+target_link_libraries(KosmosRuntime PUBLIC KosmosInput KosmosScene KosmosPhysics KosmosRenderer)
 
 add_executable(KosmosEditor
     src/Editor/Editor.cpp src/Editor/Editor.h
@@ -146,12 +157,14 @@ add_executable(KosmosEditor
     src/Editor/EditorScene.cpp
     src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
     src/Editor/Gizmos/CameraGizmo.cpp
+    src/Editor/Gizmos/ColliderGizmo.cpp
     src/Editor/Gizmos/LightGizmo.cpp
     src/Editor/Gizmos/TransformGizmo.cpp src/Editor/Gizmos/TransformGizmo.h
     src/Editor/main.cpp
     src/Editor/Panels/AssetsPanel.cpp
     src/Editor/Panels/DetailsPanel.cpp
     src/Editor/Panels/PerformancePanel.cpp
+    src/Editor/Panels/PhysicsProperties.cpp
     src/Editor/Panels/PropertyWidgets.h
     src/Editor/Panels/ScenePanel.cpp
 )
@@ -161,7 +174,7 @@ target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
-foreach(TARGET IN ITEMS KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosRenderer KosmosRuntime KosmosEditor)
+foreach(TARGET IN ITEMS KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosPhysics KosmosRenderer KosmosRuntime KosmosEditor)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)

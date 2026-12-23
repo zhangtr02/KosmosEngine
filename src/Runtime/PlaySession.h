@@ -2,6 +2,7 @@
 
 #include "CameraControllerSystem.h"
 #include "Input/Input.h"
+#include "PhysicsSystem.h"
 #include "Scene/Scene.h"
 #include <cstdint>
 #include <optional>
@@ -27,6 +28,7 @@ class PlaySession
     void releaseInput();
 
     Scene scene_;
+    PhysicsSystem physics_;
     std::optional<Input> pendingInput_;
     CameraControllerSystem cameras_;
     double accumulator_ = 0;

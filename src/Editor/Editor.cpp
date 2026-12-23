@@ -281,7 +281,6 @@ bool Editor::frame(float deltaTime)
     }
     const bool wasDirty = dirty_;
     const bool opening = !openingScene_.empty();
-    const bool switching = wasPlaying != (engine_.playSession() != nullptr);
     const auto layout = panelLayout(io.DisplaySize, uiScale);
     const auto& [viewStart, viewSize] = layout.viewport;
     const ImVec2 viewEnd(viewStart.x + viewSize.x, viewStart.y + viewSize.y);
@@ -292,24 +291,35 @@ bool Editor::frame(float deltaTime)
     const float aspect = float(viewport.extent.width) / float(viewport.extent.height);
     const bool hovered =
         !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
-    if (switching)
-    {
-        stopNavigation();
-        input_.reset();
-    }
     const auto* play = engine_.playSession();
     // Show the exact loaded or restored pose before advancing the new scene.
-    if (!sceneJustLoaded_ && !switching)
+    if (!sceneJustLoaded_ && wasPlaying == (play != nullptr))
     {
         const bool gameInput = play && routePlayInput(*play, input, hovered);
-        engine_.update(deltaTime, gameInput ? &input : nullptr);
+        try
+        {
+            engine_.update(deltaTime, gameInput ? &input : nullptr);
+        }
+        catch (const std::exception& error)
+        {
+            if (!play)
+                throw;
+            error_ = error.what();
+            engine_.stopPlay();
+            play = nullptr;
+        }
     }
     sceneJustLoaded_ = false;
     if (play && !play->scene().mainCamera())
     {
-        input_.capture(false);
         engine_.stopPlay();
         play = nullptr;
+    }
+    const bool switching = wasPlaying != (play != nullptr);
+    if (switching)
+    {
+        stopNavigation();
+        input_.reset();
     }
     if (focusScene_)
     {
@@ -397,6 +407,7 @@ bool Editor::frame(float deltaTime)
     ImGui::EndDisabled();
     if (!play && !previewCamera_)
     {
+        drawColliderGizmo(view);
         const bool allowGizmo = gizmoInput && !gizmo_.dragging();
         const auto light = drawLightGizmos(view, allowGizmo, editingLightAngle);
         const auto camera = drawCameraGizmos(view, allowGizmo);

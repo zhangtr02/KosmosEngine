@@ -3,7 +3,8 @@
 
 #include <algorithm>
 
-PlaySession::PlaySession(const Scene& source, const CameraView& fallback) : scene_(source.clone())
+PlaySession::PlaySession(const Scene& source, const CameraView& fallback)
+    : scene_(source.clone()), physics_(scene_)
 {
     if (!scene_.mainCamera())
     {
@@ -34,6 +35,7 @@ void PlaySession::tick()
         cameras_.update(scene_, *pendingInput_, dt);
         pendingInput_->clearTransient();
     }
+    physics_.update(scene_, dt);
     scene_.update(dt);
     ++ticks_;
 }

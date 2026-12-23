@@ -79,26 +79,28 @@ void Editor::drawPlayControls()
     const bool stop = toolbarButton(Icon::Stop, "##Stop", "Stop (Esc)", play != nullptr, width);
     ImGui::PopStyleColor();
 
-    if (play)
+    try
     {
-        if (stop || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            engine_.stopPlay();
-        else if (pause || ImGui::IsKeyPressed(ImGuiKey_P, false))
-            play->setPaused(!paused);
-        else if (step)
-            play->step();
-    }
-    else if (ready && (start || ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal)))
-    {
-        try
+        if (play)
+        {
+            if (stop || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                engine_.stopPlay();
+            else if (pause || ImGui::IsKeyPressed(ImGuiKey_P, false))
+                play->setPaused(!paused);
+            else if (step)
+                play->step();
+        }
+        else if (ready && (start || ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal)))
         {
             engine_.startPlay(activeView());
             pickPress_.reset();
+            error_.clear();
         }
-        catch (const std::exception& error)
-        {
-            error_ = error.what();
-        }
+    }
+    catch (const std::exception& error)
+    {
+        engine_.stopPlay();
+        error_ = error.what();
     }
 }
 

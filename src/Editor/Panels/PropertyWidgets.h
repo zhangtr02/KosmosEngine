@@ -86,9 +86,12 @@ inline void drawPropertyCheckbox(const Property& property, bool& value)
     ImGui::PopID();
 }
 
-inline bool beginPropertyCombo(const Property& property, const char* id, const char* preview)
+inline bool beginPropertyCombo(const Property& property, const char* id, const char* preview,
+                               float trailingWidth = 0.0f)
 {
-    drawPropertyLabel(property, ImGui::GetFontSize() * 6.0f);
+    drawPropertyLabel(property, ImGui::GetFontSize() * 6.0f + trailingWidth);
+    if (trailingWidth > 0)
+        ImGui::SetNextItemWidth(-trailingWidth);
     const bool open = ImGui::BeginCombo(id, preview);
     if (!open)
         drawPropertyTooltip(property);
