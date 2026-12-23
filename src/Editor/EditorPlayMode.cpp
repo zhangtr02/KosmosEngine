@@ -1,58 +1,11 @@
 #include "Editor.h"
+#include "Editor/EditorWidgets.h"
+#include "Editor/Icons.h"
 #include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
 #include <exception>
 #include <imgui.h>
-
-namespace
-{
-enum class Icon
-{
-    Play,
-    Pause,
-    Step,
-    Stop
-};
-
-// Draw at the current DPI without requiring an icon font.
-bool toolbarButton(Icon icon, const char* id, const char* tooltip, bool enabled, float width)
-{
-    ImGui::BeginDisabled(!enabled);
-    const bool clicked = ImGui::Button(id, {width, 0});
-    const auto origin = ImGui::GetItemRectMin();
-    const float x = origin.x + width * 0.5f;
-    const float y = origin.y + ImGui::GetFrameHeight() * 0.5f;
-    const float r = ImGui::GetFontSize() * 0.32f;
-    auto* draw = ImGui::GetWindowDrawList();
-    ImU32 color = ImGui::GetColorU32(enabled ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-    if (enabled && icon == Icon::Play)
-        color = IM_COL32(55, 195, 93, 255);
-    if (enabled && icon == Icon::Stop)
-        color = IM_COL32(235, 61, 53, 255);
-    switch (icon)
-    {
-    case Icon::Play:
-        draw->AddTriangleFilled({x - r * 0.7f, y - r}, {x + r, y}, {x - r * 0.7f, y + r}, color);
-        break;
-    case Icon::Pause:
-        draw->AddRectFilled({x - r * 0.8f, y - r}, {x - r * 0.25f, y + r}, color);
-        draw->AddRectFilled({x + r * 0.25f, y - r}, {x + r * 0.8f, y + r}, color);
-        break;
-    case Icon::Step:
-        draw->AddTriangleFilled({x - r, y - r}, {x + r * 0.35f, y}, {x - r, y + r}, color);
-        draw->AddRectFilled({x + r * 0.55f, y - r}, {x + r, y + r}, color);
-        break;
-    case Icon::Stop:
-        draw->AddRectFilled({x - r, y - r}, {x + r, y + r}, color, r * 0.2f);
-        break;
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
-        ImGui::SetTooltip("%s", tooltip);
-    ImGui::EndDisabled();
-    return clicked;
-}
-} // namespace
 
 void Editor::drawPlayControls()
 {
@@ -64,21 +17,18 @@ void Editor::drawPlayControls()
 
     // Keep all four targets in the same place across mode changes.
     const auto& style = ImGui::GetStyle();
-    const float width = ImGui::GetFrameHeight() * 1.2f;
+    const float width = EditorWidgets::iconButtonWidth();
     const float right = ImGui::GetWindowWidth() - style.WindowPadding.x;
     ImGui::SetCursorPosX(
         std::max(ImGui::GetCursorPosX(), right - 4 * width - 3 * style.ItemSpacing.x));
-    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
-    const bool start = toolbarButton(Icon::Play, "##Play", "Play (F5)", ready, width);
-    if (paused)
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(16, 49, 93, 255));
-    const bool pause = toolbarButton(Icon::Pause, "##Pause", paused ? "Resume (P)" : "Pause (P)",
-                                     play != nullptr, width);
-    if (paused)
-        ImGui::PopStyleColor();
-    const bool step = toolbarButton(Icon::Step, "##Step", "Step", paused, width);
-    const bool stop = toolbarButton(Icon::Stop, "##Stop", "Stop (Esc)", play != nullptr, width);
-    ImGui::PopStyleColor();
+    using EditorWidgets::iconButton;
+    const bool start = iconButton(Icons::Play, "Play (F5)",
+                                  {.enabled = ready, .tint = IM_COL32(83, 207, 123, 255)});
+    const bool pause = iconButton(Icons::Pause, paused ? "Resume (P)" : "Pause (P)",
+                                  {.enabled = play != nullptr, .selected = paused});
+    const bool step = iconButton(Icons::Step, "Step", {.enabled = paused});
+    const bool stop = iconButton(Icons::Stop, "Stop (Esc)",
+                                 {.enabled = play != nullptr, .tint = IM_COL32(234, 92, 92, 255)});
 
     try
     {

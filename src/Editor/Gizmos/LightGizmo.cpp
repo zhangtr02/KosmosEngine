@@ -1,4 +1,6 @@
 #include "Editor/Editor.h"
+#include "Editor/EditorWidgets.h"
+#include "Editor/Icons.h"
 
 #include <cmath>
 #include <glm/gtc/constants.hpp>
@@ -6,10 +8,8 @@
 
 namespace
 {
-constexpr ImU32 selectedColor = IM_COL32(255, 197, 72, 255);
 constexpr ImU32 outerColor = IM_COL32(255, 207, 106, 128);
 constexpr ImU32 innerColor = IM_COL32(255, 207, 106, 72);
-constexpr ImU32 outline = IM_COL32(20, 24, 32, 235);
 
 ImVec2 point(glm::vec2 v) { return {v.x, v.y}; }
 
@@ -79,34 +79,6 @@ void drawRange(ImDrawList& draw, const EditorViewport& view, const LightComponen
     if (editingAngle && light.innerAngle > 0 && light.innerAngle < light.outerAngle)
         cone(light.innerAngle, innerColor);
 }
-
-void drawIcon(ImDrawList& draw, glm::vec2 center, float scale, bool spot, bool selected,
-              bool hovered)
-{
-    const auto color = hovered    ? IM_COL32_WHITE
-                       : selected ? selectedColor
-                                  : IM_COL32(236, 239, 245, 255);
-    draw.AddCircleFilled(point(center), 11.0f * scale, outline);
-    if (hovered || selected)
-        draw.AddCircle(point(center), 11.0f * scale, color, 0, 1.5f * scale);
-    if (spot)
-    {
-        const auto top = center - glm::vec2(0, 5) * scale;
-        draw.AddCircleFilled(point(top), 2.5f * scale, color);
-        draw.AddTriangleFilled(point(top), point(center + glm::vec2(-6, 5) * scale),
-                               point(center + glm::vec2(6, 5) * scale), color);
-    }
-    else
-    {
-        draw.AddCircleFilled(point(center), 3.5f * scale, color);
-        for (int i = 0; i < 8; ++i)
-        {
-            const float angle = glm::quarter_pi<float>() * float(i);
-            const auto ray = glm::vec2(std::cos(angle), std::sin(angle)) * scale;
-            draw.AddLine(point(center + ray * 5.0f), point(center + ray * 8.0f), color, scale);
-        }
-    }
-}
 } // namespace
 
 Entity Editor::drawLightGizmos(const EditorViewport& view, bool acceptsInput,
@@ -114,7 +86,6 @@ Entity Editor::drawLightGizmos(const EditorViewport& view, bool acceptsInput,
 {
     auto& draw = *ImGui::GetBackgroundDrawList();
     draw.PushClipRect(point(view.origin), point(view.origin + view.size), true);
-    const auto mouse = ImGui::GetMousePos();
     Entity hovered;
     for (const auto& [entity, light] : scene_.components<LightComponent>())
     {
@@ -129,16 +100,11 @@ Entity Editor::drawLightGizmos(const EditorViewport& view, bool acceptsInput,
         const auto pivot = view.project(glm::vec3(world[3]));
         if (!pivot)
             continue;
-        const auto center = *pivot;
-        const bool hit = acceptsInput &&
-                         glm::distance(center, glm::vec2(mouse.x, mouse.y)) <= 11.0f * view.uiScale;
-        if (hit)
+        const auto icon =
+            light.type == LightComponent::Type::Spot ? Icons::SpotLight : Icons::PointLight;
+        if (EditorWidgets::drawMarker(draw, point(*pivot), icon, selected, acceptsInput))
             hovered = entity;
-        drawIcon(draw, center, view.uiScale, light.type == LightComponent::Type::Spot, selected,
-                 hit);
     }
     draw.PopClipRect();
-    if (hovered)
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     return hovered;
 }

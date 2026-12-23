@@ -1,4 +1,6 @@
 #include "Editor/Editor.h"
+#include "Editor/EditorWidgets.h"
+#include "Editor/Icons.h"
 #include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
@@ -37,24 +39,12 @@ void drawFrustum(ImDrawList& draw, const EditorViewport& view, const CameraView&
         line(corners[i], corners[(i + 1) % 4]);
     }
 }
-
-void drawIcon(ImDrawList& draw, glm::vec2 center, float scale, ImU32 color)
-{
-    const auto at = [&](float x, float y)
-    {
-        return point(center + glm::vec2(x, y) * scale);
-    };
-    draw.AddRectFilled(at(-10, -7), at(5, 7), IM_COL32(20, 24, 32, 235), 2 * scale);
-    draw.AddRect(at(-9, -6), at(4, 6), color, 2 * scale, 2 * scale);
-    draw.AddTriangleFilled(at(4, 0), at(10, -5), at(10, 5), color);
-}
 } // namespace
 
 Entity Editor::drawCameraGizmos(const EditorViewport& view, bool acceptsInput) const
 {
     auto& draw = *ImGui::GetBackgroundDrawList();
     draw.PushClipRect(point(view.origin), point(view.origin + view.size), true);
-    const auto mouse = ImGui::GetMousePos();
     Entity hovered;
     for (const auto& [entity, camera] : scene_.components<CameraComponent>())
     {
@@ -68,15 +58,9 @@ Entity Editor::drawCameraGizmos(const EditorViewport& view, bool acceptsInput) c
             if (!gizmo_.cursorMode())
                 continue;
         }
-        const bool hit = acceptsInput && glm::distance(*center, glm::vec2(mouse.x, mouse.y)) <=
-                                             11.0f * view.uiScale;
-        if (hit)
+        if (EditorWidgets::drawMarker(draw, point(*center), Icons::Camera, selected, acceptsInput))
             hovered = entity;
-        drawIcon(draw, *center, view.uiScale,
-                 selected || hit ? IM_COL32(255, 197, 72, 255) : IM_COL32(165, 215, 255, 255));
     }
     draw.PopClipRect();
-    if (hovered)
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     return hovered;
 }

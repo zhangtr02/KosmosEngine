@@ -1,6 +1,20 @@
 #include "Editor/Editor.h"
+#include "Editor/EditorWidgets.h"
+#include "Editor/Icons.h"
 #include <algorithm>
 #include <imgui.h>
+
+namespace
+{
+const char* entityIcon(const Scene& scene, Entity entity)
+{
+    if (scene.tryGet<CameraComponent>(entity))
+        return Icons::Camera;
+    if (const auto* light = scene.tryGet<LightComponent>(entity))
+        return light->type == LightComponent::Type::Spot ? Icons::SpotLight : Icons::PointLight;
+    return scene.tryGet<ModelComponent>(entity) ? Icons::Model : Icons::Empty;
+}
+} // namespace
 
 void Editor::drawScenePanel(float aspect)
 {
@@ -10,12 +24,9 @@ void Editor::drawScenePanel(float aspect)
     if (ImGui::BeginMenuBar())
     {
         ImGui::TextUnformatted("Scene");
-        const float size = ImGui::GetFrameHeight();
-        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - size - ImGui::GetStyle().FramePadding.x);
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
-        create = ImGui::Button("+", {size, size});
-        ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("Create Object");
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - EditorWidgets::iconButtonWidth() -
+                             ImGui::GetStyle().FramePadding.x);
+        create = EditorWidgets::iconButton(Icons::Create, "Create Object");
         ImGui::EndMenuBar();
     }
 
@@ -45,17 +56,28 @@ void Editor::drawScenePanel(float aspect)
     {
         const auto& children = scene.transforms().children(entity);
         ImGui::PushID(static_cast<int>(entity.id));
-        if (ImGui::Selectable(scene.entities().name(entity).c_str(), selected_ == entity,
-                              ImGuiSelectableFlags_AllowDoubleClick))
+        const auto start = ImGui::GetCursorScreenPos();
+        const auto& name = scene.entities().name(entity);
+        if (ImGui::Selectable("##Entity", selected_ == entity,
+                              ImGuiSelectableFlags_AllowDoubleClick,
+                              {0, ImGui::GetTextLineHeight()}))
         {
             selected_ = entity;
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                 focusEntity(entity, aspect);
         }
+        if (ImGui::IsItemVisible())
+        {
+            auto& draw = *ImGui::GetWindowDrawList();
+            const auto tint = ImGui::GetColorU32(ImGuiCol_Text, selected_ == entity ? 1.0f : 0.6f);
+            draw.AddText(start, tint, entityIcon(scene, entity));
+            draw.AddText({start.x + ImGui::GetFrameHeight(), start.y},
+                         ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+        }
         if (ImGui::BeginDragDropSource())
         {
             ImGui::SetDragDropPayload(payloadType, &entity, sizeof(entity));
-            ImGui::TextUnformatted(scene.entities().name(entity).c_str());
+            ImGui::TextUnformatted(name.c_str());
             ImGui::EndDragDropSource();
         }
         dropOn(entity);

@@ -14,6 +14,24 @@
 
 namespace
 {
+constexpr float fontSize = 14.0f;
+
+void loadFonts()
+{
+    auto& atlas = *ImGui::GetIO().Fonts;
+    ImFontConfig text;
+    text.SizePixels = fontSize;
+    text.PixelSnapH = true;
+    atlas.AddFontDefaultVector(&text);
+
+    // Lucide uses the entire em square above the baseline. Align it with the text line.
+    ImFontConfig icons;
+    icons.MergeMode = true;
+    icons.GlyphOffset.y = 4.0f;
+    if (!atlas.AddFontFromFileTTF(KOSMOS_ICON_FONT_PATH, 16.0f, &icons))
+        throw std::runtime_error("Load Lucide icon font");
+}
+
 struct PanelRect
 {
     ImVec2 origin, size;
@@ -71,7 +89,7 @@ Editor::Editor(GLFWwindow* window, Engine& engine)
     try
     {
         ImGui::GetIO().IniFilename = nullptr;
-        ImGui::GetIO().Fonts->AddFontDefaultVector();
+        loadFonts();
         if (!ImGui_ImplGlfw_InitForVulkan(window_, true))
             throw std::runtime_error("Initialize ImGui GLFW backend");
         syncOverlay();
@@ -149,7 +167,7 @@ float Editor::updateStyle()
 
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
-    style.FontSizeBase = 14.0f;
+    style.FontSizeBase = fontSize;
     style.FontScaleDpi = scale;
     style.WindowPadding = {8.0f, 6.0f};
     style.FramePadding = {6.0f, 4.0f};

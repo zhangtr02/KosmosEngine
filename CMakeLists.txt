@@ -157,6 +157,7 @@ add_executable(KosmosEditor
     src/Editor/EditorPlayMode.cpp
     src/Editor/EditorScene.cpp
     src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
+    src/Editor/EditorWidgets.cpp src/Editor/EditorWidgets.h src/Editor/Icons.h
     src/Editor/PhysicsDebug.cpp src/Editor/PhysicsDebug.h
     src/Editor/Gizmos/CameraGizmo.cpp
     src/Editor/Gizmos/ColliderGizmo.cpp
@@ -173,6 +174,8 @@ add_executable(KosmosEditor
 set_target_properties(KosmosEditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
+target_compile_definitions(KosmosEditor PRIVATE
+    KOSMOS_ICON_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/lucide/lucide.ttf")
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
