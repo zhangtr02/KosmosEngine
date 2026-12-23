@@ -10,6 +10,54 @@ using namespace PropertyWidgets;
 
 namespace
 {
+bool drawCameraSettings(CameraSettings& settings, bool showPlanes)
+{
+    const auto before = settings;
+    auto& exposure = settings.exposure;
+    drawNumber({{"FOV", "Vertical field of view."}, 10.0f, 120.0f, 0.5f, "%.1f deg"},
+               settings.verticalFovDegrees);
+    if (showPlanes)
+    {
+        drawNumber({{"Near", "Near clipping distance."}, 0.00001f, 10000.0f, 0.001f, "%.5f"},
+                   settings.nearPlane);
+        drawNumber({{"Far", "Far clipping distance. 0 fits the scene."},
+                    0.0f,
+                    1000000.0f,
+                    0.1f,
+                    "%.3f",
+                    "Auto"},
+                   settings.farPlane);
+        if (settings.farPlane > 0 && settings.farPlane <= settings.nearPlane)
+            settings.farPlane =
+                before.farPlane > settings.farPlane ? 0.0f : settings.nearPlane + 0.01f;
+    }
+    drawPropertyCheckbox({"Auto exposure", "Adapt to the scene's brightness."}, exposure.automatic);
+    if (exposure.automatic)
+    {
+        drawNumber({{"Compensation", "Adjust metered exposure. +1 EV doubles brightness."},
+                    -16.0f,
+                    3.0f,
+                    0.1f,
+                    "%+.1f EV"},
+                   exposure.compensation);
+    }
+    else
+    {
+        drawNumber(
+            {{"Aperture", "Lower f-numbers let in more light."}, 1.0f, 32.0f, 0.1f, "f/%.1f"},
+            exposure.aperture);
+        int shutter = static_cast<int>(std::round(1.0f / exposure.shutterSeconds));
+        if (drawNumber({{"Shutter speed", "Enter 125 for 1/125 second."}, 1, 1000, 1.0f, "1/%d s"},
+                       shutter))
+            exposure.shutterSeconds = 1.0f / float(shutter);
+        drawNumber(
+            {{"ISO", "Higher sensitivity increases exposure."}, 25.0f, 6400.0f, 5.0f, "%.0f"},
+            exposure.iso);
+    }
+
+    return before != settings;
+}
+
 bool drawLightProperties(LightComponent& light, bool& editingAngle)
 {
     const auto before = light;
@@ -69,10 +117,20 @@ void Editor::drawDetailsPanel(bool& editingLightAngle)
                    local.position.x, 3);
         drawNumber({{"Rotation", "Local XYZ angles in degrees."}, 0.0f, 0.0f, 0.5f, "%.1f"},
                    local.rotation.x, 3);
-        drawNumber({{"Scale", "Size multiplier along local axes."}, 0.001f, 1000.0f, 0.01f, "%.3f"},
-                   local.scale.x, 3);
+        if (canScaleSelection())
+            drawNumber(
+                {{"Scale", "Size multiplier along local axes."}, 0.001f, 1000.0f, 0.01f, "%.3f"},
+                local.scale.x, 3);
         if (scene_.transforms().setLocal(selected_, local))
             dirty_ = true;
+        if (auto* camera = scene_.tryGet<CameraComponent>(entity))
+        {
+            ImGui::PushID(static_cast<int>(entity.id));
+            ImGui::SeparatorText("Camera");
+            if (drawCameraSettings(camera->settings, true))
+                dirty_ = true;
+            ImGui::PopID();
+        }
         if (model)
             drawModelProperties(*model);
         if (auto* light = scene_.tryGet<LightComponent>(entity);
@@ -169,34 +227,14 @@ void Editor::drawRenderingSettings()
 {
     auto& settings = scene_.rendering;
     const auto before = settings;
-    auto& exposure = settings.exposure;
-    ImGui::SeparatorText("Camera");
-    drawNumber({{"FOV", "Vertical field of view."}, 10.0f, 120.0f, 0.5f, "%.1f deg"},
-               settings.verticalFovDegrees);
-    drawPropertyCheckbox({"Auto exposure", "Adapt to the scene's brightness."}, exposure.automatic);
-    if (exposure.automatic)
+    const bool showEditorCamera = !previewCamera_ && !scene_.tryGet<CameraComponent>(selected_);
+    if (showEditorCamera)
     {
-        drawNumber({{"Compensation", "Adjust metered exposure. +1 EV doubles brightness."},
-                    -16.0f,
-                    3.0f,
-                    0.1f,
-                    "%+.1f EV"},
-                   exposure.compensation);
+        ImGui::SeparatorText("Editor Camera");
+        if (drawCameraSettings(camera_.settings, false))
+            dirty_ = true;
     }
-    else
-    {
-        drawNumber(
-            {{"Aperture", "Lower f-numbers let in more light."}, 1.0f, 32.0f, 0.1f, "f/%.1f"},
-            exposure.aperture);
-        int shutter = static_cast<int>(std::round(1.0f / exposure.shutterSeconds));
-        if (drawNumber({{"Shutter speed", "Enter 125 for 1/125 second."}, 1, 1000, 1.0f, "1/%d s"},
-                       shutter))
-            exposure.shutterSeconds = 1.0f / float(shutter);
-        drawNumber(
-            {{"ISO", "Higher sensitivity increases exposure."}, 25.0f, 6400.0f, 5.0f, "%.0f"},
-            exposure.iso);
-    }
-
+    ImGui::SeparatorText("Color");
     // Commit once when editing ends so dragging does not rebuild the CPU LUT every frame.
     int temperature = pendingTemperature_.value_or(
         static_cast<int>(std::round(settings.whiteBalance.temperature * 100.0f)));
@@ -288,7 +326,17 @@ void Editor::drawRenderingSettings()
                          renderer_.settings.gpuDriven);
     ImGui::EndDisabled();
     if (drawPropertyButton({"Reset##Rendering", "Restore scene rendering defaults."}))
+    {
         settings = renderer_.sceneDefaults();
+        if (showEditorCamera)
+        {
+            const auto previous = camera_.settings;
+            camera_.settings.verticalFovDegrees = CameraSettings{}.verticalFovDegrees;
+            camera_.settings.exposure = {};
+            if (previous != camera_.settings)
+                dirty_ = true;
+        }
+    }
     if (before != settings)
         dirty_ = true;
 }

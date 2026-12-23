@@ -21,13 +21,8 @@ void drawRange(ImDrawList& draw, const EditorViewport& view, const LightComponen
     const float scale = view.uiScale;
     const auto line = [&](glm::vec3 a, glm::vec3 b, ImU32 color)
     {
-        const float nearZ = -view.nearPlane;
-        if (a.z > nearZ && b.z > nearZ)
+        if (!view.clipToNearPlane(a, b))
             return;
-        if (a.z > nearZ)
-            a = glm::mix(a, b, (nearZ - a.z) / (b.z - a.z));
-        else if (b.z > nearZ)
-            b = glm::mix(b, a, (nearZ - b.z) / (a.z - b.z));
         draw.AddLine(point(view.projectCamera(a)), point(view.projectCamera(b)), color, scale);
     };
     const bool spot = light.type == LightComponent::Type::Spot;

@@ -105,8 +105,10 @@ void TransformGizmo::updateDrag(const EditorViewport& view, glm::vec2 mouse, glm
     }
 }
 
-void TransformGizmo::updateTool(bool acceptsInput)
+void TransformGizmo::updateTool(bool acceptsInput, bool allowScale)
 {
+    if (!allowScale && mode_ == Mode::Scale)
+        mode_ = Mode::Translate;
     const auto& io = ImGui::GetIO();
     if (!acceptsInput || drag_ || io.WantCaptureKeyboard || io.KeyCtrl || io.KeyAlt ||
         io.KeySuper || io.KeyShift)
@@ -118,8 +120,21 @@ void TransformGizmo::updateTool(bool acceptsInput)
         mode_ = Mode::Translate;
     else if (ImGui::IsKeyPressed(ImGuiKey_E, false))
         mode_ = Mode::Rotate;
-    else if (ImGui::IsKeyPressed(ImGuiKey_R, false))
+    else if (allowScale && ImGui::IsKeyPressed(ImGuiKey_R, false))
         mode_ = Mode::Scale;
+}
+
+void TransformGizmo::drawHint(const EditorViewport& view) const
+{
+    constexpr const char* hints[]{"Q Cursor   [W] Translate   E Rotate   R Scale",
+                                  "Q Cursor   W Translate   [E] Rotate   R Scale",
+                                  "Q Cursor   W Translate   E Rotate   [R] Scale",
+                                  "[Q] Cursor   W Translate   E Rotate   R Scale"};
+    auto* draw = ImGui::GetBackgroundDrawList();
+    draw->PushClipRect(point(view.origin), point(view.origin + view.size), true);
+    draw->AddText(point(view.origin + glm::vec2(8.0f * view.uiScale)),
+                  ImGui::GetColorU32(ImGuiCol_TextDisabled), hints[static_cast<int>(mode_)]);
+    draw->PopClipRect();
 }
 
 void TransformGizmo::edit(const EditorViewport& view, bool acceptsInput, glm::vec3& position,
@@ -148,14 +163,8 @@ void TransformGizmo::edit(const EditorViewport& view, bool acceptsInput, glm::ve
                 endDrag();
         }
     }
-    constexpr const char* hints[]{"Q Cursor   [W] Translate   E Rotate   R Scale",
-                                  "Q Cursor   W Translate   [E] Rotate   R Scale",
-                                  "Q Cursor   W Translate   E Rotate   [R] Scale",
-                                  "[Q] Cursor   W Translate   E Rotate   R Scale"};
     auto* draw = ImGui::GetBackgroundDrawList();
     draw->PushClipRect(point(view.origin), point(view.origin + view.size), true);
-    draw->AddText(point(view.origin + glm::vec2(8.0f * view.uiScale)),
-                  ImGui::GetColorU32(ImGuiCol_TextDisabled), hints[static_cast<int>(mode_)]);
     const auto center = mode_ == Mode::Cursor ? std::nullopt : view.project(position);
     if (!center)
     {

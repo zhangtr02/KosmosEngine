@@ -22,7 +22,12 @@ void Editor::drawAssetsPanel(float aspect)
     if (ImGui::Button("Add to Scene"))
     {
         const bool firstModel = scene_.components<ModelComponent>().empty();
-        if (createEntity(selected->name, selected->handle) && firstModel)
+        if (createEntity(selected->name,
+                         [&](Entity entity)
+                         {
+                             scene_.add<ModelComponent>(entity, selected->handle);
+                         }) &&
+            firstModel)
             focusEntity(selected_, aspect);
     }
     ImGui::EndDisabled();

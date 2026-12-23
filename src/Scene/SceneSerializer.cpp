@@ -41,25 +41,35 @@ glm::vec3 readVector(const Json& value)
     return {readNumber(value[0]), readNumber(value[1]), readNumber(value[2])};
 }
 
-Json describeSettings(const CameraPose& pose, const SceneRenderSettings& s)
+Json describeCamera(const CameraSettings& settings)
+{
+    const auto& e = settings.exposure;
+    return {{"nearPlane", settings.nearPlane},
+            {"farPlane", settings.farPlane},
+            {"verticalFovDegrees", settings.verticalFovDegrees},
+            {"exposure",
+             {{"automatic", e.automatic},
+              {"compensation", e.compensation},
+              {"aperture", e.aperture},
+              {"shutterSeconds", e.shutterSeconds},
+              {"iso", e.iso}}}};
+}
+
+Json describeSettings(const EditorCameraState& editor, const SceneRenderSettings& s)
 {
     const auto vector = [](glm::vec3 v)
     {
         return Json::array({v.x, v.y, v.z});
     };
-    const auto& e = s.exposure;
     Json result;
-    result["camera"] = {{"position", vector(pose.position)},
-                        {"yaw", pose.yaw},
-                        {"pitch", pose.pitch},
-                        {"nearPlane", pose.nearPlane},
-                        {"verticalFovDegrees", s.verticalFovDegrees},
-                        {"exposure",
-                         {{"automatic", e.automatic},
-                          {"compensation", e.compensation},
-                          {"aperture", e.aperture},
-                          {"shutterSeconds", e.shutterSeconds},
-                          {"iso", e.iso}}}};
+    auto& camera = result["camera"];
+    camera = describeCamera(editor.settings);
+    if (editor.pose)
+    {
+        camera["position"] = vector(editor.pose->position);
+        camera["yaw"] = editor.pose->yaw;
+        camera["pitch"] = editor.pose->pitch;
+    }
     result["lighting"] = {{"sunDirection", vector(s.sunDirection)},
                           {"sunColor", vector(s.sunColor)},
                           {"sunIntensity", s.sunIntensity},
@@ -97,28 +107,41 @@ void readSetting(const Json& group, const char* key, float& value, float minimum
         throw std::runtime_error(std::string("Out of range: ") + key);
 }
 
-// Missing fields keep the current environment's defaults, including in older v1 files.
-void readSettings(const Json& document, SceneDocument& result)
+CameraSettings readCamera(const Json& camera)
 {
-    auto& s = result.scene.rendering;
-    const auto& camera = section(document, "camera");
-    if (camera.contains("position") || camera.contains("yaw") || camera.contains("pitch") ||
-        camera.contains("nearPlane"))
-    {
-        CameraPose pose{readVector(camera.at("position")), readNumber(camera.at("yaw")),
-                        readNumber(camera.at("pitch")), readNumber(camera.at("nearPlane"))};
-        if (std::abs(pose.pitch) > 89.0f || pose.nearPlane <= 0 || pose.nearPlane >= 10.0f)
-            throw std::runtime_error("Invalid camera pitch or near plane");
-        result.cameraPose = pose;
-    }
-    readSetting(camera, "verticalFovDegrees", s.verticalFovDegrees, 10, 120);
+    CameraSettings settings;
+    readSetting(camera, "verticalFovDegrees", settings.verticalFovDegrees, 10, 120);
+    readSetting(camera, "nearPlane", settings.nearPlane, 0.00001f, 10000.0f);
+    readSetting(camera, "farPlane", settings.farPlane, 0, 1000000.0f);
+    if (settings.farPlane != 0 && settings.farPlane <= settings.nearPlane)
+        throw std::runtime_error("Camera far plane must be beyond the near plane");
+
     const auto& exposure = section(camera, "exposure");
-    auto& e = s.exposure;
+    auto& e = settings.exposure;
     e.automatic = exposure.value("automatic", e.automatic);
     readSetting(exposure, "compensation", e.compensation, -16, 3);
     readSetting(exposure, "aperture", e.aperture, 1, 32);
     readSetting(exposure, "shutterSeconds", e.shutterSeconds, 0.001f, 1);
     readSetting(exposure, "iso", e.iso, 25, 6400);
+
+    return settings;
+}
+
+// Missing fields keep the current environment's defaults, including in older v1 files.
+void readSettings(const Json& document, SceneDocument& result)
+{
+    auto& s = result.scene.rendering;
+    const auto& camera = section(document, "camera");
+    result.editorCamera.settings = readCamera(camera);
+    if (camera.contains("position") || camera.contains("yaw") || camera.contains("pitch"))
+    {
+        const EditorCameraState::Pose pose{readVector(camera.at("position")),
+                                           readNumber(camera.at("yaw")),
+                                           readNumber(camera.at("pitch"))};
+        if (std::abs(pose.pitch) > 89.0f)
+            throw std::runtime_error("Invalid editor camera pitch");
+        result.editorCamera.pose = pose;
+    }
 
     const auto& light = section(document, "lighting");
     if (light.contains("sunDirection"))
@@ -272,12 +295,14 @@ Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPat
     }
     if (const auto* light = scene.tryGet<LightComponent>(entity))
         item["light"] = describeLight(*light);
+    if (const auto* camera = scene.tryGet<CameraComponent>(entity))
+        item["camera"] = describeCamera(camera->settings);
     return item;
 }
 } // namespace
 
-void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose, const fs::path& path,
-                           const ModelPath& source)
+void SceneSerializer::save(const Scene& scene, const EditorCameraState& editorCamera,
+                           const fs::path& path, const ModelPath& source)
 {
     const auto directory = fs::absolute(path).parent_path();
     Json entities = Json::array();
@@ -287,7 +312,9 @@ void SceneSerializer::save(const Scene& scene, const CameraPose& cameraPose, con
         entities.push_back(describe(scene, entity, source, directory));
     }
     Json document{{"version", version}};
-    document.update(describeSettings(cameraPose, scene.rendering));
+    document.update(describeSettings(editorCamera, scene.rendering));
+    if (const auto main = scene.mainCamera())
+        document["mainCamera"] = main.id;
     document["entities"] = std::move(entities);
 
     // Finish writing beside the destination before replacing a previous save.
@@ -371,8 +398,17 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
         }
         else if (item.contains("animation") || item.contains("materialVariant"))
             throw std::runtime_error("Missing model on " + name);
+        if (item.contains("camera"))
+            scene.add<CameraComponent>(entity, readCamera(section(item, "camera")));
         if (item.contains("light"))
             scene.add<LightComponent>(entity, readLight(section(item, "light")));
+    }
+
+    if (document.contains("mainCamera"))
+    {
+        const auto id = readIndex(document.at("mainCamera"));
+        if (!entities.contains(id) || !scene.setMainCamera(entities.at(id)))
+            throw std::runtime_error("Missing or invalid main camera");
     }
 
     // File IDs can have gaps and parents can follow their children. The saved TRS

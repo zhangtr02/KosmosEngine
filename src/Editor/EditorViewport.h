@@ -18,6 +18,18 @@ struct EditorViewport
     float nearPlane;
     float uiScale;
 
+    bool clipToNearPlane(glm::vec3& a, glm::vec3& b) const
+    {
+        const float nearZ = -nearPlane;
+        if (a.z > nearZ && b.z > nearZ)
+            return false;
+        if (a.z > nearZ)
+            a = glm::mix(a, b, (nearZ - a.z) / (b.z - a.z));
+        else if (b.z > nearZ)
+            b = glm::mix(b, a, (nearZ - b.z) / (a.z - b.z));
+        return true;
+    }
+
     glm::vec2 projectCamera(glm::vec3 camera) const
     {
         const auto ndc = glm::vec2(camera.x / aspect, -camera.y) / (-camera.z * tanHalfFov);

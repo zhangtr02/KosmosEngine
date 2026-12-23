@@ -2,9 +2,11 @@
 
 #include "Editor/Gizmos/TransformGizmo.h"
 #include "EditorCamera.h"
+#include "FreeFlightController.h"
 #include "Runtime/Engine.h"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -37,6 +39,12 @@ class Editor
     void updateTitle();
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
+    CameraView activeView() const;
+    void previewCamera(Entity entity);
+    void drawCameraPreview(const EditorViewport& view);
+    void updateNavigation(float deltaTime, float viewportHeight, bool hovered);
+    bool canScaleSelection() const;
+    Entity drawCameraGizmos(const EditorViewport& view, bool acceptsInput) const;
     Entity drawLightGizmos(const EditorViewport& view, bool acceptsInput, bool editingAngle) const;
     void renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel);
     void syncOverlay();
@@ -46,9 +54,10 @@ class Editor
     void pollImport();
     void showImportResult(const char* result);
     void drawImportNotification(float right, float bottom, float scale);
-    bool createEntity(const std::string& baseName, std::optional<ModelHandle> model = {},
-                      std::optional<LightComponent> light = {});
-    float navigationDistance() const;
+    bool createEntity(const std::string& baseName, const std::function<void(Entity)>& setup = {});
+    void createCamera();
+    void createLight(LightComponent light);
+    float navigationDistance(glm::vec3 position) const;
     void focusEntity(Entity entity, float aspect);
     void drawScenePanel(float aspect);
     void drawPerformancePanel();
@@ -65,6 +74,8 @@ class Editor
     AssetLoader& assetLoader_;
     Scene& scene_;
     EditorCamera camera_;
+    FreeFlightController flight_;
+    Entity previewCamera_;
     TransformGizmo gizmo_;
     OverlayTarget overlay_{};
     std::filesystem::path openingScene_;

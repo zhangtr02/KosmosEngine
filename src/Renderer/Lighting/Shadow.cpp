@@ -60,7 +60,7 @@ auto fitDirectionalCascades(GpuScene& scene, const RenderView& camera,
     // Project the scene box onto the view axis, skipping empty space in front of distant models.
     const float depth = glm::dot(scene.cameraDepth, glm::vec4(bounds.center(), 1.0f));
     const float halfRange = bounds.projectedRadius(glm::vec3(scene.cameraDepth));
-    const float sceneFar = depth + halfRange;
+    const float sceneFar = std::min(depth + halfRange, camera.farPlane);
     const float limit = rendering.shadowDistance > 0.0f ? rendering.shadowDistance : sceneFar;
     const float shadowFar = std::max(nearPlane + 0.001f, std::min(sceneFar, limit));
     const float shadowNear = std::max(nearPlane, std::min(depth - halfRange, shadowFar - 0.001f));

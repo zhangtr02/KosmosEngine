@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AssetLoader.h"
+#include "Core/CameraSettings.h"
 #include "Renderer/Renderer.h"
 
 // Destruction order keeps the renderer alive until all uploads and scene references are gone.
@@ -18,8 +19,9 @@ class Engine
 
     void replaceScene(Scene scene);
     void update(float deltaTime);
-    void render(const glm::mat4& view, const glm::vec3& position, float nearPlane,
-                VkRect2D viewport, Entity selected = {},
+    // Runtime entry point. A scene without a main camera submits no frame.
+    bool renderMainCamera(VkRect2D viewport);
+    void render(const CameraView& camera, VkRect2D viewport, Entity selected = {},
                 const std::function<void(VkCommandBuffer)>& overlay = {},
                 std::optional<VkOffset2D> pickPixel = {});
 

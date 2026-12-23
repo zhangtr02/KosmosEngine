@@ -5,7 +5,8 @@
 class TransformGizmo
 {
   public:
-    void updateTool(bool acceptsInput);
+    void updateTool(bool acceptsInput, bool allowScale);
+    void drawHint(const EditorViewport& view) const;
     void edit(const EditorViewport& view, bool acceptsInput, glm::vec3& position,
               glm::vec3& rotation, glm::vec3& scale);
     bool dragging() const { return drag_.has_value(); }

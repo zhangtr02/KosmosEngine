@@ -1,10 +1,11 @@
 #include "Renderer.h"
+#include "RenderView.h"
 #include "Renderer/Lighting/Environment.h"
 #include "ShaderTypes.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cstring>
-#include <glm/gtc/matrix_transform.hpp>
+#include <glm/matrix.hpp>
 
 Renderer::Renderer(GLFWwindow* window) : window_(window)
 {
@@ -145,36 +146,9 @@ std::vector<PreparedInstance> Renderer::prepareInstances(std::span<const ModelIn
     return preparedInstances;
 }
 
-namespace
-{
-RenderView makeRenderView(std::span<const ModelInstance> instances, const glm::mat4& view,
-                          const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
-                          const SceneRenderSettings& settings)
-{
-    Aabb sceneBounds;
-    if (instances.empty())
-        sceneBounds.expand(glm::vec3(0));
-    for (const auto& instance : instances)
-    {
-        const auto& bounds = instance.pose ? instance.pose->bounds : instance.model.bounds;
-        sceneBounds.expand(bounds.transformed(instance.transform));
-    }
-    const auto boundsCenter = sceneBounds.center();
-    const float boundsRadius = std::max(sceneBounds.radius(), 0.001f);
-    const float cameraFar =
-        glm::distance(cameraPosition, boundsCenter) + 2.0f * boundsRadius + 10.0f;
-    // Swap the perspective limits to map the near plane to 1 and the far plane to 0.
-    auto projection = glm::perspective(glm::radians(settings.verticalFovDegrees),
-                                       float(viewport.extent.width) / float(viewport.extent.height),
-                                       cameraFar, nearPlane);
-    projection[1][1] *= -1.0f;
-    return {view, projection, nearPlane, cameraFar, sceneBounds};
-}
-} // namespace
-
 void Renderer::draw(const RenderScene& input, const SceneRenderSettings& rendering,
-                    const glm::mat4& view, const glm::vec3& cameraPosition, float nearPlane,
-                    VkRect2D viewport, const std::function<void(VkCommandBuffer)>& overlay,
+                    const CameraView& cameraView, VkRect2D viewport,
+                    const std::function<void(VkCommandBuffer)>& overlay,
                     std::optional<VkOffset2D> pickPixel)
 {
     const auto& instances = input.models;
@@ -200,9 +174,17 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
-    const bool meterExposure = rendering.exposure.automatic && !instances.empty();
+    // A camera cut invalidates metering, reprojection and outstanding picks.
+    if (cameraHistoryId_ != cameraView.historyId)
+    {
+        resetSceneHistory();
+        cameraHistoryId_ = cameraView.historyId;
+    }
+    const bool meterExposure = cameraView.settings.exposure.automatic && !instances.empty();
     updateColorLut(rendering.whiteBalance);
     prepareTargets(viewport, meterExposure);
+    const auto camera =
+        buildRenderView(instances, cameraView, {viewport.extent.width, viewport.extent.height});
     auto preparedInstances = prepareInstances(instances);
     uint32_t imageIndex;
     const double acquireStart = glfwGetTime();
@@ -218,16 +200,14 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     if (!suboptimal)
         checkVk(result, "Acquire swapchain image");
 
-    const auto camera =
-        makeRenderView(instances, view, cameraPosition, nearPlane, viewport, rendering);
     const auto& projection = camera.projection;
-    GpuScene scene{projection * view, glm::vec4(cameraPosition, 1.0f)};
+    GpuScene scene{projection * camera.view, glm::vec4(cameraView.position, 1.0f)};
     scene.cameraDepth = -glm::transpose(camera.view)[2];
     scene.cameraProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
                               projection[3][2]};
     prepareReflections(scene, instances, rendering.ssr);
     const auto lights = prepareLights(scene, input.lights, rendering, settings,
-                                      exposure_.multiplier(rendering.exposure));
+                                      exposure_.multiplier(cameraView.settings.exposure));
     const double clusterStart = glfwGetTime();
     clusters_.build(scene, camera, {sceneExtent_.width, sceneExtent_.height}, lights.local);
     profile.clusterMs = (glfwGetTime() - clusterStart) * 1000.0;
@@ -242,7 +222,7 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
         auto renderables = prepareRenderables(preparedInstances, scene.viewProjection, gpuLimit);
         const auto shadowUpdates =
             shadowCache_.update(scene, renderables, camera, rendering, settings, lights);
-        auto draws = buildRenderQueue(renderables, view);
+        auto draws = buildRenderQueue(renderables, camera.view);
         const bool surface = scene.ssrParams.z > 0.0f;
         if (gpuLimit)
             draws.batchOpaque(surface);

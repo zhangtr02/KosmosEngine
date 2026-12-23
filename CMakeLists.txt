@@ -15,6 +15,7 @@ find_package(WebP CONFIG REQUIRED)
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 
 add_library(KosmosCore INTERFACE
+    src/Core/CameraSettings.h
     src/Core/SceneRenderSettings.h
 )
 target_include_directories(KosmosCore INTERFACE src)
@@ -63,16 +64,19 @@ add_library(KosmosAnimation STATIC
 target_link_libraries(KosmosAnimation PUBLIC KosmosAssets)
 
 add_library(KosmosScene STATIC
+    src/Scene/Components/CameraComponent.h
     src/Scene/Components/LightComponent.h
     src/Scene/Components/ModelComponent.h
     src/Scene/Components/TransformComponent.h
     src/Scene/ComponentMap.h
+    src/Scene/EditorCameraState.h
     src/Scene/Entity.h
     src/Scene/EntityManager.cpp src/Scene/EntityManager.h
     src/Scene/Scene.cpp src/Scene/Scene.h
     src/Scene/SceneQuery.cpp src/Scene/SceneQuery.h
     src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h
     src/Scene/Systems/AnimationSystem.cpp src/Scene/Systems/AnimationSystem.h
+    src/Scene/Systems/CameraSystem.cpp src/Scene/Systems/CameraSystem.h
     src/Scene/Systems/TransformSystem.cpp src/Scene/Systems/TransformSystem.h
 )
 target_link_libraries(KosmosScene PUBLIC KosmosAnimation PRIVATE nlohmann_json::nlohmann_json)
@@ -98,7 +102,7 @@ add_library(KosmosRenderer STATIC
     src/Renderer/RenderQueue.cpp src/Renderer/RenderQueue.h
     src/Renderer/RenderScene.h
     src/Renderer/RendererSettings.h
-    src/Renderer/RenderView.h
+    src/Renderer/RenderView.cpp src/Renderer/RenderView.h
     src/Renderer/Resources/Descriptors.cpp
     src/Renderer/Resources/FrameUploads.cpp
     src/Renderer/Resources/GpuModelCache.cpp src/Renderer/Resources/GpuModelCache.h
@@ -129,7 +133,9 @@ add_executable(KosmosEditor
     src/Editor/EditorCamera.cpp src/Editor/EditorCamera.h
     src/Editor/EditorImport.cpp
     src/Editor/EditorScene.cpp
-    src/Editor/EditorViewport.h
+    src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
+    src/Editor/FreeFlightController.cpp src/Editor/FreeFlightController.h
+    src/Editor/Gizmos/CameraGizmo.cpp
     src/Editor/Gizmos/LightGizmo.cpp
     src/Editor/Gizmos/TransformGizmo.cpp src/Editor/Gizmos/TransformGizmo.h
     src/Editor/main.cpp

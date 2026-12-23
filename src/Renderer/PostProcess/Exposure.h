@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/SceneRenderSettings.h"
+#include "Core/CameraSettings.h"
 #include <optional>
 
 class Exposure

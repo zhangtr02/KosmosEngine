@@ -93,10 +93,12 @@ void Editor::drawScenePanel(float aspect)
     {
         if (ImGui::MenuItem("Empty"))
             createEntity("Empty");
+        if (ImGui::MenuItem("Camera"))
+            createCamera();
         if (ImGui::MenuItem("Point Light"))
-            createEntity("Point Light", {}, LightComponent{});
+            createLight({});
         if (ImGui::MenuItem("Spot Light"))
-            createEntity("Spot Light", {}, LightComponent{LightComponent::Type::Spot});
+            createLight({LightComponent::Type::Spot});
         ImGui::EndPopup();
     }
     dropOn({});
@@ -111,6 +113,8 @@ void Editor::drawScenePanel(float aspect)
         entityToDelete = selected_;
     if (entityToDelete)
     {
+        if (entityToDelete == previewCamera_)
+            previewCamera({});
         scene_.destroy(entityToDelete);
         selected_ = {};
         dirty_ = true;

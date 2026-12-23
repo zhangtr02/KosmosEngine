@@ -20,6 +20,8 @@ void Scene::destroy(Entity entity)
 {
     if (!entities_.isAlive(entity))
         return;
+    if (mainCamera_ == entity)
+        mainCamera_ = {};
     transforms_.destroy(entity);
     std::apply(
         [entity](auto&... maps)
@@ -28,6 +30,14 @@ void Scene::destroy(Entity entity)
         },
         components_);
     entities_.destroy(entity);
+}
+
+bool Scene::setMainCamera(Entity entity)
+{
+    if (entity && !tryGet<CameraComponent>(entity))
+        return false;
+    mainCamera_ = entity;
+    return true;
 }
 
 void Scene::update(float deltaTime)

@@ -23,12 +23,10 @@ void Editor::replaceScene(SceneDocument document, fs::path path)
     pickPress_.reset();
     gizmo_.endDrag();
     pendingTemperature_.reset();
-    glfwSetInputMode(window_, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    if (document.cameraPose)
-        camera_.setPose(*document.cameraPose);
-    else
-        camera_ = EditorCamera{};
-    focusScene_ = !document.cameraPose && !scene_.components<ModelComponent>().empty();
+    flight_.stop(window_);
+    previewCamera_ = {};
+    camera_.restore(document.editorCamera);
+    focusScene_ = !document.editorCamera.pose && !scene_.components<ModelComponent>().empty();
     sceneJustLoaded_ = true;
     dirty_ = false;
     error_.clear();
@@ -45,7 +43,7 @@ bool Editor::saveScene(bool saveAs)
             return false;
         if (fileExtension(path) != ".kosmos")
             throw std::runtime_error("Save scenes with a .kosmos extension");
-        SceneSerializer::save(scene_, camera_.pose(), path,
+        SceneSerializer::save(scene_, camera_.state(), path,
                               [this](const ModelHandle& model)
                               {
                                   if (const auto* asset = assets_.find(model.id))

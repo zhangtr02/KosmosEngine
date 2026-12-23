@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/CameraSettings.h"
 #include "Core/SceneRenderSettings.h"
 #include "RenderQueue.h"
 #include "Renderer/FrameGraph/FrameGraph.h"
@@ -51,8 +52,8 @@ class Renderer
     void uploadModel(ModelId id, ImportedModel& model, const ImportProgress& progress = {});
     bool releaseModel(ModelId id) { return models_.release(id); }
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(context_.queueMutex); }
-    void draw(const RenderScene& input, const SceneRenderSettings& rendering, const glm::mat4& view,
-              const glm::vec3& cameraPosition, float nearPlane, VkRect2D viewport,
+    void draw(const RenderScene& input, const SceneRenderSettings& rendering,
+              const CameraView& cameraView, VkRect2D viewport,
               const std::function<void(VkCommandBuffer)>& overlay = {},
               std::optional<VkOffset2D> pickPixel = {});
     // Viewport-local pixel in, stable object ID out. Zero is background.
@@ -172,6 +173,7 @@ class Renderer
     VkPipeline meteringPipeline_{};
     VulkanBuffer exposureReadback_;
     void* exposureMapped_{};
+    uint32_t cameraHistoryId_ = 0;
     Exposure exposure_;
     VulkanImage colorLut_;
     WhiteBalance lutWhiteBalance_;
