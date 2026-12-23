@@ -24,6 +24,8 @@ void PlaySession::setPaused(bool paused)
 
 void PlaySession::releaseInput()
 {
+    if (pendingInput_)
+        characters_.releaseInput();
     pendingInput_.reset();
     cameras_ = {};
 }
@@ -31,12 +33,12 @@ void PlaySession::releaseInput()
 void PlaySession::tick(const BeforePhysics& beforePhysics)
 {
     constexpr float dt = static_cast<float>(fixedDeltaTime);
-    if (pendingInput_)
-    {
+    if (pendingInput_ && !CharacterSystem::controlledCharacter(scene_))
         cameras_.update(scene_, *pendingInput_, dt);
-        pendingInput_->clearTransient();
-    }
     physics_.syncBodies(scene_, dt);
+    characters_.update(scene_, physics_, pendingInput_ ? &*pendingInput_ : nullptr, dt);
+    if (pendingInput_)
+        pendingInput_->clearTransient();
     if (beforePhysics)
         beforePhysics(physics_);
     physics_.step(scene_, dt);

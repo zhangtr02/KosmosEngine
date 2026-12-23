@@ -11,10 +11,12 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -44,6 +46,31 @@ struct JoltLibrary
 JPH::Vec3 toJolt(glm::vec3 v) { return {v.x, v.y, v.z}; }
 glm::vec3 fromJolt(JPH::Vec3 v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
 JPH::Quat toJolt(glm::quat q) { return {q.x, q.y, q.z, q.w}; }
+
+JPH::RMat44 transform(const BodyPose& pose)
+{
+    return JPH::RMat44::sRotationTranslation(toJolt(pose.rotation), toJolt(pose.position));
+}
+
+glm::vec3 surfaceNormal(const JPH::CollideShapeResult& hit)
+{
+    return fromJolt(-hit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero()));
+}
+
+// A floor touching the start capsule must not hide a wall farther along the sweep.
+class BlockingHit final : public JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector>
+{
+  public:
+    explicit BlockingHit(glm::vec3 direction) : direction_(direction) {}
+    void AddHit(const JPH::ShapeCastResult& hit) override
+    {
+        if (glm::dot(direction_, surfaceNormal(hit)) < -1e-5f)
+            ClosestHitCollisionCollector::AddHit(hit);
+    }
+
+  private:
+    glm::vec3 direction_;
+};
 
 JPH::ShapeRefC makeShape(const ColliderGeometry& collider)
 {
@@ -77,7 +104,7 @@ struct PhysicsWorld::Impl
         auto settings = system.GetPhysicsSettings();
         settings.mPenetrationSlop = 0.003f;
         system.SetPhysicsSettings(settings);
-        system.SetGravity({0, -9.81f, 0});
+        system.SetGravity({0, -gravity, 0});
     }
 };
 
@@ -161,7 +188,7 @@ std::optional<RaycastHit> PhysicsWorld::raycast(const Ray& ray, float maxDistanc
     // Jolt uses a finite displacement and returns a fraction of its length.
     const JPH::RRayCast segment(toJolt(ray.origin), toJolt(ray.direction / length * maxDistance));
     JPH::RayCastResult hit;
-    const JoltRayFilter rayFilter(impl_->layers, filter);
+    const JoltQueryFilter rayFilter(impl_->layers, filter);
     if (!impl_->system.GetNarrowPhaseQuery().CastRay(segment, hit, {}, {}, rayFilter))
         return {};
 
@@ -175,6 +202,49 @@ std::optional<RaycastHit> PhysicsWorld::raycast(const Ray& ray, float maxDistanc
                             : JPH::Vec3::sZero();
     return RaycastHit{Entity{static_cast<uint32_t>(body.GetUserData())}, fromJolt(position),
                       fromJolt(normal), hit.mFraction * maxDistance};
+}
+
+std::optional<ShapeCastHit> PhysicsWorld::shapeCast(const ColliderGeometry& shape,
+                                                    glm::vec3 displacement,
+                                                    const PhysicsQueryFilter& filter) const
+{
+    const float length = glm::length(displacement);
+    if (!(length > 0) || !std::isfinite(length))
+        return {};
+    const auto convex = makeShape(shape);
+    const JPH::RShapeCast cast(convex, JPH::Vec3::sReplicate(1), transform(shape.pose),
+                               toJolt(displacement));
+    JPH::ShapeCastSettings settings;
+    settings.mUseShrunkenShapeAndConvexRadius = true;
+    settings.mReturnDeepestPoint = true;
+    BlockingHit collector(displacement / length);
+    impl_->system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector,
+                                                  {}, {}, JoltQueryFilter(impl_->layers, filter));
+    if (!collector.HadHit())
+        return {};
+    const auto& hit = collector.mHit;
+    const auto id = impl_->system.GetBodyInterface().GetUserData(hit.mBodyID2);
+    return ShapeCastHit{Entity{uint32_t(id)}, fromJolt(hit.mContactPointOn2), surfaceNormal(hit),
+                        hit.mFraction, length * hit.mFraction};
+}
+
+std::vector<OverlapHit> PhysicsWorld::overlap(const ColliderGeometry& shape,
+                                              const PhysicsQueryFilter& filter) const
+{
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+    impl_->system.GetNarrowPhaseQuery().CollideShape(
+        makeShape(shape), JPH::Vec3::sReplicate(1), transform(shape.pose), {}, JPH::RVec3::sZero(),
+        collector, {}, {}, JoltQueryFilter(impl_->layers, filter));
+
+    std::vector<OverlapHit> result;
+    for (const auto& hit : collector.mHits)
+    {
+        if (hit.mPenetrationDepth <= 0)
+            continue;
+        const auto id = impl_->system.GetBodyInterface().GetUserData(hit.mBodyID2);
+        result.push_back({Entity{uint32_t(id)}, surfaceNormal(hit), hit.mPenetrationDepth});
+    }
+    return result;
 }
 
 void PhysicsWorld::addForce(Body body, glm::vec3 force)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ColliderGeometry.h"
 #include "Math/Ray.h"
 #include "Scene/Entity.h"
 
@@ -17,4 +18,22 @@ struct RaycastHit
     glm::vec3 position;
     glm::vec3 normal;
     float distance;
+};
+
+// Closest blocking contact along a displacement. Tangent and separating hits are skipped.
+// The normal points away from the obstacle. Fraction is in [0, 1].
+struct ShapeCastHit
+{
+    Entity entity;
+    glm::vec3 position;
+    glm::vec3 normal;
+    float fraction;
+    float distance;
+};
+
+struct OverlapHit
+{
+    Entity entity;
+    glm::vec3 normal;
+    float penetrationDepth;
 };

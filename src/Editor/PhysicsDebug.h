@@ -26,7 +26,7 @@ class PhysicsDebug
         cancel();
         last_.reset();
     }
-    void applyPending(PhysicsSystem& physics);
+    void applyPending(PhysicsSystem& physics, Entity exclude = {});
     const std::optional<Trace>& lastTrace() const { return last_; }
 
   private:

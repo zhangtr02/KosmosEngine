@@ -204,6 +204,50 @@ void Editor::createCamera()
                  });
 }
 
+void Editor::createPlayer()
+{
+    const auto view = activeView();
+    const auto forward = -glm::vec3(glm::inverse(view.view)[2]);
+    const Ray ray{view.position, forward};
+    const float hit = SceneQuery::raycastBounds(scene_, ray, view.settings.nearPlane);
+    createEntity("Player",
+                 [&](Entity player)
+                 {
+                     Transform pose;
+                     pose.position = std::isfinite(hit) ? ray.at(hit) + glm::vec3(0, 0.01f, 0)
+                                                        : view.position - glm::vec3(0, 1.65f, 0);
+                     pose.rotation.y = glm::degrees(std::atan2(-forward.x, -forward.z));
+                     scene_.transforms().setLocal(player, pose);
+
+                     auto& capsule = scene_.add<ColliderComponent>(player);
+                     capsule.shape = ColliderComponent::Shape::Capsule;
+                     capsule.height = 1.8f;
+                     capsule.radius = 0.35f;
+                     capsule.center.y = capsule.height * 0.5f;
+                     scene_.add<RigidBodyComponent>(player).type =
+                         RigidBodyComponent::Type::Kinematic;
+                     scene_.add<CharacterControllerComponent>(player);
+
+                     const auto camera = scene_.create("Player Camera");
+                     try
+                     {
+                         auto& settings = scene_.add<CameraComponent>(camera).settings;
+                         settings.verticalFovDegrees = 72.0f;
+                         Transform eye;
+                         eye.position.y = 1.65f;
+                         scene_.transforms().setParent(camera, player);
+                         scene_.transforms().setLocal(camera, eye);
+                         if (!scene_.mainCamera())
+                             scene_.setMainCamera(camera);
+                     }
+                     catch (...)
+                     {
+                         scene_.destroy(camera);
+                         throw;
+                     }
+                 });
+}
+
 void Editor::createLight(LightComponent light)
 {
     const bool spot = light.type == LightComponent::Type::Spot;
@@ -323,7 +367,9 @@ bool Editor::frame(float deltaTime)
             engine_.update(deltaTime, gameInput ? &input : nullptr,
                            [this](PhysicsSystem& physics)
                            {
-                               physicsDebug_.applyPending(physics);
+                               physicsDebug_.applyPending(
+                                   physics,
+                                   CharacterSystem::controlledCharacter(engine_.activeScene()));
                            });
         }
         catch (const std::exception& error)

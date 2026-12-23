@@ -73,6 +73,7 @@ target_link_libraries(KosmosInput PUBLIC KosmosCore PRIVATE glfw)
 add_library(KosmosScene STATIC
     src/Scene/Components/CameraComponent.h
     src/Scene/Components/CameraControllerComponent.h
+    src/Scene/Components/CharacterControllerComponent.h
     src/Scene/Components/ColliderComponent.h
     src/Scene/Components/LightComponent.h
     src/Scene/Components/ModelComponent.h
@@ -146,6 +147,8 @@ target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVA
 add_library(KosmosRuntime STATIC
     src/Runtime/AssetLoader.cpp src/Runtime/AssetLoader.h
     src/Runtime/CameraControllerSystem.cpp src/Runtime/CameraControllerSystem.h
+    src/Runtime/CharacterController.cpp src/Runtime/CharacterController.h
+    src/Runtime/CharacterSystem.cpp src/Runtime/CharacterSystem.h
     src/Runtime/Engine.cpp src/Runtime/Engine.h
     src/Runtime/FreeFlightController.cpp src/Runtime/FreeFlightController.h
     src/Runtime/PhysicsSystem.cpp src/Runtime/PhysicsSystem.h

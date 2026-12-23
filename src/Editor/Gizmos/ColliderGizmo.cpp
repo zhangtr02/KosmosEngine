@@ -89,35 +89,36 @@ void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
     }
 }
 
+bool drawArrow(const EditorViewport& view, glm::vec3 start, glm::vec3 end, ImU32 color)
+{
+    auto* draw = ImGui::GetBackgroundDrawList();
+    auto a = glm::vec3(view.view * glm::vec4(start, 1));
+    auto b = glm::vec3(view.view * glm::vec4(end, 1));
+    if (!view.clipToNearPlane(a, b))
+        return false;
+    const auto p = view.projectCamera(a);
+    const auto q = view.projectCamera(b);
+    const float length = glm::distance(p, q);
+    if (length < 4 * view.uiScale)
+        return false;
+    draw->AddLine({p.x, p.y}, {q.x, q.y}, color, 2 * view.uiScale);
+    const auto tip = (q - p) * std::min(0.5f, 7.0f * view.uiScale / length);
+    const auto side = glm::vec2(-tip.y, tip.x) * 0.55f;
+    const auto left = q - tip + side;
+    const auto right = q - tip - side;
+    draw->AddTriangleFilled({q.x, q.y}, {left.x, left.y}, {right.x, right.y}, color);
+    return true;
+}
+
 void drawTrace(const EditorViewport& view, const PhysicsDebug::Trace& trace)
 {
     auto* draw = ImGui::GetBackgroundDrawList();
-    const auto arrow = [&](glm::vec3 start, glm::vec3 end, ImU32 color)
-    {
-        auto a = glm::vec3(view.view * glm::vec4(start, 1));
-        auto b = glm::vec3(view.view * glm::vec4(end, 1));
-        if (!view.clipToNearPlane(a, b))
-            return false;
-        const auto p = view.projectCamera(a);
-        const auto q = view.projectCamera(b);
-        const float length = glm::distance(p, q);
-        if (length < 4 * view.uiScale)
-            return false;
-        draw->AddLine({p.x, p.y}, {q.x, q.y}, color, 2 * view.uiScale);
-        const auto tip = (q - p) * std::min(0.5f, 7.0f * view.uiScale / length);
-        const auto side = glm::vec2(-tip.y, tip.x) * 0.55f;
-        const auto left = q - tip + side;
-        const auto right = q - tip - side;
-        draw->AddTriangleFilled({q.x, q.y}, {left.x, left.y}, {right.x, right.y}, color);
-        return true;
-    };
-
     const auto end = trace.hit ? trace.hit->position : trace.ray.at(PhysicsDebug::range);
-    arrow(trace.ray.origin, end, yellow);
+    drawArrow(view, trace.ray.origin, end, yellow);
     const bool pushed = trace.impulse != glm::vec3(0);
     if (trace.hit)
-        arrow(end, end + trace.hit->normal * 0.6f, cyan);
-    const bool pushArrow = pushed && arrow(end, end + glm::normalize(trace.impulse), red);
+        drawArrow(view, end, end + trace.hit->normal * 0.6f, cyan);
+    const bool pushArrow = pushed && drawArrow(view, end, end + glm::normalize(trace.impulse), red);
 
     // Looking down the ray collapses it to a point. An X denotes a push into the screen.
     if (const auto p = view.project(end))
@@ -174,6 +175,31 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
         auto color = type == Type::Static ? green : type == Type::Dynamic ? blue : orange;
         if (collider.isTrigger)
             color = play && play->physics().isTriggerActive(entity) ? yellow : purple;
+        if (play)
+        {
+            if (const auto* state = play->characters().state(entity))
+            {
+                const auto shape = worldCollider(collider, scene.transforms().world(entity));
+                if (!shape)
+                    continue;
+                const auto foot =
+                    shape->pose.position - glm::vec3(0, shape->halfCylinder + shape->radius, 0);
+                drawArrow(view, foot, foot - glm::vec3(0, CharacterController::floorSnap, 0),
+                          yellow);
+                for (const auto* contact : {&state->floor, &state->obstacle})
+                {
+                    if (!*contact)
+                        continue;
+                    const auto& hit = **contact;
+                    drawArrow(view, hit.position, hit.position + hit.normal * 0.5f, cyan);
+                    if (const auto p = view.project(hit.position))
+                        draw->AddCircleFilled({p->x, p->y}, 3 * view.uiScale, yellow);
+                }
+                // Do not draw the inside of the player's own capsule over the first-person view.
+                if (entity == CharacterSystem::controlledCharacter(scene))
+                    continue;
+            }
+        }
         drawCollider(view, scene, entity, collider, color);
     }
     if (const auto& trace = physicsDebug_.lastTrace(); play && trace)

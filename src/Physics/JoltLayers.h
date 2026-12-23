@@ -71,10 +71,10 @@ class JoltLayers final : public JPH::BroadPhaseLayerInterface,
     uint32_t bits(JPH::ObjectLayer layer) const { return layers_[layer].filter.layer; }
 };
 
-class JoltRayFilter final : public JPH::BodyFilter
+class JoltQueryFilter final : public JPH::BodyFilter
 {
   public:
-    JoltRayFilter(const JoltLayers& layers, const PhysicsQueryFilter& filter)
+    JoltQueryFilter(const JoltLayers& layers, const PhysicsQueryFilter& filter)
         : layers_(layers), filter_(filter)
     {
     }

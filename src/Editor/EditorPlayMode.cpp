@@ -60,10 +60,11 @@ bool Editor::routePlayInput(const PlaySession& play, const Input& input,
 {
     const auto& scene = play.scene();
     const auto camera = scene.mainCamera();
-    const bool flight = scene.tryGet<CameraControllerComponent>(camera) != nullptr;
+    const bool capture = CharacterSystem::controlledCharacter(scene) ||
+                         scene.tryGet<CameraControllerComponent>(camera);
     if (play.paused() || !camera || !input_.focused() || ImGui::GetIO().WantCaptureKeyboard ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || input.isPressed(Key::Tab) ||
-        (input_.captured() && !flight))
+        (input_.captured() && !capture))
     {
         physicsDebug_.cancel();
         if (input_.captured())
@@ -87,14 +88,14 @@ bool Editor::routePlayInput(const PlaySession& play, const Input& input,
             physicsDebug_.queuePush(Ray::fromViewport(view.view, *cursorUV, aspect, tanHalfFov));
             return input_.captured();
         }
-        if (flight && !input_.captured() && !ctrl)
+        if (capture && !input_.captured() && !ctrl)
         {
             input_.capture(true);
             input_.reset();
             return false;
         }
     }
-    return input_.captured() || (!flight && cursorUV.has_value());
+    return input_.captured() || (!capture && cursorUV.has_value());
 }
 
 void Editor::drawPlayDetails(const PlaySession& play)
@@ -107,11 +108,41 @@ void Editor::drawPlayDetails(const PlaySession& play)
     if (const auto camera = scene.mainCamera())
     {
         ImGui::TextWrapped("%s", scene.entities().name(camera).c_str());
-        if (!play.paused() && scene.tryGet<CameraControllerComponent>(camera))
+        if (!play.paused() && CharacterSystem::controlledCharacter(scene))
+            ImGui::TextWrapped(
+                "%s", input_.captured()
+                          ? "WASD to move. Space to jump. Tab releases the mouse. P pauses."
+                          : "Click the viewport to walk.");
+        else if (!play.paused() && scene.tryGet<CameraControllerComponent>(camera))
             ImGui::TextWrapped(
                 "%s", input_.captured()
                           ? "WASD / QE to move. Shift to boost. Tab releases the mouse. P pauses."
                           : "Click the viewport to fly.");
+    }
+
+    if (physicsDebug_.enabled)
+    {
+        if (const auto* state =
+                play.characters().state(CharacterSystem::controlledCharacter(scene)))
+        {
+            ImGui::SeparatorText("Character");
+            ImGui::TextUnformatted(state->grounded ? "Grounded" : "Airborne");
+            if (state->onWall)
+                ImGui::TextUnformatted("Wall contact");
+            if (state->onCeiling)
+                ImGui::TextUnformatted("Ceiling contact");
+        }
+        // A first-person camera can be fully inside the trigger's wireframe.
+        bool showHeader = true;
+        for (const auto& [entity, collider] : scene.components<ColliderComponent>())
+        {
+            if (!collider.isTrigger || !play.physics().isTriggerActive(entity))
+                continue;
+            if (showHeader)
+                ImGui::SeparatorText("Active Triggers");
+            showHeader = false;
+            ImGui::TextUnformatted(scene.entities().name(entity).c_str());
+        }
     }
 
     if (const auto* model = scene.tryGet<ModelComponent>(selected_); model && model->animator())

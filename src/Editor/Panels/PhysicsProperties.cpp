@@ -23,13 +23,14 @@ void fitCollider(ColliderComponent& collider, const Aabb& bounds)
     collider.height = std::max(size.y, 2.0f * collider.radius);
 }
 
-void drawShape(ColliderComponent& collider, const ModelComponent* model)
+void drawShape(ColliderComponent& collider, const ModelComponent* model, bool character)
 {
     constexpr const char* names[]{"Box", "Sphere", "Capsule"};
     const auto& style = ImGui::GetStyle();
     const float fitWidth =
         model ? ImGui::CalcTextSize("Fit").x + 2 * style.FramePadding.x + style.ItemSpacing.x
               : 0.0f;
+    ImGui::BeginDisabled(character);
     if (beginPropertyCombo({"Shape", "Local collision shape."}, "##Shape",
                            names[int(collider.shape)], fitWidth))
     {
@@ -49,6 +50,7 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model)
         if (drawPropertyButton({"Fit", "Fit the collider to the model's rest bounds."}))
             fitCollider(collider, model->asset().bounds);
     }
+    ImGui::EndDisabled();
     drawNumber({{"Center", "Local offset from the object pivot."}, 0.0f, 0.0f, 0.01f, "%.3f"},
                collider.center.x, 3);
     if (collider.shape == Shape::Box)
@@ -97,6 +99,24 @@ void drawLayers(const Property& property, uint32_t& bits)
 
 void Editor::drawPhysicsProperties()
 {
+    auto* character = scene_.tryGet<CharacterControllerComponent>(selected_);
+    if (character &&
+        ImGui::CollapsingHeader("Character Controller", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        const auto before = *character;
+        drawNumber({{"Move Speed", "Horizontal speed in meters per second."},
+                    0.0f,
+                    100.0f,
+                    0.05f,
+                    "%.2f m/s"},
+                   character->moveSpeed);
+        drawNumber(
+            {{"Jump Height", "Height above the takeoff point."}, 0.0f, 100.0f, 0.01f, "%.2f m"},
+            character->jumpHeight);
+        drawNumber({{"Max Slope", "Steepest walkable surface."}, 0.0f, 89.0f, 0.5f, "%.1f deg"},
+                   character->maxSlopeDegrees);
+        dirty_ |= before != *character;
+    }
     if (!ImGui::CollapsingHeader("Physics"))
         return;
 
@@ -105,6 +125,7 @@ void Editor::drawPhysicsProperties()
     const auto* model = scene_.tryGet<ModelComponent>(selected_);
     constexpr const char* types[]{"Static", "Dynamic", "Kinematic"};
     const char* label = body ? types[int(body->type)] : collider ? "Static" : "None";
+    ImGui::BeginDisabled(character != nullptr);
     if (beginPropertyCombo(
             {"Body", "Static stays fixed. Dynamic uses physics. Kinematic follows its transform."},
             "##Body", label))
@@ -137,6 +158,7 @@ void Editor::drawPhysicsProperties()
         }
         ImGui::EndCombo();
     }
+    ImGui::EndDisabled();
     if (!collider)
         return;
     if (body && body->type == Type::Dynamic)
@@ -145,11 +167,11 @@ void Editor::drawPhysicsProperties()
 
     const auto before = *collider;
     ImGui::SeparatorText("Collider");
-    drawShape(*collider, model);
+    drawShape(*collider, model, character != nullptr);
     if (!worldCollider(*collider, scene_.transforms().world(selected_)))
         ImGui::TextWrapped("Colliders require nonzero scale and no shear.");
 
-    ImGui::BeginDisabled(body && body->type == Type::Dynamic);
+    ImGui::BeginDisabled(character || (body && body->type == Type::Dynamic));
     drawPropertyCheckbox(
         {"Trigger", "Detect overlaps without blocking. Requires Static or Kinematic."},
         collider->isTrigger);

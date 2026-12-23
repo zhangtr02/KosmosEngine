@@ -18,6 +18,7 @@ class PhysicsWorld
         RigidBodyComponent::Type type;
     };
 
+    static constexpr float gravity = 9.81f;
     explicit PhysicsWorld(uint32_t capacity);
     ~PhysicsWorld();
     Body createBody(Entity entity, const RigidBodyComponent& settings,
@@ -28,6 +29,10 @@ class PhysicsWorld
     BodyPose pose(Body body) const;
     std::optional<RaycastHit> raycast(const Ray& ray, float maxDistance,
                                       const PhysicsQueryFilter& filter = {}) const;
+    std::optional<ShapeCastHit> shapeCast(const ColliderGeometry& shape, glm::vec3 displacement,
+                                          const PhysicsQueryFilter& filter = {}) const;
+    std::vector<OverlapHit> overlap(const ColliderGeometry& shape,
+                                    const PhysicsQueryFilter& filter = {}) const;
     void addForce(Body body, glm::vec3 force);
     void addImpulse(Body body, glm::vec3 impulse, std::optional<glm::vec3> point);
     void setLinearVelocity(Body body, glm::vec3 velocity);

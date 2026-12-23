@@ -5,6 +5,7 @@
 #include "EntityManager.h"
 #include "Scene/Components/CameraComponent.h"
 #include "Scene/Components/CameraControllerComponent.h"
+#include "Scene/Components/CharacterControllerComponent.h"
 #include "Scene/Components/ColliderComponent.h"
 #include "Scene/Components/LightComponent.h"
 #include "Scene/Components/ModelComponent.h"
@@ -41,6 +42,14 @@ class Scene
         if constexpr (std::is_same_v<T, RigidBodyComponent>)
             if (!tryGet<ColliderComponent>(entity))
                 throw std::invalid_argument("Rigid body requires a collider");
+        if constexpr (std::is_same_v<T, CharacterControllerComponent>)
+        {
+            const auto* body = tryGet<RigidBodyComponent>(entity);
+            const auto* collider = tryGet<ColliderComponent>(entity);
+            if (!body || body->type != RigidBodyComponent::Type::Kinematic || !collider ||
+                collider->shape != ColliderComponent::Shape::Capsule || collider->isTrigger)
+                throw std::invalid_argument("Character requires a solid kinematic capsule");
+        }
         if (!entities_.isAlive(entity))
             throw std::invalid_argument("Invalid scene entity");
         return std::get<ComponentMap<T>>(components_).emplace(entity, std::forward<Args>(args)...);
@@ -50,6 +59,8 @@ class Scene
         std::get<ComponentMap<T>>(components_).remove(entity);
         if constexpr (std::is_same_v<T, ColliderComponent>)
             remove<RigidBodyComponent>(entity);
+        if constexpr (std::is_same_v<T, RigidBodyComponent>)
+            remove<CharacterControllerComponent>(entity);
         if constexpr (std::is_same_v<T, CameraComponent>)
         {
             remove<CameraControllerComponent>(entity);
@@ -81,6 +92,7 @@ class Scene
     // Register optional components here. Destruction visits all registered maps.
     std::tuple<ComponentMap<ModelComponent>, ComponentMap<LightComponent>,
                ComponentMap<CameraComponent>, ComponentMap<CameraControllerComponent>,
-               ComponentMap<RigidBodyComponent>, ComponentMap<ColliderComponent>>
+               ComponentMap<RigidBodyComponent>, ComponentMap<ColliderComponent>,
+               ComponentMap<CharacterControllerComponent>>
         components_;
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CameraControllerSystem.h"
+#include "CharacterSystem.h"
 #include "Input/Input.h"
 #include "PhysicsSystem.h"
 #include "Scene/Scene.h"
@@ -16,6 +17,7 @@ class PlaySession
     Scene& scene() { return scene_; }
     const Scene& scene() const { return scene_; }
 
+    const CharacterSystem& characters() const { return characters_; }
     PhysicsSystem& physics() { return physics_; }
     const PhysicsSystem& physics() const { return physics_; }
     // All fixed steps from the last update or manual step, in simulation order.
@@ -41,6 +43,7 @@ class PlaySession
     std::vector<PhysicsEvent> events_;
     std::optional<Input> pendingInput_;
     CameraControllerSystem cameras_;
+    CharacterSystem characters_;
     double accumulator_ = 0;
     uint64_t ticks_ = 0;
     bool paused_ = false;

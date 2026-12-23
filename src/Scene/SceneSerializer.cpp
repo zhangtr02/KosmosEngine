@@ -392,6 +392,10 @@ Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPat
         item["light"] = describeLight(*light);
     if (const auto* camera = scene.tryGet<CameraComponent>(entity))
         item["camera"] = describeCamera(camera->settings);
+    if (const auto* character = scene.tryGet<CharacterControllerComponent>(entity))
+        item["characterController"] = {{"moveSpeed", character->moveSpeed},
+                                       {"jumpHeight", character->jumpHeight},
+                                       {"maxSlopeDegrees", character->maxSlopeDegrees}};
     if (const auto* controller = scene.tryGet<CameraControllerComponent>(entity))
         item["cameraController"] = {{"moveSpeed", controller->moveSpeed},
                                     {"lookSensitivity", controller->lookSensitivity},
@@ -509,6 +513,14 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
         }
         if (item.contains("camera"))
             scene.add<CameraComponent>(entity, readCamera(section(item, "camera")));
+        if (item.contains("characterController"))
+        {
+            const auto& data = section(item, "characterController");
+            auto& character = scene.add<CharacterControllerComponent>(entity);
+            readSetting(data, "moveSpeed", character.moveSpeed, 0.0f, 100.0f);
+            readSetting(data, "jumpHeight", character.jumpHeight, 0.0f, 100.0f);
+            readSetting(data, "maxSlopeDegrees", character.maxSlopeDegrees, 0.0f, 89.0f);
+        }
         if (item.contains("cameraController"))
         {
             const auto& data = section(item, "cameraController");

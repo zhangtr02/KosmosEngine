@@ -61,6 +61,19 @@ std::optional<RaycastHit> PhysicsSystem::raycast(const Ray& ray, float maxDistan
     return world_ ? world_->raycast(ray, maxDistance, filter) : std::nullopt;
 }
 
+std::optional<ShapeCastHit> PhysicsSystem::shapeCast(const ColliderGeometry& shape,
+                                                     glm::vec3 displacement,
+                                                     const PhysicsQueryFilter& filter) const
+{
+    return world_ ? world_->shapeCast(shape, displacement, filter) : std::nullopt;
+}
+
+std::vector<OverlapHit> PhysicsSystem::overlap(const ColliderGeometry& shape,
+                                               const PhysicsQueryFilter& filter) const
+{
+    return world_ ? world_->overlap(shape, filter) : std::vector<OverlapHit>{};
+}
+
 const PhysicsWorld::Body* PhysicsSystem::dynamicBody(Entity entity) const
 {
     const auto* body = bodies_.tryGet(entity);
@@ -106,6 +119,12 @@ glm::vec3 PhysicsSystem::angularVelocity(Entity entity) const
     return body ? world_->angularVelocity(*body) : glm::vec3(0);
 }
 
+void PhysicsSystem::moveKinematic(Entity entity, const BodyPose& target, float dt)
+{
+    if (const auto* body = bodies_.tryGet(entity); body && body->type == Type::Kinematic)
+        world_->moveKinematic(*body, target, dt);
+}
+
 void PhysicsSystem::syncBodies(const Scene& scene, float dt)
 {
     if (!world_)
@@ -123,7 +142,9 @@ void PhysicsSystem::syncBodies(const Scene& scene, float dt)
     // A kinematic target gives Jolt a velocity, so it can carry or push dynamic objects.
     for (const auto& binding : bindings_)
     {
-        if (binding.body.type == Type::Dynamic)
+        // CharacterSystem submits its own target after sweeping against the environment.
+        if (binding.body.type == Type::Dynamic ||
+            scene.tryGet<CharacterControllerComponent>(binding.entity))
             continue;
         const auto& collider = *scene.tryGet<ColliderComponent>(binding.entity);
         const auto target = geometry(scene, binding.entity, collider).pose;

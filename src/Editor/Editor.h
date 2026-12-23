@@ -67,6 +67,7 @@ class Editor
     void drawImportNotification(float right, float bottom, float scale);
     bool createEntity(const std::string& baseName, const std::function<void(Entity)>& setup = {});
     void createCamera();
+    void createPlayer();
     void createLight(LightComponent light);
     float navigationDistance(glm::vec3 position) const;
     void focusEntity(Entity entity, float aspect);

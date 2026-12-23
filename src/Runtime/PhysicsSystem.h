@@ -13,6 +13,7 @@ class PhysicsSystem
   public:
     explicit PhysicsSystem(const Scene& scene);
     void syncBodies(const Scene& scene, float dt);
+    void moveKinematic(Entity entity, const BodyPose& target, float dt);
     void step(Scene& scene, float dt);
 
     // Events of the last fixed step. Overlaps persist across steps and pauses.
@@ -21,6 +22,10 @@ class PhysicsSystem
 
     std::optional<RaycastHit> raycast(const Ray& ray, float maxDistance,
                                       const PhysicsQueryFilter& filter = {}) const;
+    std::optional<ShapeCastHit> shapeCast(const ColliderGeometry& shape, glm::vec3 displacement,
+                                          const PhysicsQueryFilter& filter = {}) const;
+    std::vector<OverlapHit> overlap(const ColliderGeometry& shape,
+                                    const PhysicsQueryFilter& filter = {}) const;
     // World-space commands. Apply forces each tick and impulses once at the desired point.
     bool addForce(Entity entity, glm::vec3 force);
     bool addImpulse(Entity entity, glm::vec3 impulse, std::optional<glm::vec3> point = {});

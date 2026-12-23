@@ -202,7 +202,8 @@ void Editor::drawDetailsPanel(bool& editingLightAngle)
             }
             if (drawCameraSettings(camera->settings, true))
                 dirty_ = true;
-            if (drawCameraController(scene_, entity))
+            if (!scene_.tryGet<CharacterControllerComponent>(scene_.transforms().parent(entity)) &&
+                drawCameraController(scene_, entity))
                 dirty_ = true;
             ImGui::PopID();
         }

@@ -8,6 +8,8 @@ namespace
 {
 const char* entityIcon(const Scene& scene, Entity entity)
 {
+    if (scene.tryGet<CharacterControllerComponent>(entity))
+        return Icons::Player;
     if (scene.tryGet<CameraComponent>(entity))
         return Icons::Camera;
     if (const auto* light = scene.tryGet<LightComponent>(entity))
@@ -121,6 +123,8 @@ void Editor::drawScenePanel(float aspect)
     {
         if (ImGui::MenuItem("Empty Object"))
             createEntity("Empty");
+        if (ImGui::MenuItem("Player"))
+            createPlayer();
         if (ImGui::MenuItem("Camera"))
             createCamera();
         if (ImGui::MenuItem("Point Light"))
