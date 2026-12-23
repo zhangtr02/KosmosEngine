@@ -2,7 +2,9 @@
 
 #include "PropertyWidgets.h"
 #include <algorithm>
+#include <cctype>
 #include <imgui.h>
+#include <string_view>
 
 using namespace PropertyWidgets;
 
@@ -44,11 +46,11 @@ void Editor::drawAssetsPanel(float aspect)
             selectedAsset_ = {};
     }
     ImGui::EndDisabled();
-    const float filterWidth = ImGui::CalcTextSize("Search assets").x + style.FramePadding.x * 4.0f;
+    const float filterWidth = ImGui::CalcTextSize("Search").x + style.FramePadding.x * 3.0f;
     if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + filterWidth)
         ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##filter", "Search assets", filter_, sizeof(filter_));
+    ImGui::InputTextWithHint("##filter", "Search", filter_, sizeof(filter_));
     if (!error_.empty())
         ImGui::TextWrapped("%s", error_.c_str());
     ImGui::Separator();
@@ -57,9 +59,14 @@ void Editor::drawAssetsPanel(float aspect)
     bool any = false;
     std::optional<ModelId> metadataToShow;
     std::optional<ModelId> unload;
+    const std::string_view query(filter_);
+    const auto sameLetter = [](unsigned char a, unsigned char b)
+    {
+        return std::tolower(a) == std::tolower(b);
+    };
     for (const auto& asset : assets_.models())
     {
-        if (asset.name.find(filter_) == std::string::npos)
+        if (!query.empty() && std::ranges::search(asset.name, query, sameLetter).empty())
             continue;
         any = true;
         const auto id = asset.id();

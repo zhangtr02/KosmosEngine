@@ -15,7 +15,7 @@ void Editor::drawScenePanel(float aspect)
         ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
         create = ImGui::Button("+", {size, size});
         ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("Create");
+        ImGui::SetItemTooltip("Create Object");
         ImGui::EndMenuBar();
     }
 
@@ -86,16 +86,15 @@ void Editor::drawScenePanel(float aspect)
     space.x = std::max(space.x, 1.0f);
     space.y = std::max(space.y, ImGui::GetFrameHeight());
     if (scene_.entities().empty())
-        ImGui::GetWindowDrawList()->AddText(ImGui::GetCursorScreenPos(),
-                                            ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                                            "No scene objects");
+        ImGui::GetWindowDrawList()->AddText(
+            ImGui::GetCursorScreenPos(), ImGui::GetColorU32(ImGuiCol_TextDisabled), "Empty scene");
     if (ImGui::InvisibleButton("##SceneRoot", space))
         selected_ = {};
     if (create)
         ImGui::OpenPopup("CreateObject");
     if (ImGui::BeginPopupContextItem("CreateObject"))
     {
-        if (ImGui::MenuItem("Empty"))
+        if (ImGui::MenuItem("Empty Object"))
             createEntity("Empty");
         if (ImGui::MenuItem("Camera"))
             createCamera();

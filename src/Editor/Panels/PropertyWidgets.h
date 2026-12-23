@@ -20,6 +20,7 @@ template <typename T> struct NumericProperty
     float dragSpeed;
     const char* format;
     const char* zeroLabel = nullptr;
+    ImGuiSliderFlags flags = ImGuiSliderFlags_None;
 };
 
 inline void drawPropertyTooltip(const Property& property, bool numeric = false)
@@ -39,14 +40,18 @@ inline void drawPropertyTooltip(const Property& property, bool numeric = false)
 inline void drawPropertyLabel(const Property& property, float fieldWidth, bool numeric = false)
 {
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
-    const bool fitsOnOneLine = ImGui::CalcTextSize(property.label).x + gap + fieldWidth <=
-                               ImGui::GetContentRegionAvail().x;
+    const float available = ImGui::GetContentRegionAvail().x;
+    const float labelWidth = ImGui::CalcTextSize(property.label).x;
+    const float column =
+        std::max(labelWidth + gap, std::min(available * 0.46f, 8 * ImGui::GetFontSize()));
+    const bool fitsOnOneLine = column + fieldWidth <= available;
+    const float fieldX = ImGui::GetCursorPosX() + column;
     if (fitsOnOneLine)
         ImGui::AlignTextToFramePadding();
     ImGui::TextWrapped("%s", property.label);
     drawPropertyTooltip(property, numeric);
     if (fitsOnOneLine)
-        ImGui::SameLine(0.0f, gap);
+        ImGui::SameLine(fieldX);
     ImGui::SetNextItemWidth(-1.0f);
 }
 
@@ -60,7 +65,7 @@ bool drawNumber(const NumericProperty<T>& property, T& value, int components = 1
     const char* format = property.zeroLabel && value == T{} ? property.zeroLabel : property.format;
     const bool changed = ImGui::DragScalarN("##Value", type, &value, components, property.dragSpeed,
                                             &property.minimum, &property.maximum, format,
-                                            ImGuiSliderFlags_ClampOnInput);
+                                            ImGuiSliderFlags_ClampOnInput | property.flags);
     drawPropertyTooltip(property.text, true);
     ImGui::PopID();
     return changed;

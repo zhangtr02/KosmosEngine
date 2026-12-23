@@ -124,17 +124,24 @@ void TransformGizmo::updateTool(bool acceptsInput, bool allowScale)
         mode_ = Mode::Scale;
 }
 
-void TransformGizmo::drawHint(const EditorViewport& view) const
+void TransformGizmo::drawToolbar(bool allowScale)
 {
-    constexpr const char* hints[]{"Q Cursor   [W] Translate   E Rotate   R Scale",
-                                  "Q Cursor   W Translate   [E] Rotate   R Scale",
-                                  "Q Cursor   W Translate   E Rotate   [R] Scale",
-                                  "[Q] Cursor   W Translate   E Rotate   R Scale"};
-    auto* draw = ImGui::GetBackgroundDrawList();
-    draw->PushClipRect(point(view.origin), point(view.origin + view.size), true);
-    draw->AddText(point(view.origin + glm::vec2(8.0f * view.uiScale)),
-                  ImGui::GetColorU32(ImGuiCol_TextDisabled), hints[static_cast<int>(mode_)]);
-    draw->PopClipRect();
+    const auto tool = [&](Mode mode, const char* label, const char* shortcut)
+    {
+        ImGui::PushStyleColor(
+            ImGuiCol_Button,
+            ImGui::GetStyleColorVec4(mode == mode_ ? ImGuiCol_Header : ImGuiCol_MenuBarBg));
+        if (ImGui::Button(label))
+            mode_ = mode;
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s (%s)", label, shortcut);
+    };
+    tool(Mode::Cursor, "Select", "Q");
+    tool(Mode::Translate, "Move", "W");
+    tool(Mode::Rotate, "Rotate", "E");
+    ImGui::BeginDisabled(!allowScale);
+    tool(Mode::Scale, "Scale", "R");
+    ImGui::EndDisabled();
 }
 
 void TransformGizmo::edit(const EditorViewport& view, bool acceptsInput, glm::vec3& position,

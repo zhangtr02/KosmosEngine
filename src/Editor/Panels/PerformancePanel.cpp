@@ -16,7 +16,7 @@ void Editor::drawPerformancePanel()
         nextProfileUpdate_ = ImGui::GetTime() + 0.25;
     }
     const float width = ImGui::GetWindowWidth() / appliedScale_;
-    ImGui::PushFont(nullptr, std::clamp(width / 13.5f, 12.0f, 15.0f));
+    ImGui::PushFont(nullptr, std::clamp(width / 15.5f, 12.0f, 15.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * appliedScale_, 2 * appliedScale_));
     const bool compact = width < 150.0f;
     const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
@@ -54,7 +54,7 @@ void Editor::drawPerformancePanel()
         row("Record", profile_.recordMs);
         row("Submit", profile_.submitMs);
         ImGui::Separator();
-        row("Fence wait", profile_.fenceMs);
+        row("Fence Wait", profile_.fenceMs);
         row("Acquire", profile_.acquireMs);
         row("Present", profile_.presentMs);
     }
@@ -78,7 +78,7 @@ void Editor::drawPerformancePanel()
     {
         count("Visible", profile_.visible);
         count("Culled", profile_.culled);
-        count("Mesh draws", profile_.meshDraws);
+        count("Mesh Draws", profile_.meshDraws);
         count("Triangles", profile_.triangles);
     }
     const bool lights = ImGui::TreeNodeEx("Lights", flags);
@@ -87,7 +87,7 @@ void Editor::drawPerformancePanel()
     if (lights)
     {
         count("Clusters", profile_.clusters);
-        count("Peak lights", profile_.clusters ? profile_.maxLightsPerCluster : 0);
+        count("Peak Lights", profile_.clusters ? profile_.maxLightsPerCluster : 0);
     }
     const auto memory = [](VkDeviceSize bytes)
     {
@@ -107,7 +107,8 @@ void Editor::drawPerformancePanel()
         ImGui::TextDisabled("Textures");
         value(memory(profile_.modelTextureBytes));
     }
-    const bool textures = ImGui::TreeNodeEx("Render Targets", flags);
+    const bool textures =
+        ImGui::TreeNodeEx(width < 220 ? "Targets###Targets" : "Render Targets###Targets", flags);
     drawPropertyTooltip(
         {"Render Targets", "Frame graph targets only. Pool size includes idle images."});
     value(memory(profile_.textures.bytes));

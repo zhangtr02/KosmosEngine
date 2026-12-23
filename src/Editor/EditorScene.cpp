@@ -20,6 +20,7 @@ void Editor::replaceScene(SceneDocument document, fs::path path)
     engine_.replaceScene(std::move(document.scene));
     scenePath_ = std::move(path);
     selected_ = {};
+    inspected_ = {};
     pickPress_.reset();
     gizmo_.endDrag();
     pendingTemperature_.reset();
@@ -63,7 +64,7 @@ bool Editor::saveScene(bool saveAs)
     }
 }
 
-bool Editor::drawFileMenu()
+bool Editor::drawMenuBar()
 {
     FileAction action = FileAction::None;
     const bool canEdit = !engine_.playSession() && !assetLoader_.isLoading();
@@ -82,6 +83,11 @@ bool Editor::drawFileMenu()
                 action = FileAction::SaveAs;
             ImGui::EndMenu();
         }
+        ImGui::Separator();
+        ImGui::BeginDisabled(engine_.playSession() || !openingScene_.empty() || previewCamera_ ||
+                             gizmo_.dragging() || flight_.navigating());
+        gizmo_.drawToolbar(canScaleSelection());
+        ImGui::EndDisabled();
         drawPlayControls();
         ImGui::EndMainMenuBar();
     }

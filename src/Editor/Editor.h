@@ -33,7 +33,7 @@ class Editor
         Import
     };
     std::filesystem::path chooseFile(FileAction action);
-    bool drawFileMenu();
+    bool drawMenuBar();
     void drawPlayControls();
     void drawPlayDetails(const PlaySession& play);
     bool saveScene(bool saveAs);
@@ -64,6 +64,7 @@ class Editor
     void drawScenePanel(float aspect);
     void drawPerformancePanel();
     void drawAssetsPanel(float aspect);
+    void drawInspector(bool& editingLightAngle);
     void drawDetailsPanel(bool& editingLightAngle);
     void drawModelProperties(ModelComponent& model);
     void drawAnimationControls(Animator& animator);
@@ -91,6 +92,7 @@ class Editor
     bool sceneJustLoaded_ = false;
     ModelId selectedAsset_;
     Entity selected_;
+    Entity inspected_;
     ModelId metadataAsset_;
     std::optional<glm::vec2> pickPress_;
     std::optional<int> pendingTemperature_;

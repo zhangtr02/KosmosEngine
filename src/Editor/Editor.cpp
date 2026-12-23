@@ -14,10 +14,47 @@
 
 namespace
 {
-bool beginPanel(const char* title, ImVec2 position, ImVec2 size, ImGuiWindowFlags flags = 0)
+struct PanelRect
 {
-    ImGui::SetNextWindowPos(position);
-    ImGui::SetNextWindowSize(size);
+    ImVec2 origin, size;
+};
+
+struct EditorLayout
+{
+    PanelRect scene, performance, viewport, assets, details;
+};
+
+EditorLayout panelLayout(ImVec2 display, float scale)
+{
+    const float gap = std::floor(5.0f * scale);
+    const float top = ImGui::GetFrameHeight() + gap;
+    const float height = std::max(display.y - top - gap, 1.0f);
+    const float left =
+        std::min(std::clamp(display.x * 0.19f, 190 * scale, 300 * scale), display.x * 0.23f);
+    const float right =
+        std::min(std::clamp(display.x * 0.24f, 240 * scale, 360 * scale), display.x * 0.32f);
+    const float bottom = std::clamp(height * 0.23f, 108 * scale, 230 * scale);
+    const float viewWidth = std::max(display.x - left - right - 4 * gap, 1.0f);
+    const float viewHeight = std::max(height - bottom - gap, 1.0f);
+    // On narrow windows, extend Assets under the left column to fit the actions and search.
+    const bool narrow = viewWidth < 28 * ImGui::GetFontSize();
+    const float leftHeight = narrow ? viewHeight : height;
+    const float performance = std::min(leftHeight * 0.53f, 320 * scale);
+    const float assetX = narrow ? gap : left + 2 * gap;
+    const float detailsX = display.x - right - gap;
+    return {
+        {{gap, top}, {left, std::max(leftHeight - performance - gap, 1.0f)}},
+        {{gap, top + leftHeight - performance}, {left, performance}},
+        {{left + 2 * gap, top}, {viewWidth, viewHeight}},
+        {{assetX, top + viewHeight + gap}, {std::max(detailsX - assetX - gap, 1.0f), bottom}},
+        {{detailsX, top}, {right, height}},
+    };
+}
+
+bool beginPanel(const char* title, const PanelRect& rect, ImGuiWindowFlags flags = 0)
+{
+    ImGui::SetNextWindowPos(rect.origin);
+    ImGui::SetNextWindowSize(rect.size);
     return ImGui::Begin(title, nullptr,
                         flags | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
@@ -102,19 +139,23 @@ float Editor::updateStyle()
 {
     float scale = 1.0f;
     glfwGetWindowContentScale(window_, &scale, nullptr);
-    scale = std::max(scale, 1.0f);
+    // Keep the minimum window usable on high-DPI monitors.
+    const auto display = ImGui::GetIO().DisplaySize;
+    const float fit = std::min(display.x / 840.0f, display.y / 480.0f);
+    // Use discrete font sizes while resizing.
+    scale = std::clamp(scale, 1.0f, std::max(1.0f, std::floor(fit * 8) / 8));
     if (scale == appliedScale_)
         return scale;
 
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
-    style.FontSizeBase = 16.0f;
+    style.FontSizeBase = 14.0f;
     style.FontScaleDpi = scale;
-    style.WindowPadding = {12.0f, 10.0f};
-    style.FramePadding = {8.0f, 5.0f};
-    style.ItemSpacing = {8.0f, 7.0f};
-    style.WindowRounding = 5.0f;
-    style.FrameRounding = 4.0f;
+    style.WindowPadding = {8.0f, 6.0f};
+    style.FramePadding = {6.0f, 4.0f};
+    style.ItemSpacing = {6.0f, 5.0f};
+    style.WindowRounding = 3.0f;
+    style.FrameRounding = 3.0f;
     style.Colors[ImGuiCol_WindowBg] = {0.019f, 0.022f, 0.029f, 1.0f};
     style.Colors[ImGuiCol_TitleBg] = {0.030f, 0.036f, 0.048f, 1.0f};
     style.Colors[ImGuiCol_TitleBgActive] = style.Colors[ImGuiCol_TitleBg];
@@ -122,7 +163,11 @@ float Editor::updateStyle()
     style.Colors[ImGuiCol_Border] = {0.055f, 0.065f, 0.085f, 1.0f};
     style.Colors[ImGuiCol_FrameBg] = {0.034f, 0.044f, 0.060f, 1.0f};
     style.Colors[ImGuiCol_Button] = {0.052f, 0.073f, 0.105f, 1.0f};
-    style.Colors[ImGuiCol_Header] = style.Colors[ImGuiCol_Button];
+    style.Colors[ImGuiCol_Header] = {0.037f, 0.105f, 0.207f, 1.0f};
+    style.Colors[ImGuiCol_TabSelected] = style.Colors[ImGuiCol_Header];
+    style.Colors[ImGuiCol_Tab] = style.Colors[ImGuiCol_TitleBg];
+    style.Colors[ImGuiCol_TabDimmed] = style.Colors[ImGuiCol_Tab];
+    style.Colors[ImGuiCol_TabDimmedSelected] = style.Colors[ImGuiCol_TabSelected];
     style.ScaleAllSizes(scale);
     ImGui::GetStyle() = style;
     appliedScale_ = scale;
@@ -223,7 +268,7 @@ bool Editor::frame(float deltaTime)
     if (previewCamera_ && !scene_.tryGet<CameraComponent>(previewCamera_))
         previewCamera({});
     const bool wasPlaying = engine_.playSession() != nullptr;
-    if (!drawFileMenu())
+    if (!drawMenuBar())
     {
         ImGui::EndFrame();
         return false;
@@ -239,19 +284,8 @@ bool Editor::frame(float deltaTime)
         engine_.stopPlay();
     const auto* play = engine_.playSession();
     const auto& io = ImGui::GetIO();
-    const float width = std::max(io.DisplaySize.x, 1.0f);
-    const float top = ImGui::GetFrameHeight();
-    const float height = std::max(io.DisplaySize.y - top, 1.0f);
-    const float gap = std::min(10.0f * uiScale, width * 0.025f);
-    const float left =
-        std::min(std::clamp(width * 0.18f, 175.0f * uiScale, 300.0f * uiScale), width * 0.24f);
-    const float right =
-        std::min(std::clamp(width * 0.23f, 225.0f * uiScale, 360.0f * uiScale), width * 0.32f);
-    const float bottom =
-        std::min(std::clamp(height * 0.25f, 135.0f * uiScale, 280.0f * uiScale), height * 0.46f);
-    const float topHeight = std::max(height - bottom - gap * 3.0f, 1.0f);
-    const ImVec2 viewStart(left + gap * 2.0f, top + gap);
-    const ImVec2 viewSize(std::max(width - left - right - gap * 4.0f, 1.0f), topHeight);
+    const auto layout = panelLayout(io.DisplaySize, uiScale);
+    const auto& [viewStart, viewSize] = layout.viewport;
     const ImVec2 viewEnd(viewStart.x + viewSize.x, viewStart.y + viewSize.y);
     const auto scale = io.DisplayFramebufferScale;
     const VkRect2D viewport{{int32_t(viewStart.x * scale.x), int32_t(viewStart.y * scale.y)},
@@ -278,19 +312,15 @@ bool Editor::frame(float deltaTime)
         pickPixel = updatePicking(gizmoInput, viewport);
 
     ImGui::BeginDisabled(opening || play);
-    const float performanceHeight = std::min(topHeight * 0.65f, ImGui::GetFontSize() * 22.0f);
-    const float sceneHeight = std::max(topHeight - performanceHeight - gap, 1.0f);
-    if (beginPanel("Scene", {gap, top + gap}, {left, sceneHeight},
-                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_MenuBar))
+    if (beginPanel("Scene", layout.scene, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_MenuBar))
         drawScenePanel(aspect);
     ImGui::End();
     ImGui::EndDisabled();
-    if (beginPanel("Performance", {gap, top + sceneHeight + 2.0f * gap}, {left, performanceHeight}))
+    if (beginPanel("Performance", layout.performance))
         drawPerformancePanel();
     ImGui::End();
     ImGui::BeginDisabled(opening || play);
-    if (beginPanel("Assets", {gap, top + topHeight + gap * 2.0f},
-                   {std::max(width - gap * 2.0f, 1.0f), bottom}))
+    if (beginPanel("Assets", layout.assets))
         drawAssetsPanel(aspect);
     ImGui::End();
     ImGui::EndDisabled();
@@ -309,7 +339,8 @@ bool Editor::frame(float deltaTime)
     {
         if (!previewCamera_ && scene_.components<ModelComponent>().empty() && !selected_)
         {
-            constexpr const char* hint = "Add a model from Assets";
+            const char* hint =
+                assets_.models().empty() ? "Import a model in Assets" : "Add a model from Assets";
             const auto size = ImGui::CalcTextSize(hint);
             if (size.x < viewSize.x)
                 ImGui::GetBackgroundDrawList()->AddText(
@@ -323,8 +354,6 @@ bool Editor::frame(float deltaTime)
         gizmo_.updateTool(gizmoInput, canScaleSelection());
         if (selected_ && !previewCamera_)
         {
-            if (!scene_.tryGet<CameraComponent>(selected_))
-                gizmo_.drawHint(view);
             auto& transforms = scene_.transforms();
             // Work in parent space so edits write directly to the local transform.
             auto parentView = view;
@@ -339,12 +368,13 @@ bool Editor::frame(float deltaTime)
     }
     bool editingLightAngle = false;
     ImGui::BeginDisabled(opening);
-    if (beginPanel("Details", {width - right - gap, top + gap}, {right, topHeight}))
+    if (beginPanel(play ? "Details" : "##Inspector", layout.details,
+                   play ? 0 : ImGuiWindowFlags_NoTitleBar))
     {
         if (play)
             drawPlayDetails(*play);
         else
-            drawDetailsPanel(editingLightAngle);
+            drawInspector(editingLightAngle);
     }
     ImGui::End();
     ImGui::EndDisabled();
@@ -362,7 +392,8 @@ bool Editor::frame(float deltaTime)
     }
     if (dirty_ != wasDirty)
         updateTitle();
-    drawImportNotification(width - gap * 2.0f, top + height - gap * 2.0f, uiScale);
+    drawImportNotification(io.DisplaySize.x - 10 * uiScale, io.DisplaySize.y - 10 * uiScale,
+                           uiScale);
     ImGui::Render();
     renderScene(viewport, pickPixel);
     return true;
