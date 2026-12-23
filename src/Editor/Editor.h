@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Editor/Gizmos/TransformGizmo.h"
+#include "Editor/PhysicsDebug.h"
 #include "EditorCamera.h"
 #include "Input/GlfwInput.h"
 #include "Runtime/Engine.h"
@@ -44,11 +45,14 @@ class Editor
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
     CameraView activeView() const;
     void previewCamera(Entity entity);
+    void drawViewportTools(const EditorViewport& view);
     void drawCameraPreview(const EditorViewport& view);
     void updateNavigation(const Input& input, float deltaTime, float viewportHeight, bool hovered);
     void stopNavigation();
     bool navigating() const { return navigation_ != Navigation::Idle; }
-    bool routePlayInput(const PlaySession& play, const Input& input, bool hovered);
+    bool routePlayInput(const PlaySession& play, const Input& input,
+                        std::optional<glm::vec2> cursorUV, float aspect);
+    void drawPhysicsDebug(const PlaySession* play, EditorViewport view) const;
     bool canScaleSelection() const;
     void drawColliderGizmo(const EditorViewport& view) const;
     Entity drawCameraGizmos(const EditorViewport& view, bool acceptsInput) const;
@@ -102,6 +106,7 @@ class Editor
     double importNoticeUntil_ = 0.0;
     std::filesystem::path scenePath_;
     FileAction pendingAction_ = FileAction::None;
+    PhysicsDebug physicsDebug_;
     bool dirty_ = false;
     bool focusScene_ = false;
     bool sceneJustLoaded_ = false;

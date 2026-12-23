@@ -7,9 +7,12 @@
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
+#include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -17,6 +20,7 @@
 #include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace
@@ -42,6 +46,7 @@ constexpr JPH::ObjectLayer fixedLayer = 0;
 constexpr JPH::ObjectLayer movingLayer = 1;
 
 JPH::Vec3 toJolt(glm::vec3 v) { return {v.x, v.y, v.z}; }
+glm::vec3 fromJolt(JPH::Vec3 v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
 JPH::Quat toJolt(glm::quat q) { return {q.x, q.y, q.z, q.w}; }
 
 JPH::ShapeRefC makeShape(const ColliderGeometry& collider)
@@ -93,7 +98,7 @@ PhysicsWorld::PhysicsWorld(uint32_t capacity)
 
 PhysicsWorld::~PhysicsWorld() = default;
 
-PhysicsWorld::Body PhysicsWorld::createBody(const RigidBodyComponent& settings,
+PhysicsWorld::Body PhysicsWorld::createBody(Entity entity, const RigidBodyComponent& settings,
                                             const ColliderGeometry& collider,
                                             const PhysicsMaterial& material)
 {
@@ -106,6 +111,7 @@ PhysicsWorld::Body PhysicsWorld::createBody(const RigidBodyComponent& settings,
     JPH::BodyCreationSettings body(shape, toJolt(collider.pose.position),
                                    toJolt(collider.pose.rotation), motion,
                                    fixed ? fixedLayer : movingLayer);
+    body.mUserData = entity.id;
     body.mFriction = material.friction;
     body.mRestitution = material.restitution;
     if (settings.type == Type::Dynamic)
@@ -117,7 +123,7 @@ PhysicsWorld::Body PhysicsWorld::createBody(const RigidBodyComponent& settings,
     const auto id = impl_->system.GetBodyInterface().CreateAndAddBody(body, activation);
     if (id.IsInvalid())
         throw std::runtime_error("Jolt could not create a rigid body");
-    return {id.GetIndexAndSequenceNumber()};
+    return {id.GetIndexAndSequenceNumber(), settings.type};
 }
 
 void PhysicsWorld::removeBody(Body body)
@@ -145,7 +151,61 @@ BodyPose PhysicsWorld::pose(Body body) const
     JPH::RVec3 p;
     JPH::Quat q;
     impl_->system.GetBodyInterface().GetPositionAndRotation(JPH::BodyID(body.id), p, q);
-    return {{p.GetX(), p.GetY(), p.GetZ()}, {q.GetW(), q.GetX(), q.GetY(), q.GetZ()}};
+    return {fromJolt(p), {q.GetW(), q.GetX(), q.GetY(), q.GetZ()}};
+}
+
+std::optional<RaycastHit> PhysicsWorld::raycast(const Ray& ray, float maxDistance) const
+{
+    const float length = glm::length(ray.direction);
+    if (!(length > 0 && maxDistance > 0) || !std::isfinite(length) || !std::isfinite(maxDistance) ||
+        glm::any(glm::isnan(ray.origin)) || glm::any(glm::isinf(ray.origin)))
+        return {};
+
+    // Jolt uses a finite displacement and returns a fraction of its length.
+    const JPH::RRayCast segment(toJolt(ray.origin), toJolt(ray.direction / length * maxDistance));
+    JPH::RayCastResult hit;
+    if (!impl_->system.GetNarrowPhaseQuery().CastRay(segment, hit))
+        return {};
+
+    JPH::BodyLockRead lock(impl_->system.GetBodyLockInterface(), hit.mBodyID);
+    if (!lock.Succeeded())
+        return {};
+    const auto& body = lock.GetBody();
+    const auto position = segment.GetPointOnRay(hit.mFraction);
+    const auto normal = hit.mFraction > 0
+                            ? body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, position)
+                            : JPH::Vec3::sZero();
+    return RaycastHit{Entity{static_cast<uint32_t>(body.GetUserData())}, fromJolt(position),
+                      fromJolt(normal), hit.mFraction * maxDistance};
+}
+
+void PhysicsWorld::addForce(Body body, glm::vec3 force)
+{
+    impl_->system.GetBodyInterface().AddForce(JPH::BodyID(body.id), toJolt(force));
+}
+
+void PhysicsWorld::addImpulse(Body body, glm::vec3 impulse, std::optional<glm::vec3> point)
+{
+    auto& bodies = impl_->system.GetBodyInterface();
+    if (point)
+        bodies.AddImpulse(JPH::BodyID(body.id), toJolt(impulse), toJolt(*point));
+    else
+        bodies.AddImpulse(JPH::BodyID(body.id), toJolt(impulse));
+}
+
+void PhysicsWorld::setLinearVelocity(Body body, glm::vec3 velocity)
+{
+    impl_->system.GetBodyInterface().SetLinearVelocity(JPH::BodyID(body.id), toJolt(velocity));
+}
+
+glm::vec3 PhysicsWorld::linearVelocity(Body body) const
+{
+    return fromJolt(impl_->system.GetBodyInterface().GetLinearVelocity(JPH::BodyID(body.id)));
+}
+
+glm::vec3 PhysicsWorld::angularVelocity(Body body) const
+{
+    return fromJolt(impl_->system.GetBodyInterface().GetAngularVelocity(JPH::BodyID(body.id)));
 }
 
 void PhysicsWorld::step(float dt)

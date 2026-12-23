@@ -94,6 +94,7 @@ target_link_libraries(KosmosScene PUBLIC KosmosAnimation PRIVATE nlohmann_json::
 
 add_library(KosmosPhysics STATIC
     src/Physics/ColliderGeometry.cpp src/Physics/ColliderGeometry.h
+    src/Physics/PhysicsQuery.h
     src/Physics/PhysicsWorld.cpp src/Physics/PhysicsWorld.h
 )
 target_link_libraries(KosmosPhysics PUBLIC KosmosScene PRIVATE Jolt::Jolt)
@@ -156,6 +157,7 @@ add_executable(KosmosEditor
     src/Editor/EditorPlayMode.cpp
     src/Editor/EditorScene.cpp
     src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
+    src/Editor/PhysicsDebug.cpp src/Editor/PhysicsDebug.h
     src/Editor/Gizmos/CameraGizmo.cpp
     src/Editor/Gizmos/ColliderGizmo.cpp
     src/Editor/Gizmos/LightGizmo.cpp

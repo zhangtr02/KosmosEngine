@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
 #include <exception>
@@ -104,13 +105,17 @@ void Editor::drawPlayControls()
     }
 }
 
-bool Editor::routePlayInput(const PlaySession& play, const Input& input, bool hovered)
+bool Editor::routePlayInput(const PlaySession& play, const Input& input,
+                            std::optional<glm::vec2> cursorUV, float aspect)
 {
     const auto& scene = play.scene();
-    if (play.paused() || !scene.tryGet<CameraControllerComponent>(scene.mainCamera()) ||
-        !input_.focused() || ImGui::GetIO().WantCaptureKeyboard ||
-        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || input.isPressed(Key::Tab))
+    const auto camera = scene.mainCamera();
+    const bool flight = scene.tryGet<CameraControllerComponent>(camera) != nullptr;
+    if (play.paused() || !camera || !input_.focused() || ImGui::GetIO().WantCaptureKeyboard ||
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || input.isPressed(Key::Tab) ||
+        (input_.captured() && !flight))
     {
+        physicsDebug_.cancel();
         if (input_.captured())
         {
             input_.capture(false);
@@ -118,15 +123,28 @@ bool Editor::routePlayInput(const PlaySession& play, const Input& input, bool ho
         }
         return false;
     }
+
     if (input_.captured())
-        return true;
-    // Consume the activation click and movement that preceded cursor locking.
-    if (hovered && input.isPressed(MouseButton::Left))
+        cursorUV = glm::vec2(0.5f);
+    if (cursorUV && input.isPressed(MouseButton::Left))
     {
-        input_.capture(true);
-        input_.reset();
+        const bool ctrl = input.isDown(Key::LeftControl) || input.isDown(Key::RightControl);
+        if (physicsDebug_.enabled && ctrl)
+        {
+            const auto view = CameraSystem::getView(scene, camera);
+            const float tanHalfFov =
+                glm::tan(glm::radians(view.settings.verticalFovDegrees * 0.5f));
+            physicsDebug_.queuePush(Ray::fromViewport(view.view, *cursorUV, aspect, tanHalfFov));
+            return input_.captured();
+        }
+        if (flight && !input_.captured() && !ctrl)
+        {
+            input_.capture(true);
+            input_.reset();
+            return false;
+        }
     }
-    return false;
+    return input_.captured() || (!flight && cursorUV.has_value());
 }
 
 void Editor::drawPlayDetails(const PlaySession& play)

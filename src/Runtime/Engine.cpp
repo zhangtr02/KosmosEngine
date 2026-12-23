@@ -35,10 +35,11 @@ void Engine::stopPlay()
     renderer_.resetSceneHistory();
 }
 
-void Engine::update(float deltaTime, const Input* input)
+void Engine::update(float deltaTime, const Input* input,
+                    const PlaySession::BeforePhysics& beforePhysics)
 {
     if (play_)
-        play_->update(deltaTime, input);
+        play_->update(deltaTime, input, beforePhysics);
     else
         scene_.update(deltaTime);
 }

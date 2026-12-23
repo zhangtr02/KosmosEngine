@@ -291,14 +291,22 @@ bool Editor::frame(float deltaTime)
     const float aspect = float(viewport.extent.width) / float(viewport.extent.height);
     const bool hovered =
         !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
-    const auto* play = engine_.playSession();
+    auto* play = engine_.playSession();
     // Show the exact loaded or restored pose before advancing the new scene.
     if (!sceneJustLoaded_ && wasPlaying == (play != nullptr))
     {
-        const bool gameInput = play && routePlayInput(*play, input, hovered);
         try
         {
-            engine_.update(deltaTime, gameInput ? &input : nullptr);
+            std::optional<glm::vec2> cursorUV;
+            if (hovered)
+                cursorUV = (input.mousePosition() - glm::vec2(viewStart.x, viewStart.y)) /
+                           glm::vec2(viewSize.x, viewSize.y);
+            const bool gameInput = play && routePlayInput(*play, input, cursorUV, aspect);
+            engine_.update(deltaTime, gameInput ? &input : nullptr,
+                           [this](PhysicsSystem& physics)
+                           {
+                               physicsDebug_.applyPending(physics);
+                           });
         }
         catch (const std::exception& error)
         {
@@ -318,6 +326,7 @@ bool Editor::frame(float deltaTime)
     const bool switching = wasPlaying != (play != nullptr);
     if (switching)
     {
+        physicsDebug_.reset();
         stopNavigation();
         input_.reset();
     }
@@ -378,7 +387,11 @@ bool Editor::frame(float deltaTime)
         if (selected_ != previousSelection)
             gizmo_.endDrag();
         drawCameraPreview(view);
-        gizmo_.updateTool(gizmoInput, canScaleSelection());
+        if (!previewCamera_)
+        {
+            gizmo_.updateTool(gizmoInput, canScaleSelection());
+            drawViewportTools(view);
+        }
         if (selected_ && !previewCamera_)
         {
             auto& transforms = scene_.transforms();
@@ -405,9 +418,12 @@ bool Editor::frame(float deltaTime)
     }
     ImGui::End();
     ImGui::EndDisabled();
+    if (physicsDebug_.enabled)
+        drawPhysicsDebug(play, view);
     if (!play && !previewCamera_)
     {
-        drawColliderGizmo(view);
+        if (!physicsDebug_.enabled)
+            drawColliderGizmo(view);
         const bool allowGizmo = gizmoInput && !gizmo_.dragging();
         const auto light = drawLightGizmos(view, allowGizmo, editingLightAngle);
         const auto camera = drawCameraGizmos(view, allowGizmo);

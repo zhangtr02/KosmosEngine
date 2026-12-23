@@ -49,12 +49,63 @@ PhysicsSystem::PhysicsSystem(const Scene& scene)
         const auto shape = geometry(scene, entity, *collider);
         // Retain the render scale and the offset between the pivot and shape center.
         const auto bodyToEntity = glm::inverse(poseMatrix(shape.pose)) * transforms.world(entity);
-        bindings_.push_back({entity, world_->createBody(settings, shape, collider->material),
-                             settings.type, bodyToEntity});
+        const auto handle = world_->createBody(entity, settings, shape, collider->material);
+        bodies_.emplace(entity, handle);
+        bindings_.push_back({entity, handle, bodyToEntity});
     }
 }
 
-void PhysicsSystem::update(Scene& scene, float dt)
+std::optional<RaycastHit> PhysicsSystem::raycast(const Ray& ray, float maxDistance) const
+{
+    return world_ ? world_->raycast(ray, maxDistance) : std::nullopt;
+}
+
+const PhysicsWorld::Body* PhysicsSystem::dynamicBody(Entity entity) const
+{
+    const auto* body = bodies_.tryGet(entity);
+    return body && body->type == Type::Dynamic ? body : nullptr;
+}
+
+bool PhysicsSystem::addForce(Entity entity, glm::vec3 force)
+{
+    const auto* body = dynamicBody(entity);
+    if (!body)
+        return false;
+    world_->addForce(*body, force);
+    return true;
+}
+
+bool PhysicsSystem::addImpulse(Entity entity, glm::vec3 impulse, std::optional<glm::vec3> point)
+{
+    const auto* body = dynamicBody(entity);
+    if (!body)
+        return false;
+    world_->addImpulse(*body, impulse, point);
+    return true;
+}
+
+bool PhysicsSystem::setLinearVelocity(Entity entity, glm::vec3 velocity)
+{
+    const auto* body = dynamicBody(entity);
+    if (!body)
+        return false;
+    world_->setLinearVelocity(*body, velocity);
+    return true;
+}
+
+glm::vec3 PhysicsSystem::linearVelocity(Entity entity) const
+{
+    const auto* body = bodies_.tryGet(entity);
+    return body ? world_->linearVelocity(*body) : glm::vec3(0);
+}
+
+glm::vec3 PhysicsSystem::angularVelocity(Entity entity) const
+{
+    const auto* body = bodies_.tryGet(entity);
+    return body ? world_->angularVelocity(*body) : glm::vec3(0);
+}
+
+void PhysicsSystem::syncBodies(const Scene& scene, float dt)
 {
     if (!world_)
         return;
@@ -65,27 +116,33 @@ void PhysicsSystem::update(Scene& scene, float dt)
                       if (scene.tryGet<ColliderComponent>(binding.entity))
                           return false;
                       world_->removeBody(binding.body);
+                      bodies_.remove(binding.entity);
                       return true;
                   });
     // A kinematic target gives Jolt a velocity, so it can carry or push dynamic objects.
     for (const auto& binding : bindings_)
     {
-        if (binding.type == Type::Dynamic)
+        if (binding.body.type == Type::Dynamic)
             continue;
         const auto& collider = *scene.tryGet<ColliderComponent>(binding.entity);
         const auto target = geometry(scene, binding.entity, collider).pose;
-        if (binding.type == Type::Kinematic)
+        if (binding.body.type == Type::Kinematic)
             world_->moveKinematic(binding.body, target, dt);
         else
             world_->setStaticPose(binding.body, target);
     }
+}
 
+void PhysicsSystem::step(Scene& scene, float dt)
+{
+    if (!world_)
+        return;
     world_->step(dt);
 
     auto& transforms = scene.transforms();
     for (const auto& binding : bindings_)
     {
-        if (binding.type != Type::Dynamic)
+        if (binding.body.type != Type::Dynamic)
             continue;
         const auto world = poseMatrix(world_->pose(binding.body)) * binding.bodyToEntity;
         const auto parent = transforms.parent(binding.entity);

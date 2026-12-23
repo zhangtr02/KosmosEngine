@@ -25,7 +25,8 @@ class Engine
     Renderer& renderer() { return renderer_; }
 
     void replaceScene(Scene scene);
-    void update(float deltaTime, const Input* input = nullptr);
+    void update(float deltaTime, const Input* input = nullptr,
+                const PlaySession::BeforePhysics& beforePhysics = {});
     // Runtime entry point. A scene without a main camera submits no frame.
     bool renderMainCamera(VkRect2D viewport,
                           const std::function<void(VkCommandBuffer)>& overlay = {});

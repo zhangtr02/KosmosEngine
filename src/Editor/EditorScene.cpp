@@ -18,6 +18,7 @@ void Editor::updateTitle()
 void Editor::replaceScene(SceneDocument document, fs::path path)
 {
     engine_.replaceScene(std::move(document.scene));
+    physicsDebug_.reset();
     scenePath_ = std::move(path);
     selected_ = {};
     inspected_ = {};
@@ -83,11 +84,13 @@ bool Editor::drawMenuBar()
                 action = FileAction::SaveAs;
             ImGui::EndMenu();
         }
-        ImGui::Separator();
-        ImGui::BeginDisabled(engine_.playSession() || !openingScene_.empty() || previewCamera_ ||
-                             gizmo_.dragging() || navigating());
-        gizmo_.drawToolbar(canScaleSelection());
-        ImGui::EndDisabled();
+        if (ImGui::BeginMenu("Debug"))
+        {
+            if (ImGui::MenuItem("Physics", nullptr, &physicsDebug_.enabled))
+                physicsDebug_.reset();
+            ImGui::SetItemTooltip("Show colliders. Ctrl + left-click in Play to apply an impulse.");
+            ImGui::EndMenu();
+        }
         drawPlayControls();
         ImGui::EndMainMenuBar();
     }

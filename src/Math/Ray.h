@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <glm/matrix.hpp>
+#include <glm/vec2.hpp>
 #include <limits>
 #include <optional>
 
@@ -11,6 +13,15 @@ struct Ray
 {
     glm::vec3 origin;
     glm::vec3 direction; // Unit vector.
+
+    // UV origin is the upper left of the viewport.
+    static Ray fromViewport(const glm::mat4& view, glm::vec2 uv, float aspect, float tanHalfFov)
+    {
+        const auto ndc = uv * 2.0f - 1.0f;
+        const auto inverse = glm::inverse(view);
+        const glm::vec3 direction(ndc.x * aspect * tanHalfFov, -ndc.y * tanHalfFov, -1.0f);
+        return {glm::vec3(inverse[3]), glm::normalize(glm::mat3(inverse) * direction)};
+    }
 
     glm::vec3 at(float distance) const { return origin + distance * direction; }
 

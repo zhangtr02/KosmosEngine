@@ -8,6 +8,24 @@
 #include <imgui_impl_vulkan.h>
 #include <limits>
 
+namespace
+{
+bool beginViewportOverlay(const EditorViewport& view, const char* name, bool right)
+{
+    const float margin = 8.0f * view.uiScale;
+    const float x = right ? view.origin.x + view.size.x - margin : view.origin.x + margin;
+    ImGui::SetNextWindowPos({x, view.origin.y + margin}, ImGuiCond_Always,
+                            {right ? 1.0f : 0.0f, 0});
+    ImGui::SetNextWindowSizeConstraints({0, 0},
+                                        {std::max(view.size.x - margin * 2, 1.0f), view.size.y});
+    ImGui::SetNextWindowBgAlpha(0.9f);
+    constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                           ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
+                           ImGuiWindowFlags_NoFocusOnAppearing;
+    return ImGui::Begin(name, nullptr, flags);
+}
+} // namespace
+
 CameraView Editor::activeView() const
 {
     return previewCamera_ ? CameraSystem::getView(scene_, previewCamera_) : camera_.cameraView();
@@ -32,15 +50,7 @@ void Editor::drawCameraPreview(const EditorViewport& view)
     if (!isCamera)
         return;
 
-    const float margin = 8.0f * view.uiScale;
-    ImGui::SetNextWindowPos({view.origin.x + margin, view.origin.y + margin});
-    ImGui::SetNextWindowSizeConstraints({0, 0},
-                                        {std::max(view.size.x - margin * 2, 1.0f), view.size.y});
-    ImGui::SetNextWindowBgAlpha(0.85f);
-    constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                           ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-                           ImGuiWindowFlags_NoFocusOnAppearing;
-    if (ImGui::Begin("##CameraPreview", nullptr, flags))
+    if (beginViewportOverlay(view, "##CameraPreview", true))
     {
         bool preview = bool(previewCamera_);
         ImGui::BeginDisabled(navigating() || gizmo_.dragging());
@@ -55,6 +65,21 @@ void Editor::drawCameraPreview(const EditorViewport& view)
         }
     }
     ImGui::End();
+}
+
+void Editor::drawViewportTools(const EditorViewport& view)
+{
+    const float padding = 3.0f * view.uiScale;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padding, padding});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {view.uiScale, 0});
+    if (beginViewportOverlay(view, "##TransformTools", false))
+    {
+        ImGui::BeginDisabled(!openingScene_.empty() || navigating() || gizmo_.dragging());
+        gizmo_.drawToolbar(canScaleSelection());
+        ImGui::EndDisabled();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
 }
 
 bool Editor::canScaleSelection() const

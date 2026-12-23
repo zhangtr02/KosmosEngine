@@ -126,19 +126,64 @@ void TransformGizmo::updateTool(bool acceptsInput, bool allowScale)
 
 void TransformGizmo::drawToolbar(bool allowScale)
 {
+    const float size = ImGui::GetFrameHeight() * 1.12f;
+    const float radius = size * 0.29f;
+    const float stroke = std::max(1.0f, radius * 0.18f);
+    auto* draw = ImGui::GetWindowDrawList();
     const auto tool = [&](Mode mode, const char* label, const char* shortcut)
     {
-        ImGui::PushStyleColor(
-            ImGuiCol_Button,
-            ImGui::GetStyleColorVec4(mode == mode_ ? ImGuiCol_Header : ImGuiCol_MenuBarBg));
-        if (ImGui::Button(label))
+        ImGui::PushID(label);
+        ImGui::PushStyleColor(ImGuiCol_Button, mode == mode_
+                                                   ? ImGui::GetStyleColorVec4(ImGuiCol_Header)
+                                                   : ImVec4(0, 0, 0, 0));
+        if (ImGui::Button("##Tool", {size, size}))
             mode_ = mode;
         ImGui::PopStyleColor();
+        ImGui::PopID();
         ImGui::SetItemTooltip("%s (%s)", label, shortcut);
+
+        const auto min = ImGui::GetItemRectMin();
+        const auto at = [&](float x, float y)
+        {
+            return ImVec2(min.x + size * 0.5f + radius * x, min.y + size * 0.5f + radius * y);
+        };
+        const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+        switch (mode)
+        {
+        case Mode::Cursor:
+            draw->AddTriangleFilled(at(-0.7f, -1), at(-0.52f, 0.72f), at(0, 0.08f), color);
+            draw->AddTriangleFilled(at(-0.7f, -1), at(0, 0.08f), at(0.8f, 0), color);
+            draw->AddLine(at(-0.15f, -0.1f), at(0.47f, 0.91f), color, stroke * 1.5f);
+            break;
+        case Mode::Translate:
+            draw->AddLine(at(-0.8f, 0), at(0.8f, 0), color, stroke);
+            draw->AddLine(at(0, -0.8f), at(0, 0.8f), color, stroke);
+            for (float sign : {-1.0f, 1.0f})
+            {
+                const float base = sign * 0.55f;
+                draw->AddTriangleFilled(at(sign, 0), at(base, -0.33f), at(base, 0.33f), color);
+                draw->AddTriangleFilled(at(0, sign), at(-0.33f, base), at(0.33f, base), color);
+            }
+            break;
+        case Mode::Rotate:
+            draw->PathArcTo(at(0, 0), radius * 0.78f, -1.6f, 3.72f, 24);
+            draw->PathStroke(color, ImDrawFlags_None, stroke);
+            draw->AddTriangleFilled(at(-0.37f, -0.83f), at(-1.02f, -0.53f), at(-0.4f, -0.16f),
+                                    color);
+            break;
+        case Mode::Scale:
+            draw->AddLine(at(-0.6f, 0.6f), at(0.6f, -0.6f), color, stroke);
+            draw->AddRectFilled(at(-0.94f, 0.36f), at(-0.36f, 0.94f), color);
+            draw->AddRectFilled(at(0.16f, -0.94f), at(0.94f, -0.16f), color);
+            break;
+        }
     };
     tool(Mode::Cursor, "Select", "Q");
+    ImGui::SameLine();
     tool(Mode::Translate, "Move", "W");
+    ImGui::SameLine();
     tool(Mode::Rotate, "Rotate", "E");
+    ImGui::SameLine();
     ImGui::BeginDisabled(!allowScale);
     tool(Mode::Scale, "Scale", "R");
     ImGui::EndDisabled();

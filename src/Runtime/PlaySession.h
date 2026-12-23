@@ -5,6 +5,7 @@
 #include "PhysicsSystem.h"
 #include "Scene/Scene.h"
 #include <cstdint>
+#include <functional>
 #include <optional>
 
 // One session owns one simulation. Destroying it leaves the source scene untouched.
@@ -15,16 +16,21 @@ class PlaySession
     Scene& scene() { return scene_; }
     const Scene& scene() const { return scene_; }
 
+    PhysicsSystem& physics() { return physics_; }
+    // Runs after transform sync and before integration. The callback is borrowed for one frame.
+    using BeforePhysics = std::function<void(PhysicsSystem&)>;
+
     static constexpr double fixedDeltaTime = 1.0 / 60.0;
     uint64_t ticks() const { return ticks_; }
     bool paused() const { return paused_; }
     void setPaused(bool paused);
     void step();
     // Null releases control immediately. An empty snapshot lets movement decelerate.
-    void update(double deltaTime, const Input* input = nullptr);
+    void update(double deltaTime, const Input* input = nullptr,
+                const BeforePhysics& beforePhysics = {});
 
   private:
-    void tick();
+    void tick(const BeforePhysics& beforePhysics);
     void releaseInput();
 
     Scene scene_;

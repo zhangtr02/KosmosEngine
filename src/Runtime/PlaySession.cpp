@@ -27,7 +27,7 @@ void PlaySession::releaseInput()
     cameras_ = {};
 }
 
-void PlaySession::tick()
+void PlaySession::tick(const BeforePhysics& beforePhysics)
 {
     constexpr float dt = static_cast<float>(fixedDeltaTime);
     if (pendingInput_)
@@ -35,7 +35,10 @@ void PlaySession::tick()
         cameras_.update(scene_, *pendingInput_, dt);
         pendingInput_->clearTransient();
     }
-    physics_.update(scene_, dt);
+    physics_.syncBodies(scene_, dt);
+    if (beforePhysics)
+        beforePhysics(physics_);
+    physics_.step(scene_, dt);
     scene_.update(dt);
     ++ticks_;
 }
@@ -43,10 +46,10 @@ void PlaySession::tick()
 void PlaySession::step()
 {
     if (paused_)
-        tick();
+        tick({});
 }
 
-void PlaySession::update(double deltaTime, const Input* input)
+void PlaySession::update(double deltaTime, const Input* input, const BeforePhysics& beforePhysics)
 {
     if (paused_)
         return;
@@ -68,7 +71,7 @@ void PlaySession::update(double deltaTime, const Input* input)
     constexpr double tolerance = 1e-8;
     while (accumulator_ + tolerance >= fixedDeltaTime)
     {
-        tick();
+        tick(beforePhysics);
         accumulator_ = std::max(0.0, accumulator_ - fixedDeltaTime);
     }
 }

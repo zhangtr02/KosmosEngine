@@ -46,9 +46,6 @@ struct EditorViewport
 
     Ray ray(glm::vec2 mouse) const
     {
-        const auto ndc = (mouse - origin) / size * 2.0f - 1.0f;
-        const auto inverse = glm::inverse(view);
-        const glm::vec3 direction(ndc.x * aspect * tanHalfFov, -ndc.y * tanHalfFov, -1.0f);
-        return {glm::vec3(inverse[3]), glm::normalize(glm::mat3(inverse) * direction)};
+        return Ray::fromViewport(view, (mouse - origin) / size, aspect, tanHalfFov);
     }
 };

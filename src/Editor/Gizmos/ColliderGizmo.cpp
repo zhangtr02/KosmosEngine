@@ -1,22 +1,28 @@
 #include "Editor/Editor.h"
 #include "Physics/ColliderGeometry.h"
+#include "Scene/Systems/CameraSystem.h"
 
+#include <algorithm>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
 #include <imgui.h>
 
-void Editor::drawColliderGizmo(const EditorViewport& view) const
+namespace
 {
-    const auto* collider = scene_.tryGet<ColliderComponent>(selected_);
-    if (!collider)
-        return;
-    const auto shape = worldCollider(*collider, scene_.transforms().world(selected_));
+constexpr ImU32 green = IM_COL32(48, 235, 160, 220);
+constexpr ImU32 blue = IM_COL32(77, 165, 255, 220);
+constexpr ImU32 orange = IM_COL32(255, 164, 57, 230);
+constexpr ImU32 yellow = IM_COL32(255, 227, 58, 255);
+constexpr ImU32 red = IM_COL32(255, 74, 73, 255);
+constexpr ImU32 cyan = IM_COL32(63, 249, 255, 255);
+
+void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
+                  const ColliderComponent& collider, ImU32 color)
+{
+    const auto shape = worldCollider(collider, scene.transforms().world(entity));
     if (!shape)
         return;
-
     auto* draw = ImGui::GetBackgroundDrawList();
-    draw->PushClipRect({view.origin.x, view.origin.y},
-                       {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
     const auto axes = glm::mat3(view.view) * glm::mat3_cast(shape->pose.rotation);
     const auto center = glm::vec3(view.view * glm::vec4(shape->pose.position, 1));
     const auto line = [&](glm::vec3 a, glm::vec3 b)
@@ -27,7 +33,7 @@ void Editor::drawColliderGizmo(const EditorViewport& view) const
             return;
         const auto p = view.projectCamera(a);
         const auto q = view.projectCamera(b);
-        draw->AddLine({p.x, p.y}, {q.x, q.y}, IM_COL32(48, 235, 160, 220), view.uiScale);
+        draw->AddLine({p.x, p.y}, {q.x, q.y}, color, view.uiScale);
     };
 
     using Shape = ColliderComponent::Shape;
@@ -80,5 +86,94 @@ void Editor::drawColliderGizmo(const EditorViewport& view) const
             }
         }
     }
+}
+
+void drawTrace(const EditorViewport& view, const PhysicsDebug::Trace& trace)
+{
+    auto* draw = ImGui::GetBackgroundDrawList();
+    const auto arrow = [&](glm::vec3 start, glm::vec3 end, ImU32 color)
+    {
+        auto a = glm::vec3(view.view * glm::vec4(start, 1));
+        auto b = glm::vec3(view.view * glm::vec4(end, 1));
+        if (!view.clipToNearPlane(a, b))
+            return false;
+        const auto p = view.projectCamera(a);
+        const auto q = view.projectCamera(b);
+        const float length = glm::distance(p, q);
+        if (length < 4 * view.uiScale)
+            return false;
+        draw->AddLine({p.x, p.y}, {q.x, q.y}, color, 2 * view.uiScale);
+        const auto tip = (q - p) * std::min(0.5f, 7.0f * view.uiScale / length);
+        const auto side = glm::vec2(-tip.y, tip.x) * 0.55f;
+        const auto left = q - tip + side;
+        const auto right = q - tip - side;
+        draw->AddTriangleFilled({q.x, q.y}, {left.x, left.y}, {right.x, right.y}, color);
+        return true;
+    };
+
+    const auto end = trace.hit ? trace.hit->position : trace.ray.at(PhysicsDebug::range);
+    arrow(trace.ray.origin, end, yellow);
+    const bool pushed = trace.impulse != glm::vec3(0);
+    if (trace.hit)
+        arrow(end, end + trace.hit->normal * 0.6f, cyan);
+    const bool pushArrow = pushed && arrow(end, end + glm::normalize(trace.impulse), red);
+
+    // Looking down the ray collapses it to a point. An X denotes a push into the screen.
+    if (const auto p = view.project(end))
+    {
+        const ImVec2 center(p->x, p->y);
+        const float r = 4 * view.uiScale;
+        draw->AddCircle(center, 2 * r, yellow, 24, 1.5f * view.uiScale);
+        if (pushed && !pushArrow)
+        {
+            for (int sign : {-1, 1})
+                draw->AddLine({p->x - r, p->y - sign * r}, {p->x + r, p->y + sign * r}, red,
+                              2 * view.uiScale);
+        }
+        else if (trace.hit)
+            draw->AddCircleFilled(center, 3 * view.uiScale, red);
+    }
+}
+} // namespace
+
+void Editor::drawColliderGizmo(const EditorViewport& view) const
+{
+    const auto* collider = scene_.tryGet<ColliderComponent>(selected_);
+    if (!collider)
+        return;
+    auto* draw = ImGui::GetBackgroundDrawList();
+    draw->PushClipRect({view.origin.x, view.origin.y},
+                       {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
+    drawCollider(view, scene_, selected_, *collider, green);
+    draw->PopClipRect();
+}
+
+void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) const
+{
+    const auto& scene = play ? play->scene() : scene_;
+    if (scene.components<ColliderComponent>().empty())
+        return;
+    auto* draw = ImGui::GetBackgroundDrawList();
+    if (play && input_.captured())
+    {
+        const auto center = view.origin + view.size * 0.5f;
+        draw->AddCircle({center.x, center.y}, 4 * view.uiScale, IM_COL32_WHITE);
+    }
+    const auto camera = play ? CameraSystem::getView(scene, scene.mainCamera()) : activeView();
+    view.view = camera.view;
+    view.tanHalfFov = glm::tan(glm::radians(camera.settings.verticalFovDegrees * 0.5f));
+    view.nearPlane = camera.settings.nearPlane;
+    draw->PushClipRect({view.origin.x, view.origin.y},
+                       {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
+    using Type = RigidBodyComponent::Type;
+    for (const auto& [entity, collider] : scene.components<ColliderComponent>())
+    {
+        const auto* body = scene.tryGet<RigidBodyComponent>(entity);
+        const auto type = body ? body->type : Type::Static;
+        const auto color = type == Type::Static ? green : type == Type::Dynamic ? blue : orange;
+        drawCollider(view, scene, entity, collider, color);
+    }
+    if (const auto& trace = physicsDebug_.lastTrace(); play && trace)
+        drawTrace(view, *trace);
     draw->PopClipRect();
 }

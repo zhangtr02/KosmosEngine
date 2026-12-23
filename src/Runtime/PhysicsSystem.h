@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Physics/PhysicsWorld.h"
-#include "Scene/Entity.h"
+#include "Scene/ComponentMap.h"
 #include <vector>
 
 class Scene;
@@ -11,17 +11,28 @@ class PhysicsSystem
 {
   public:
     explicit PhysicsSystem(const Scene& scene);
-    void update(Scene& scene, float dt);
+    void syncBodies(const Scene& scene, float dt);
+    void step(Scene& scene, float dt);
+
+    std::optional<RaycastHit> raycast(const Ray& ray, float maxDistance) const;
+    // World-space commands. Apply forces each tick and impulses once at the desired point.
+    bool addForce(Entity entity, glm::vec3 force);
+    bool addImpulse(Entity entity, glm::vec3 impulse, std::optional<glm::vec3> point = {});
+    bool setLinearVelocity(Entity entity, glm::vec3 velocity);
+    glm::vec3 linearVelocity(Entity entity) const;
+    glm::vec3 angularVelocity(Entity entity) const;
 
   private:
     struct Binding
     {
         Entity entity;
         PhysicsWorld::Body body;
-        RigidBodyComponent::Type type;
         glm::mat4 bodyToEntity;
     };
 
+    const PhysicsWorld::Body* dynamicBody(Entity entity) const;
+
     std::unique_ptr<PhysicsWorld> world_;
+    ComponentMap<PhysicsWorld::Body> bodies_;
     std::vector<Binding> bindings_;
 };
