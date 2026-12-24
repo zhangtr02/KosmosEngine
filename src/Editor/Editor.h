@@ -3,6 +3,7 @@
 #include "Editor/Gizmos/TransformGizmo.h"
 #include "Editor/Notifications/NotificationManager.h"
 #include "Editor/PhysicsDebug.h"
+#include "Editor/PlayerProcess.h"
 #include "Input/GlfwInput.h"
 #include "Runtime/Engine.h"
 #include "Runtime/FreeFlightController.h"
@@ -25,6 +26,11 @@ class Editor
     bool frame(float deltaTime);
 
   private:
+    enum class PlayMode
+    {
+        InEditor,
+        Standalone
+    };
     enum class FileAction
     {
         None,
@@ -37,6 +43,8 @@ class Editor
     };
     std::filesystem::path chooseFile(FileAction action);
     bool drawMenuBar();
+    void drawPlayModeMenu(bool enabled);
+    void drawStandaloneLaunch(bool requested);
     void drawPlayControls();
     void drawPlayDetails(const PlaySession& play);
     bool saveScene(bool saveAs);
@@ -109,6 +117,8 @@ class Editor
     NotificationId colliderNotice_ = 0;
     std::filesystem::path scenePath_;
     FileAction pendingAction_ = FileAction::None;
+    PlayMode playMode_ = PlayMode::InEditor;
+    PlayerProcess playerProcess_;
     PhysicsDebug physicsDebug_;
     bool dirty_ = false;
     bool focusScene_ = false;

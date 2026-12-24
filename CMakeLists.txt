@@ -174,6 +174,7 @@ add_executable(KosmosEditor
     src/Editor/Editor.cpp src/Editor/Editor.h
     src/Editor/EditorImport.cpp
     src/Editor/EditorPlayMode.cpp
+    src/Editor/PlayerProcess.cpp src/Editor/PlayerProcess.h
     src/Editor/EditorScene.cpp
     src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
     src/Editor/EditorWidgets.cpp src/Editor/EditorWidgets.h src/Editor/Icons.h
@@ -223,6 +224,6 @@ add_custom_target(KosmosEditorResources
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/lucide/lucide.ttf" "${KOSMOS_BIN_DIR}/assets"
     VERBATIM)
 add_dependencies(KosmosEditorResources KosmosResources)
-add_dependencies(KosmosEditor KosmosEditorResources)
+add_dependencies(KosmosEditor KosmosEditorResources KosmosPlayer)
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT KosmosEditor)

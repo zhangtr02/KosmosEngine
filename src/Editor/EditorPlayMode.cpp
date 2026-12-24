@@ -6,30 +6,90 @@
 #include <exception>
 #include <imgui.h>
 
+void Editor::drawPlayModeMenu(bool enabled)
+{
+    constexpr auto popup = "##PlayMode";
+    if (EditorWidgets::iconButton(Icons::Dropdown, "Play Mode",
+                                  {.enabled = enabled, .selected = ImGui::IsPopupOpen(popup)}))
+        ImGui::OpenPopup(popup);
+
+    auto anchor = ImGui::GetItemRectMax();
+    anchor.x -= 0.5f * ImGui::GetItemRectSize().x;
+    ImGui::SetNextWindowPos(anchor, ImGuiCond_Appearing, {0.5f, 0});
+    ImGui::SetNextWindowBgAlpha(1.0f);
+    if (ImGui::BeginPopup(popup))
+    {
+        if (ImGui::MenuItem("Play in Editor", nullptr, playMode_ == PlayMode::InEditor))
+            playMode_ = PlayMode::InEditor;
+        if (ImGui::MenuItem("Standalone Game", nullptr, playMode_ == PlayMode::Standalone))
+            playMode_ = PlayMode::Standalone;
+        ImGui::EndPopup();
+    }
+}
+
+void Editor::drawStandaloneLaunch(bool requested)
+{
+    constexpr auto prompt = "Save before playing?";
+    if (requested && dirty_ && !scenePath_.empty())
+    {
+        ImGui::OpenPopup(prompt);
+        requested = false;
+    }
+    if (ImGui::BeginPopupModal(prompt, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::TextUnformatted("Standalone Game loads the saved scene.");
+        requested = ImGui::Button("Save and Play");
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape) || requested)
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    if (!requested)
+        return;
+    if ((scenePath_.empty() || dirty_) && !saveScene(false))
+        return;
+    playerProcess_.launch(scenePath_);
+}
+
 void Editor::drawPlayControls()
 {
+    if (const auto code = playerProcess_.pollExitCode(); code && *code != 0)
+        notifications_.show(NotificationType::Error, "Standalone Game failed",
+                            "KosmosPlayer exited with code " + std::to_string(*code));
+
     auto* play = engine_.playSession();
     const bool paused = play && play->paused();
-    const bool ready = !play && !buildingColliders_ && !assetLoader_.isLoading() &&
-                       !sceneJustLoaded_ && !focusScene_ && !gizmo_.dragging() && !navigating() &&
-                       !ImGui::GetIO().WantTextInput &&
-                       !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    const bool standalone = playMode_ == PlayMode::Standalone;
+    const bool canChoose = !play && !assetLoader_.isLoading();
+    const bool busy = standalone ? playerProcess_.running() : buildingColliders_;
+    const bool ready = canChoose && !busy && !sceneJustLoaded_ && !focusScene_ &&
+                       !gizmo_.dragging() && !navigating() && !ImGui::GetIO().WantTextInput;
 
-    // Keep all four targets in the same place across mode changes.
+    // Keep the controls in the same place across mode changes.
     const auto& style = ImGui::GetStyle();
     const float width = EditorWidgets::iconButtonWidth();
     const float right = ImGui::GetWindowWidth() - style.WindowPadding.x;
     ImGui::SetCursorPosX(
-        std::max(ImGui::GetCursorPosX(), right - 4 * width - 3 * style.ItemSpacing.x));
+        std::max(ImGui::GetCursorPosX(), right - 5 * width - 3 * style.ItemSpacing.x));
     using EditorWidgets::iconButton;
-    const bool start = iconButton(Icons::Play, "Play (F5)",
-                                  {.enabled = ready, .tint = IM_COL32(83, 207, 123, 255)});
+    const char* tooltip = !standalone                ? "Play in Editor (F5)"
+                          : playerProcess_.running() ? "Standalone game running"
+                                                     : "Standalone Game (F5)";
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, style.ItemSpacing.y});
+    const bool clicked = iconButton(standalone ? Icons::Standalone : Icons::Play, tooltip,
+                                    {.enabled = ready, .tint = IM_COL32(83, 207, 123, 255)});
+    ImGui::PopStyleVar();
+    drawPlayModeMenu(canChoose);
     const bool pause = iconButton(Icons::Pause, paused ? "Resume (P)" : "Pause (P)",
                                   {.enabled = play != nullptr, .selected = paused});
     const bool step = iconButton(Icons::Step, "Step", {.enabled = paused});
     const bool stop = iconButton(Icons::Stop, "Stop (Esc)",
                                  {.enabled = play != nullptr, .tint = IM_COL32(234, 92, 92, 255)});
 
+    const bool start = ready && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
+                       (clicked || ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal));
+    if (start)
+        pickPress_.reset();
     try
     {
         if (play)
@@ -41,11 +101,10 @@ void Editor::drawPlayControls()
             else if (step)
                 play->step();
         }
-        else if (ready && (start || ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal)))
-        {
+        else if (standalone)
+            drawStandaloneLaunch(start);
+        else if (start)
             engine_.startPlay(activeView());
-            pickPress_.reset();
-        }
     }
     catch (const std::exception& error)
     {
