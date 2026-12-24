@@ -87,6 +87,7 @@ class Editor
     void beginImport(FileAction action, const std::filesystem::path& source);
     void pollImport();
     void finishImport(NotificationType type, const char* title, const char* error = "");
+    void setPendingPlay(bool pending);
     void updateColliderNotification();
     bool createEntity(const std::string& baseName, const std::function<void(Entity)>& setup = {});
     void createCamera();
@@ -139,7 +140,8 @@ class Editor
     bool dirty_ = false;
     bool focusScene_ = false;
     bool sceneJustLoaded_ = false;
-    bool buildingColliders_ = false;
+    PhysicsPreparation physicsPreparation_;
+    bool pendingPlay_ = false;
     ModelId selectedAsset_;
     Entity selected_;
     Entity inspected_;

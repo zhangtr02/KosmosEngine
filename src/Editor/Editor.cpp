@@ -322,17 +322,6 @@ bool Editor::createEntity(const std::string& baseName, const std::function<void(
     }
 }
 
-void Editor::updateColliderNotification()
-{
-    if (buildingColliders_ && !colliderNotice_)
-        colliderNotice_ = notifications_.progress("Building mesh colliders");
-    else if (!buildingColliders_ && colliderNotice_)
-    {
-        notifications_.dismiss(colliderNotice_);
-        colliderNotice_ = 0;
-    }
-}
-
 bool Editor::frame(float deltaTime)
 {
     syncOverlay();
@@ -353,8 +342,18 @@ bool Editor::frame(float deltaTime)
     if (previewCamera_ && !scene_.tryGet<CameraComponent>(previewCamera_))
         previewCamera({});
     const bool wasPlaying = engine_.playSession() != nullptr;
-    buildingColliders_ = !wasPlaying && !engine_.preparePhysics();
-    updateColliderNotification();
+    if (!wasPlaying)
+    {
+        const auto physics = engine_.preparePhysics();
+        if (physics != physicsPreparation_)
+        {
+            physicsPreparation_ = physics;
+            if (physics.state == PhysicsPreparation::Failed)
+                pendingPlay_ = false;
+            if (!pendingPlay_)
+                updateColliderNotification();
+        }
+    }
     if (!drawMenuBar())
     {
         ImGui::EndFrame();

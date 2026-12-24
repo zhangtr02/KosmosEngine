@@ -41,8 +41,8 @@ class PhysicsShapeCache
     void setCacheDirectory(std::filesystem::path directory);
     const Stats& stats() const { return stats_; }
     void poll();
-    // False while queued or building. A finished entry holds either a mesh or an error.
-    bool request(const ModelHandle& model);
+    // Null while queued or building. A finished entry holds either a mesh or an error.
+    const Entry* request(const ModelHandle& model);
     const Entry* find(ModelId id) const;
     void release(ModelId id) { entries_.erase(id); }
 

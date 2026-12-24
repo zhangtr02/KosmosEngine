@@ -30,7 +30,10 @@ bool Player::prepareScene(float aspect)
         engine_.replaceScene(std::move(result->document->scene), std::move(result->project));
         glfwSetWindowTitle(window_, "Kosmos Player - Preparing physics");
     }
-    if (!engine_.preparePhysics())
+    const auto physics = engine_.preparePhysics();
+    if (physics.state == PhysicsPreparation::Failed)
+        throw std::runtime_error(physics.error);
+    if (physics.state == PhysicsPreparation::Building)
         return false;
 
     // PlaySession only uses this view when the scene has no main camera.

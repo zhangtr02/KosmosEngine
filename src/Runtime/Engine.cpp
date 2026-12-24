@@ -27,25 +27,34 @@ void Engine::replaceScene(Scene scene, Project project)
     renderer_.resetSceneHistory();
 }
 
-bool Engine::preparePhysics()
+PhysicsPreparation Engine::preparePhysics()
 {
     shapes_.poll();
     for (const auto& [entity, collider] : scene_.components<ColliderComponent>())
     {
         if (!collider.enabled || collider.shape != ColliderComponent::Shape::Mesh)
             continue;
-        if (const auto* model = scene_.tryGet<ModelComponent>(entity);
-            model && !shapes_.request(model->asset()))
-            return false;
+        const auto* model = scene_.tryGet<ModelComponent>(entity);
+        if (!model)
+            return {PhysicsPreparation::Failed, scene_.entities().name(entity) + ": Missing model"};
+        const auto* entry = shapes_.request(model->asset());
+        if (!entry)
+            return {PhysicsPreparation::Building};
+        if (!entry->mesh)
+            return {PhysicsPreparation::Failed,
+                    scene_.entities().name(entity) + ": " + entry->error};
     }
-    return true;
+    return {};
 }
 
 void Engine::startPlay(const CameraView& fallback)
 {
     if (play_ || assetLoader_.isLoading())
         return;
-    if (!preparePhysics())
+    const auto physics = preparePhysics();
+    if (physics.state == PhysicsPreparation::Failed)
+        throw std::runtime_error(physics.error);
+    if (physics.state == PhysicsPreparation::Building)
         throw std::runtime_error("Building mesh colliders");
     play_.emplace(scene_, fallback, &shapes_);
     renderer_.resetSceneHistory();

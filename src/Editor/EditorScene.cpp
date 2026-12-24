@@ -19,6 +19,7 @@ void Editor::updateTitle()
 
 void Editor::replaceScene(SceneDocument document, fs::path path, Project project)
 {
+    setPendingPlay(false);
     if (project.file() != engine_.project().file())
     {
         selectedAsset_ = metadataAsset_ = {};
@@ -170,6 +171,7 @@ bool Editor::processFileRequest()
         return true;
     }
 
+    setPendingPlay(false);
     if (dirty_)
     {
         constexpr auto title = "Unsaved changes";

@@ -49,18 +49,18 @@ void PhysicsShapeCache::poll()
     }
 }
 
-bool PhysicsShapeCache::request(const ModelHandle& model)
+const PhysicsShapeCache::Entry* PhysicsShapeCache::request(const ModelHandle& model)
 {
     if (const auto* entry = find(model.id))
-        return entry->mesh || !entry->error.empty();
+        return entry->mesh || !entry->error.empty() ? entry : nullptr;
     if (job_.valid())
-        return false;
+        return nullptr;
 
     auto& entry = entries_[model.id];
     if (!model.scene->collisionMesh)
     {
         entry.error = "Model has no collision triangles";
-        return true;
+        return &entry;
     }
     try
     {
@@ -75,6 +75,7 @@ bool PhysicsShapeCache::request(const ModelHandle& model)
     catch (const std::exception& e)
     {
         entry.error = e.what();
+        return &entry;
     }
-    return false;
+    return nullptr;
 }

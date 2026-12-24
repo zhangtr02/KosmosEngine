@@ -6,6 +6,20 @@
 #include "PlaySession.h"
 #include "Renderer/Renderer.h"
 #include <optional>
+#include <string>
+
+struct PhysicsPreparation
+{
+    enum State
+    {
+        Ready,
+        Building,
+        Failed
+    };
+    State state = Ready;
+    std::string error;
+    bool operator==(const PhysicsPreparation&) const = default;
+};
 
 // Destruction order keeps the renderer alive until all uploads and scene references are gone.
 class Engine
@@ -20,7 +34,7 @@ class Engine
     Scene& activeScene() { return play_ ? play_->scene() : scene_; }
     PlaySession* playSession() { return play_ ? &*play_ : nullptr; }
     const PhysicsShapeCache& physicsShapes() const { return shapes_; }
-    bool preparePhysics();
+    PhysicsPreparation preparePhysics();
     void startPlay(const CameraView& fallback);
     void stopPlay();
     AssetManager& assets() { return assets_; }
