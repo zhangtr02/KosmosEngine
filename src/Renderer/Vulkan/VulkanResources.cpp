@@ -1,8 +1,8 @@
+#include "TextureUploadBatch.h"
 #include "VulkanContext.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <vector>
 
 UploadCommands::~UploadCommands()
 {
@@ -75,8 +75,8 @@ VulkanBuffer VulkanContext::uploadBuffer(const void* data, VkDeviceSize size,
         barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         if (usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
         {
-            barrier.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
-                                   VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+            barrier.dstStageMask =
+                VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
             barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
         }
         else
@@ -199,79 +199,17 @@ VulkanImage VulkanContext::uploadImage(const void* pixels, VkExtent2D extent, Vk
                                        VkCommandBuffer command, VkFence fence,
                                        std::span<const size_t> mipOffsets, uint32_t depth)
 {
-    VkPhysicalDeviceProperties deviceProperties;
-    vkGetPhysicalDeviceProperties(physicalDevice, &deviceProperties);
-    const auto& limits = deviceProperties.limits;
-    const auto limit = depth > 1 ? limits.maxImageDimension3D : limits.maxImageDimension2D;
-    if (!extent.width || !extent.height || !depth ||
-        std::max({extent.width, extent.height, depth}) > limit)
-        throw std::runtime_error("Texture dimensions exceed device limits");
-    if (depth > 1 && mipLevels != 1)
-        throw std::runtime_error("3D textures require a single mip level");
-    VkFormatProperties properties;
-    vkGetPhysicalDeviceFormatProperties(physicalDevice, format, &properties);
-    VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-                                    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
-                                    VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-    const uint32_t copiedLevels = std::max(1u, static_cast<uint32_t>(mipOffsets.size()));
-    const bool needsBlits = copiedLevels < mipLevels;
-    if (needsBlits)
-        required |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT |
-                    VK_FORMAT_FEATURE_BLIT_DST_BIT;
-    if ((properties.optimalTilingFeatures & required) != required)
-        throw std::runtime_error("Texture format lacks required Vulkan features");
-
-    VulkanBuffer staging;
-    VulkanImage image;
+    TextureUploadBatch batch(*this, command, fence, bytes);
+    auto image = batch.upload(pixels, extent, format, bytes, mipLevels, mipOffsets, depth);
     try
     {
-        staging = createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        void* mapped = nullptr;
-        checkVk(vkMapMemory(device, staging.memory, 0, bytes, 0, &mapped),
-                "Map texture staging memory");
-        std::memcpy(mapped, pixels, static_cast<size_t>(bytes));
-        vkUnmapMemory(device, staging.memory);
-        const VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                                        VK_IMAGE_USAGE_SAMPLED_BIT |
-                                        (needsBlits ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
-        image = createImage(extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT, mipLevels,
-                            VK_SAMPLE_COUNT_1_BIT, 1, false, depth);
-        beginUpload(command);
-        VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-        barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-        barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-        barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = image.handle;
-        barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, copiedLevels, 0, 1};
-        VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-        dependency.imageMemoryBarrierCount = 1;
-        dependency.pImageMemoryBarriers = &barrier;
-        vkCmdPipelineBarrier2(command, &dependency);
-        std::vector<VkBufferImageCopy> copies(copiedLevels);
-        for (uint32_t level = 0; level < copiedLevels; ++level)
-        {
-            auto& copy = copies[level];
-            copy.bufferOffset = mipOffsets.empty() ? 0 : mipOffsets[level];
-            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
-            copy.imageExtent = {std::max(extent.width >> level, 1u),
-                                std::max(extent.height >> level, 1u), depth};
-        }
-        vkCmdCopyBufferToImage(command, staging.handle, image.handle,
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copiedLevels, copies.data());
-        generateMipmaps(image, extent, copiedLevels, mipLevels, command);
-        endUpload(command, fence);
+        batch.flush();
     }
     catch (...)
     {
-        destroyBuffer(staging);
         destroyImage(image);
         throw;
     }
-    destroyBuffer(staging);
     return image;
 }
 

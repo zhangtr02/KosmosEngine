@@ -88,7 +88,6 @@ class Renderer
         glm::vec3 position{}, forward{};
         std::vector<ModelId> models;
     };
-    VulkanImage createTexture(const TextureSource& source, const UploadCommands& upload);
     void createEnvironment();
     VulkanBuffer createIrradianceBuffer(const IrradianceSH& sh);
     VulkanImage precomputeEnvironment(const char* shaderFilename, VkExtent2D extent,

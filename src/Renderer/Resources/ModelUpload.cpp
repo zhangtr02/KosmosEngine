@@ -1,13 +1,78 @@
-#include "Assets/Processing/TextureDecoder.h"
+#include "Assets/Processing/TextureLoader.h"
 #include "Renderer/Lighting/SphericalHarmonics.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderTypes.h"
+#include "Renderer/Vulkan/TextureUploadBatch.h"
 #include <algorithm>
+#include <array>
 #include <bit>
-#include <cmath>
 #include <cstring>
-#include <iostream>
-#include <limits>
+#include <span>
+
+namespace
+{
+VulkanImage uploadTexture(TextureUploadBatch& batch, const TextureSource& source,
+                          const DecodedTexture& texture)
+{
+    VkFormat format = source.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    if (!source.hasImage())
+    {
+        const auto fallback = source.flatNormal ? std::array<uint8_t, 4>{128, 128, 255, 255}
+                                                : std::array<uint8_t, 4>{255, 255, 255, 255};
+        return batch.upload(fallback.data(), {1, 1}, format, fallback.size(), 1);
+    }
+    const VkExtent2D extent{texture.width, texture.height};
+    switch (texture.format)
+    {
+    case TextureFormat::Bc1:
+        format = source.srgb ? VK_FORMAT_BC1_RGBA_SRGB_BLOCK : VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+        break;
+    case TextureFormat::Bc3:
+        format = source.srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
+        break;
+    case TextureFormat::Bc5:
+        format = VK_FORMAT_BC5_UNORM_BLOCK;
+        break;
+    case TextureFormat::Rgba8:
+        break;
+    }
+    const uint32_t mipLevels = texture.format == TextureFormat::Rgba8
+                                   ? std::bit_width(std::max(extent.width, extent.height))
+                                   : static_cast<uint32_t>(texture.mipOffsets.size());
+    return batch.upload(texture.data.get(), extent, format, texture.bytes, mipLevels,
+                        texture.mipOffsets);
+}
+
+void uploadTextures(VulkanContext& context, const UploadCommands& upload,
+                    std::span<const TextureSource> sources, GpuModel& model,
+                    const ImportProgress& progress)
+{
+    if (sources.empty())
+        return;
+    if (!context.bcTextures && std::ranges::any_of(sources,
+                                                   [](const auto& source)
+                                                   {
+                                                       return source.encoding ==
+                                                              TextureEncoding::Dds;
+                                                   }))
+        throw std::runtime_error("DDS textures require Vulkan BC texture support");
+
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(context.physicalDevice, &properties);
+    const bool fallbackOnly = std::ranges::none_of(sources, &TextureSource::hasImage);
+    const VkDeviceSize capacity = fallbackOnly ? 4096 : 16 * 1024 * 1024;
+    TextureUploadBatch batch(context, upload.command, upload.fence, capacity);
+    model.textures.resize(sources.size());
+    loadTextures(sources, properties.limits.maxImageDimension2D, progress,
+                 [&](size_t index, const DecodedTexture& texture)
+                 {
+                     auto& image = model.textures[index];
+                     image = uploadTexture(batch, sources[index], texture);
+                     model.textureBytes += image.bytes;
+                 });
+    batch.flush();
+}
+} // namespace
 
 void Renderer::uploadModel(ModelId id, ImportedModel& model, const ImportProgress& progress)
 {
@@ -86,14 +151,7 @@ void Renderer::uploadModel(ModelId id, ImportedModel& model, const ImportProgres
         replacement.indices =
             context_.uploadBuffer(model.indices.data(), model.indices.size() * sizeof(uint32_t),
                                   VK_BUFFER_USAGE_INDEX_BUFFER_BIT, upload);
-        replacement.textures.resize(model.textures.size());
-        for (size_t i = 0; i < model.textures.size(); ++i)
-        {
-            if (progress)
-                progress(ImportStage::UploadingTextures);
-            replacement.textures[i] = createTexture(model.textures[i], upload);
-            replacement.textureBytes += replacement.textures[i].bytes;
-        }
+        uploadTextures(context_, upload, model.textures, replacement, progress);
         if (model.environment)
         {
             if (progress)
@@ -123,44 +181,4 @@ void Renderer::uploadModel(ModelId id, ImportedModel& model, const ImportProgres
         models_.destroy(replacement);
         throw;
     }
-}
-
-VulkanImage Renderer::createTexture(const TextureSource& source, const UploadCommands& upload)
-{
-    VkFormat format = source.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
-    if (!source.hasImage())
-    {
-        const auto fallback = source.flatNormal ? std::array<uint8_t, 4>{128, 128, 255, 255}
-                                                : std::array<uint8_t, 4>{255, 255, 255, 255};
-        return context_.uploadImage(fallback.data(), {1, 1}, format, fallback.size(), 1,
-                                    upload.command, upload.fence);
-    }
-    if (source.encoding == TextureEncoding::Dds && !context_.bcTextures)
-        throw std::runtime_error("DDS textures require Vulkan BC texture support");
-    VkPhysicalDeviceProperties deviceProperties;
-    vkGetPhysicalDeviceProperties(context_.physicalDevice, &deviceProperties);
-    const auto texture = decodeTexture(source, deviceProperties.limits.maxImageDimension2D);
-    const VkExtent2D extent{texture.width, texture.height};
-    switch (texture.format)
-    {
-    case TextureFormat::Bc1:
-        format = source.srgb ? VK_FORMAT_BC1_RGBA_SRGB_BLOCK : VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
-        break;
-    case TextureFormat::Bc3:
-        format = source.srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
-        break;
-    case TextureFormat::Bc5:
-        format = VK_FORMAT_BC5_UNORM_BLOCK;
-        break;
-    case TextureFormat::Rgba8:
-        break;
-    }
-    const uint32_t mipLevels = texture.format == TextureFormat::Rgba8
-                                   ? std::bit_width(std::max(extent.width, extent.height))
-                                   : static_cast<uint32_t>(texture.mipOffsets.size());
-    auto image = context_.uploadImage(texture.data.get(), extent, format, texture.bytes, mipLevels,
-                                      upload.command, upload.fence, texture.mipOffsets);
-    std::cout << "Texture: " << extent.width << 'x' << extent.height << ", " << mipLevels
-              << " mip levels\n";
-    return image;
 }

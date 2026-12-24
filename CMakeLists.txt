@@ -65,6 +65,7 @@ add_library(KosmosAssets STATIC
     src/Assets/ModelScene.cpp src/Assets/ModelScene.h
     src/Assets/Processing/TangentGenerator.cpp src/Assets/Processing/TangentGenerator.h
     src/Assets/Processing/TextureDecoder.cpp src/Assets/Processing/TextureDecoder.h
+    src/Assets/Processing/TextureLoader.cpp src/Assets/Processing/TextureLoader.h
     3rdparty/stb_image.cpp 3rdparty/ufbx/ufbx.c)
 target_include_directories(KosmosAssets SYSTEM PRIVATE ${Stb_INCLUDE_DIR} ${CGLTF_INCLUDE_DIR}
     3rdparty/ufbx)
@@ -152,6 +153,7 @@ add_library(KosmosRenderer STATIC
     src/Renderer/Resources/ModelUpload.cpp
     src/Renderer/Resources/RenderTargets.cpp
     src/Renderer/ShaderTypes.h
+    src/Renderer/Vulkan/TextureUploadBatch.cpp src/Renderer/Vulkan/TextureUploadBatch.h
     src/Renderer/Vulkan/VulkanContext.cpp src/Renderer/Vulkan/VulkanContext.h
     src/Renderer/Vulkan/VulkanPipelines.cpp src/Renderer/Vulkan/VulkanPipelines.h
     src/Renderer/Vulkan/VulkanResources.cpp
