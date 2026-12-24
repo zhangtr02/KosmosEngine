@@ -183,6 +183,7 @@ float Editor::updateStyle()
     style.Colors[ImGuiCol_TitleBg] = {0.030f, 0.036f, 0.048f, 1.0f};
     style.Colors[ImGuiCol_TitleBgActive] = style.Colors[ImGuiCol_TitleBg];
     style.Colors[ImGuiCol_MenuBarBg] = style.Colors[ImGuiCol_TitleBg];
+    style.Colors[ImGuiCol_PopupBg] = style.Colors[ImGuiCol_TitleBg];
     style.Colors[ImGuiCol_Border] = {0.055f, 0.065f, 0.085f, 1.0f};
     style.Colors[ImGuiCol_FrameBg] = {0.034f, 0.044f, 0.060f, 1.0f};
     style.Colors[ImGuiCol_Button] = {0.052f, 0.073f, 0.105f, 1.0f};

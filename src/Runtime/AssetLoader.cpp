@@ -22,10 +22,13 @@ AssetLoader::~AssetLoader()
         job_.wait();
 }
 
-void AssetLoader::importModel(const fs::path& source) { start(source, false); }
-void AssetLoader::openScene(const fs::path& source) { start(source, true); }
+void AssetLoader::importModel(const fs::path& source) { start(source, std::nullopt); }
+void AssetLoader::openScene(const fs::path& source, Project project)
+{
+    start(fs::absolute(source), std::move(project));
+}
 
-void AssetLoader::start(fs::path source, bool opening)
+void AssetLoader::start(fs::path source, std::optional<Project> project)
 {
     if (isLoading())
         throw std::logic_error("Asset loader is busy");
@@ -33,7 +36,8 @@ void AssetLoader::start(fs::path source, bool opening)
     existing_ = assets_.models();
     cancel_ = false;
     stage_ = ImportStage::Reading;
-    auto load = [this, source = std::move(source), opening, defaults = renderer_.sceneDefaults()]
+    auto load = [this, source = std::move(source), project = std::move(project),
+                 defaults = renderer_.sceneDefaults()]() mutable
     {
         Result result;
         const auto report = [this](ImportStage stage)
@@ -42,16 +46,20 @@ void AssetLoader::start(fs::path source, bool opening)
                 throw ImportCanceled{};
             stage_ = stage;
         };
-        const auto resolve = [&](const fs::path& path)
-        {
-            return loadModel(path, report);
-        };
         try
         {
-            if (opening)
+            if (project)
+            {
+                result.project = std::move(*project);
+                const auto directory = source.parent_path();
+                const auto resolve = [&](std::string_view ref)
+                {
+                    return loadModel(result.project.resolve(ref, directory), report);
+                };
                 result.document = SceneSerializer::load(source, resolve, defaults);
+            }
             else
-                result.modelId = resolve(source).id;
+                result.modelId = loadModel(source, report).id;
         }
         catch (const ImportCanceled&)
         {
@@ -66,13 +74,33 @@ std::optional<AssetLoader::Result> AssetLoader::poll()
 {
     if (!isLoading() || job_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return {};
-    // Keep successful uploads even if a later asset failed or was canceled.
     existing_.clear();
-    assets_.publish(pending_);
-    auto result = job_.get();
-    if (isCanceling())
-        return Result{{}, {}, true};
-    return result;
+    // A failed project switch must not publish a partial batch into the current catalog.
+    try
+    {
+        auto result = job_.get();
+        if (!isCanceling() && !result.canceled)
+        {
+            assets_.publish(pending_);
+            return result;
+        }
+    }
+    catch (...)
+    {
+        discardPending();
+        throw;
+    }
+    discardPending();
+    Result canceled;
+    canceled.canceled = true;
+    return canceled;
+}
+
+void AssetLoader::discardPending()
+{
+    for (const auto& asset : pending_)
+        renderer_.releaseModel(asset.id());
+    pending_.clear();
 }
 
 ModelHandle AssetLoader::loadModel(const fs::path& source, const ImportProgress& progress)

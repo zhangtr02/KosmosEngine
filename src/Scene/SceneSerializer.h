@@ -4,6 +4,8 @@
 #include "Scene.h"
 #include <filesystem>
 #include <functional>
+#include <string>
+#include <string_view>
 
 struct SceneDocument
 {
@@ -13,8 +15,8 @@ struct SceneDocument
 
 namespace SceneSerializer
 {
-using ModelPath = std::function<std::filesystem::path(const ModelHandle&)>;
-using ModelLoader = std::function<ModelHandle(const std::filesystem::path&)>;
+using ModelPath = std::function<std::string(const ModelHandle&)>;
+using ModelLoader = std::function<ModelHandle(std::string_view)>;
 
 void save(const Scene& scene, const EditorCameraState& editorCamera,
           const std::filesystem::path& path, const ModelPath& source);

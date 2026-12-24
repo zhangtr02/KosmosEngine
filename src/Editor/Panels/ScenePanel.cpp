@@ -1,3 +1,4 @@
+#include "Core/FileIO.h"
 #include "Editor/Editor.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/Icons.h"
@@ -22,12 +23,91 @@ const char* entityIcon(const Scene& scene, Entity entity)
         return Icons::Motion;
     return scene.tryGet<ModelComponent>(entity) ? Icons::Model : Icons::Empty;
 }
+
+bool sceneItem(const std::string& label, bool current, bool main)
+{
+    const auto pos = ImGui::GetCursorScreenPos();
+    const float height = ImGui::GetTextLineHeight();
+    const float pad = height + ImGui::GetStyle().ItemInnerSpacing.x;
+    const float width = ImGui::GetContentRegionAvail().x;
+    // Let the popup fit the names while reserving space for both status icons.
+    const float desired = std::min(ImGui::CalcTextSize(label.c_str()).x, 24 * height) + 2 * pad;
+    const bool clicked =
+        ImGui::Selectable("##Scene", current, 0, {std::max(width, desired), height});
+    if (current)
+        ImGui::SetItemDefaultFocus();
+
+    auto& draw = *ImGui::GetWindowDrawList();
+    const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+    if (current)
+        draw.AddText(pos, color, Icons::Check);
+    if (main)
+        draw.AddText({pos.x + width - height, pos.y}, IM_COL32(248, 199, 93, 255),
+                     Icons::MainScene);
+    draw.PushClipRect(pos, {pos.x + width - pad, pos.y + height}, true);
+    draw.AddText({pos.x + pad, pos.y}, color, label.c_str());
+    draw.PopClipRect();
+    return clicked;
+}
 } // namespace
+
+void Editor::drawSceneSelector()
+{
+    const auto& project = engine_.project();
+    if (!project)
+        return;
+
+    auto preview = scenePath_.empty() ? "Untitled" : pathUtf8(scenePath_.stem());
+    if (dirty_)
+        preview += " *";
+
+    ImGui::BeginDisabled(assetLoader_.isLoading());
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::BeginCombo("##Scenes", preview.c_str(), ImGuiComboFlags_HeightLarge))
+    {
+        if (ImGui::IsWindowAppearing())
+        {
+            try
+            {
+                projectScenes_ = project.findScenes();
+            }
+            catch (const std::exception& error)
+            {
+                projectScenes_.clear();
+                notifications_.show(NotificationType::Error, "Scene discovery failed",
+                                    error.what());
+            }
+        }
+        if (projectScenes_.empty())
+            ImGui::TextDisabled("No scenes in Assets");
+
+        const auto assets = project.assetsDirectory();
+        for (const auto& path : projectScenes_)
+        {
+            const auto relative = path.lexically_relative(assets);
+            const auto id = pathUtf8(relative);
+            auto label = pathUtf8(path.stem());
+            if (relative.parent_path() != "Scenes")
+                label = relative.has_parent_path() ? pathUtf8(relative.parent_path()) + "/" + label
+                                                   : "./" + label;
+            ImGui::PushID(id.c_str());
+            const bool current = path == scenePath_;
+            if (sceneItem(label, current, path == project.mainScene()) && !current)
+                pendingFile_ = {FileAction::Open, path};
+            ImGui::SetItemTooltip("%s", id.c_str());
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Set as Main Scene", nullptr, false,
+                            !scenePath_.empty() && scenePath_ != project.mainScene()))
+            setMainScene();
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+}
 
 void Editor::drawScenePanel(float aspect)
 {
-    const auto& scene = engine_.activeScene();
-    const bool readOnly = engine_.playSession() || !openingScene_.empty();
     bool create = false;
     if (ImGui::BeginMenuBar())
     {
@@ -38,6 +118,16 @@ void Editor::drawScenePanel(float aspect)
         ImGui::EndMenuBar();
     }
 
+    drawSceneSelector();
+    if (ImGui::BeginChild("Hierarchy"))
+        drawHierarchy(aspect, create);
+    ImGui::EndChild();
+}
+
+void Editor::drawHierarchy(float aspect, bool create)
+{
+    const auto& scene = engine_.activeScene();
+    const bool readOnly = engine_.playSession() || !openingScene_.empty();
     Entity entityToDelete;
     constexpr const char* payloadType = "SceneEntity";
     Entity droppedChild, dropParent;

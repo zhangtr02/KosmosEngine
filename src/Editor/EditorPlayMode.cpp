@@ -48,7 +48,7 @@ void Editor::drawStandaloneLaunch(bool requested)
         return;
     if ((scenePath_.empty() || dirty_) && !saveScene(false))
         return;
-    playerProcess_.launch(scenePath_);
+    playerProcess_.launch(scenePath_, engine_.project().file());
 }
 
 void Editor::drawPlayControls()
@@ -62,8 +62,9 @@ void Editor::drawPlayControls()
     const bool standalone = playMode_ == PlayMode::Standalone;
     const bool canChoose = !play && !assetLoader_.isLoading();
     const bool busy = standalone ? playerProcess_.running() : buildingColliders_;
-    const bool ready = canChoose && !busy && !sceneJustLoaded_ && !focusScene_ &&
-                       !gizmo_.dragging() && !navigating() && !ImGui::GetIO().WantTextInput;
+    const bool ready = canChoose && pendingFile_.action == FileAction::None && !busy &&
+                       !sceneJustLoaded_ && !focusScene_ && !gizmo_.dragging() && !navigating() &&
+                       !ImGui::GetIO().WantTextInput;
 
     // Keep the controls in the same place across mode changes.
     const auto& style = ImGui::GetStyle();

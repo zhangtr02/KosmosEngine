@@ -7,11 +7,12 @@
 
 class Engine;
 class PlaySession;
+class Project;
 
 class Player
 {
   public:
-    Player(GLFWwindow* window, Engine& engine, const std::filesystem::path& path);
+    Player(GLFWwindow* window, Engine& engine, const std::filesystem::path& path, Project project);
     bool frame(float deltaTime);
 
   private:

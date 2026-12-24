@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Assets/AssetManager.h"
+#include "Project/Project.h"
 #include "Scene/SceneSerializer.h"
 #include <atomic>
 #include <future>
@@ -13,6 +14,7 @@ class AssetLoader
     struct Result
     {
         std::optional<SceneDocument> document;
+        Project project;
         ModelId modelId;
         bool canceled = false;
     };
@@ -20,7 +22,7 @@ class AssetLoader
     AssetLoader(AssetManager& assets, Renderer& renderer) : assets_(assets), renderer_(renderer) {}
     ~AssetLoader();
     void importModel(const std::filesystem::path& source);
-    void openScene(const std::filesystem::path& source);
+    void openScene(const std::filesystem::path& source, Project project);
     bool isLoading() const { return job_.valid(); }
     ImportStage stage() const { return stage_.load(); }
     bool isCanceling() const { return cancel_.load(); }
@@ -28,7 +30,8 @@ class AssetLoader
     std::optional<Result> poll();
 
   private:
-    void start(std::filesystem::path source, bool opening);
+    void start(std::filesystem::path source, std::optional<Project> project);
+    void discardPending();
     ModelHandle loadModel(const std::filesystem::path& source, const ImportProgress& progress);
 
     AssetManager& assets_;

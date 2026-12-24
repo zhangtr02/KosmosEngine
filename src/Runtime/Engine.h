@@ -27,7 +27,9 @@ class Engine
     AssetLoader& assetLoader() { return assetLoader_; }
     Renderer& renderer() { return renderer_; }
 
-    void replaceScene(Scene scene);
+    const Project& project() const { return project_; }
+    void setMainScene(const std::filesystem::path& path) { project_.setMainScene(path); }
+    void replaceScene(Scene scene, Project project);
     void update(float deltaTime, const Input* input = nullptr,
                 const PlaySession::BeforePhysics& beforePhysics = {});
     // Runtime entry point. A scene without a main camera submits no frame.
@@ -41,6 +43,7 @@ class Engine
     Renderer renderer_;
     PhysicsShapeCache shapes_;
     AssetManager assets_;
+    Project project_;
     Scene scene_;
     std::optional<PlaySession> play_;
     AssetLoader assetLoader_;

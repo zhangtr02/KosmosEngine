@@ -8,11 +8,12 @@
 #include <stdexcept>
 #include <utility>
 
-Player::Player(GLFWwindow* window, Engine& engine, const std::filesystem::path& path)
+Player::Player(GLFWwindow* window, Engine& engine, const std::filesystem::path& path,
+               Project project)
     : window_(window), engine_(engine), input_(window),
       title_("Kosmos Player - " + pathUtf8(path.filename()))
 {
-    engine_.assetLoader().openScene(path);
+    engine_.assetLoader().openScene(path, std::move(project));
 }
 
 bool Player::prepareScene(float aspect)
@@ -26,7 +27,7 @@ bool Player::prepareScene(float aspect)
         if (!result->document)
             throw std::runtime_error("Scene loading canceled");
         fallback_ = result->document->editorCamera;
-        engine_.replaceScene(std::move(result->document->scene));
+        engine_.replaceScene(std::move(result->document->scene), std::move(result->project));
         glfwSetWindowTitle(window_, "Kosmos Player - Preparing physics");
     }
     if (!engine_.preparePhysics())

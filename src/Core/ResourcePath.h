@@ -2,5 +2,7 @@
 
 #include <filesystem>
 
-// Built-in resources travel with the executable. Scene references stay relative to the scene.
+// Built-in resources travel with the executable.
 const std::filesystem::path& executableDirectory();
+
+std::filesystem::path userCacheDirectory();

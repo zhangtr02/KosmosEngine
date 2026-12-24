@@ -1,4 +1,5 @@
 #include "ResourcePath.h"
+#include <cstdlib>
 #include <stdexcept>
 
 #ifdef _WIN32
@@ -37,4 +38,21 @@ const std::filesystem::path& executableDirectory()
 {
     static const auto directory = executablePath().parent_path();
     return directory;
+}
+
+std::filesystem::path userCacheDirectory()
+{
+#ifdef _WIN32
+    std::wstring buffer(32768, L'\0');
+    const auto size =
+        GetEnvironmentVariableW(L"LOCALAPPDATA", buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (size && size < buffer.size())
+        return buffer.substr(0, size);
+#else
+    if (const auto* local = std::getenv("XDG_CACHE_HOME"); local && *local)
+        return local;
+    if (const auto* home = std::getenv("HOME"); home && *home)
+        return std::filesystem::path(home) / ".cache";
+#endif
+    return std::filesystem::temp_directory_path();
 }

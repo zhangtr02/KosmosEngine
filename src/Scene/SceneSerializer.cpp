@@ -1,8 +1,7 @@
 #include "SceneSerializer.h"
-#include "Assets/AssetPath.h"
+#include "Core/FileIO.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <glm/geometric.hpp>
@@ -359,17 +358,12 @@ void restoreAnimation(ModelComponent& model, const std::string& name, const Json
     animator.setPlaying(state == "playing");
 }
 
-Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPath& source,
-              const fs::path& directory)
+Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPath& source)
 {
     Json item{{"id", entity.id}, {"name", scene.entities().name(entity)}};
     const auto* model = scene.tryGet<ModelComponent>(entity);
     if (model)
-    {
-        const auto path = fs::absolute(source(model->asset())).lexically_proximate(directory);
-        const auto utf8 = path.generic_u8string();
-        item["model"] = std::string(utf8.begin(), utf8.end());
-    }
+        item["model"] = source(model->asset());
     const auto& transforms = scene.transforms();
     if (const Entity parent = transforms.parent(entity))
         item["parent"] = parent.id;
@@ -433,12 +427,11 @@ Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPat
 void SceneSerializer::save(const Scene& scene, const EditorCameraState& editorCamera,
                            const fs::path& path, const ModelPath& source)
 {
-    const auto directory = fs::absolute(path).parent_path();
     Json entities = Json::array();
     for (const auto& [entity, name] : scene.entities())
     {
         checkTransform(scene.transforms().world(entity));
-        entities.push_back(describe(scene, entity, source, directory));
+        entities.push_back(describe(scene, entity, source));
     }
     Json document{{"version", version}};
     document.update(describeSettings(editorCamera, scene.rendering));
@@ -446,25 +439,7 @@ void SceneSerializer::save(const Scene& scene, const EditorCameraState& editorCa
         document["mainCamera"] = main.id;
     document["entities"] = std::move(entities);
 
-    // Finish writing beside the destination before replacing a previous save.
-    auto temp = path;
-    temp +=
-        "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
-    try
-    {
-        std::ofstream output;
-        output.exceptions(std::ios::badbit | std::ios::failbit);
-        output.open(temp, std::ios::binary);
-        output << document.dump(2) << '\n';
-        output.close();
-        fs::rename(temp, path);
-    }
-    catch (...)
-    {
-        std::error_code ignored;
-        fs::remove(temp, ignored);
-        throw;
-    }
+    writeTextFile(path, document.dump(2) + "\n");
 }
 
 SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel,
@@ -483,7 +458,6 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
     SceneDocument result{Scene(defaults), {}};
     readSettings(document, result);
     auto& scene = result.scene;
-    const auto directory = fs::absolute(path).parent_path();
     std::map<uint32_t, Entity> entities;
     for (const auto& item : entries)
     {
@@ -514,8 +488,7 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
             const auto modelPath = item.at("model").get<std::string>();
             if (modelPath.empty() || modelPath.find('\0') != std::string::npos)
                 throw std::runtime_error("Invalid model path");
-            auto& model =
-                scene.add<ModelComponent>(entity, loadModel(directory / utf8Path(modelPath)));
+            auto& model = scene.add<ModelComponent>(entity, loadModel(modelPath));
             if (item.contains("materialVariant"))
             {
                 model.materialVariant = readIndex(item.at("materialVariant"));

@@ -16,6 +16,7 @@ find_package(WebP CONFIG REQUIRED)
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 
 add_library(KosmosCore STATIC
+    src/Core/FileIO.cpp src/Core/FileIO.h
     src/Core/ResourcePath.cpp src/Core/ResourcePath.h
     src/Core/CameraSettings.h
     src/Core/SceneRenderSettings.h
@@ -24,6 +25,11 @@ target_include_directories(KosmosCore PUBLIC src)
 target_compile_features(KosmosCore PUBLIC cxx_std_20)
 target_compile_definitions(KosmosCore PUBLIC GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
 target_link_libraries(KosmosCore PUBLIC glm::glm)
+
+add_library(KosmosProject STATIC
+    src/Project/Project.cpp src/Project/Project.h
+)
+target_link_libraries(KosmosProject PUBLIC KosmosCore PRIVATE nlohmann_json::nlohmann_json)
 
 add_library(KosmosMath STATIC
     src/Math/Aabb.h
@@ -161,7 +167,7 @@ add_library(KosmosRuntime STATIC
     src/Runtime/TransformInterpolation.cpp src/Runtime/TransformInterpolation.h
     src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
 )
-target_link_libraries(KosmosRuntime PUBLIC KosmosInput KosmosScene KosmosPhysics KosmosRenderer PRIVATE glfw)
+target_link_libraries(KosmosRuntime PUBLIC KosmosProject KosmosInput KosmosScene KosmosPhysics KosmosRenderer PRIVATE glfw)
 
 set(KOSMOS_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 add_executable(KosmosPlayer
@@ -199,7 +205,7 @@ target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
-foreach(TARGET IN ITEMS KosmosCore KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosPhysics KosmosRenderer KosmosRuntime KosmosEditor KosmosPlayer)
+foreach(TARGET IN ITEMS KosmosCore KosmosProject KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosPhysics KosmosRenderer KosmosRuntime KosmosEditor KosmosPlayer)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)

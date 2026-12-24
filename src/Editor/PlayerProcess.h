@@ -12,7 +12,7 @@ class PlayerProcess
     PlayerProcess(const PlayerProcess&) = delete;
     PlayerProcess& operator=(const PlayerProcess&) = delete;
 
-    void launch(const std::filesystem::path& scene);
+    void launch(const std::filesystem::path& scene, const std::filesystem::path& project);
     bool running() const { return handle_ != nullptr; }
     std::optional<unsigned long> pollExitCode();
 

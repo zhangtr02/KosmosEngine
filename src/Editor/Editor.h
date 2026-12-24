@@ -13,6 +13,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -34,6 +35,9 @@ class Editor
     enum class FileAction
     {
         None,
+        NewProject,
+        OpenProject,
+        CloseProject,
         New,
         Open,
         Save,
@@ -41,14 +45,23 @@ class Editor
         Close,
         Import
     };
+
+    struct FileRequest
+    {
+        FileAction action = FileAction::None;
+        std::filesystem::path path;
+    };
+
     std::filesystem::path chooseFile(FileAction action);
     bool drawMenuBar();
+    bool processFileRequest();
     void drawPlayModeMenu(bool enabled);
     void drawStandaloneLaunch(bool requested);
     void drawPlayControls();
     void drawPlayDetails(const PlaySession& play);
     bool saveScene(bool saveAs);
-    void replaceScene(SceneDocument document, std::filesystem::path path);
+    void setMainScene();
+    void replaceScene(SceneDocument document, std::filesystem::path path, Project project);
     void updateTitle();
 
     std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport);
@@ -81,7 +94,9 @@ class Editor
     void createLight(LightComponent light);
     float navigationDistance(glm::vec3 position) const;
     void focusEntity(Entity entity, float aspect);
+    void drawSceneSelector();
     void drawScenePanel(float aspect);
+    void drawHierarchy(float aspect, bool create);
     void drawPerformancePanel();
     void drawAssetsPanel(float aspect);
     void drawInspector(bool& editingLightAngle);
@@ -116,7 +131,8 @@ class Editor
     NotificationId importNotice_ = 0;
     NotificationId colliderNotice_ = 0;
     std::filesystem::path scenePath_;
-    FileAction pendingAction_ = FileAction::None;
+    FileRequest pendingFile_;
+    std::vector<std::filesystem::path> projectScenes_;
     PlayMode playMode_ = PlayMode::InEditor;
     PlayerProcess playerProcess_;
     PhysicsDebug physicsDebug_;

@@ -13,10 +13,13 @@ Engine::Engine(GLFWwindow* window)
 {
 }
 
-void Engine::replaceScene(Scene scene)
+void Engine::replaceScene(Scene scene, Project project)
 {
     play_.reset();
     scene_ = std::move(scene);
+    if (project.file() != project_.file())
+        assets_.unloadUnused();
+    project_ = std::move(project);
     renderer_.resetSceneHistory();
 }
 

@@ -18,7 +18,7 @@ PlayerProcess::~PlayerProcess()
 #endif
 }
 
-void PlayerProcess::launch(const std::filesystem::path& scene)
+void PlayerProcess::launch(const std::filesystem::path& scene, const std::filesystem::path& project)
 {
 #ifdef _WIN32
     if (running())
@@ -30,8 +30,10 @@ void PlayerProcess::launch(const std::filesystem::path& scene)
         throw std::runtime_error("Scene file missing. Save the scene and try again.");
 
     // Launch directly without a shell. Both paths can contain spaces and Unicode.
-    auto command =
-        L"\"" + player.wstring() + L"\" \"" + std::filesystem::absolute(scene).wstring() + L"\"";
+    auto command = L"\"" + player.wstring() + L"\" ";
+    if (!project.empty())
+        command += L"\"" + project.wstring() + L"\" --scene ";
+    command += L"\"" + std::filesystem::absolute(scene).wstring() + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
