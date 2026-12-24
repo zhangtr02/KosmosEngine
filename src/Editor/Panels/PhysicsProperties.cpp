@@ -273,8 +273,15 @@ void Editor::drawPhysicsProperties()
         {
             ImGui::Text("Triangles  %zu", entry->triangles);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Built in %.1f ms, %.2f MiB", entry->buildSeconds * 1000,
+            {
+                using Source = PhysicsShapeCache::Source;
+                const char* status = entry->source == Source::Hit     ? "Cache hit"
+                                     : entry->source == Source::Built ? "Cache miss"
+                                                                      : "Cache write failed";
+                ImGui::SetTooltip("%s, %.1f ms total, %.1f ms cook, %.2f MiB", status,
+                                  entry->totalSeconds * 1000, entry->buildSeconds * 1000,
                                   double(entry->bytes) / 1048576);
+            }
         }
         else if (entry && !entry->error.empty())
             ImGui::TextWrapped("%s", entry->error.c_str());

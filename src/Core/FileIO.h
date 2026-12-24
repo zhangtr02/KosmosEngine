@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <functional>
+#include <iosfwd>
 #include <string>
 #include <string_view>
 
@@ -29,4 +31,6 @@ inline std::string fileExtension(const std::filesystem::path& path)
 }
 
 // Publish a complete file using a rename in the destination directory.
+void writeFileAtomically(const std::filesystem::path& path,
+                         const std::function<void(std::ostream&)>& write);
 void writeTextFile(const std::filesystem::path& path, std::string_view text);

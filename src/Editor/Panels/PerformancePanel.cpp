@@ -106,6 +106,14 @@ void Editor::drawPerformancePanel()
         value(memory(profile_.modelBufferBytes));
         ImGui::TextDisabled("Textures");
         value(memory(profile_.modelTextureBytes));
+        const auto& cache = engine_.physicsShapes().stats();
+        if (cache.hits + cache.misses)
+        {
+            ImGui::TextDisabled("Physics DDC");
+            drawPropertyTooltip({"Physics DDC", "Disk cache hits and misses in this project."});
+            value(std::format("{} hit / {} miss", cache.hits, cache.misses));
+            row("Cook (ms)", cache.buildSeconds * 1000);
+        }
     }
     const bool textures =
         ImGui::TreeNodeEx(width < 220 ? "Targets###Targets" : "Render Targets###Targets", flags);

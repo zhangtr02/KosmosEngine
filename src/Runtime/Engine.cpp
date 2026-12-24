@@ -11,6 +11,7 @@ Engine::Engine(GLFWwindow* window)
                              }),
       scene_(renderer_.sceneDefaults()), assetLoader_(assets_, renderer_)
 {
+    shapes_.setCacheDirectory(project_.cacheDirectory());
 }
 
 void Engine::replaceScene(Scene scene, Project project)
@@ -18,7 +19,10 @@ void Engine::replaceScene(Scene scene, Project project)
     play_.reset();
     scene_ = std::move(scene);
     if (project.file() != project_.file())
+    {
         assets_.unloadUnused();
+        shapes_.setCacheDirectory(project.cacheDirectory());
+    }
     project_ = std::move(project);
     renderer_.resetSceneHistory();
 }

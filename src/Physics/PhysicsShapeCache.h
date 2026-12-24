@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/Cache/DerivedDataCache.h"
 #include "Assets/ModelHandle.h"
 #include <future>
 #include <map>
@@ -12,15 +13,33 @@ struct PhysicsMesh;
 class PhysicsShapeCache
 {
   public:
+    enum class Source
+    {
+        Hit,
+        Built,
+        NotStored
+    };
+
+    struct Stats
+    {
+        size_t hits = 0;
+        size_t misses = 0;
+        double buildSeconds = 0;
+    };
+
     struct Entry
     {
         std::shared_ptr<const PhysicsMesh> mesh;
         size_t triangles = 0;
         size_t bytes = 0;
         double buildSeconds = 0;
+        double totalSeconds = 0;
+        Source source = Source::Built;
         std::string error;
     };
 
+    void setCacheDirectory(std::filesystem::path directory);
+    const Stats& stats() const { return stats_; }
     void poll();
     // False while queued or building. A finished entry holds either a mesh or an error.
     bool request(const ModelHandle& model);
@@ -28,6 +47,8 @@ class PhysicsShapeCache
     void release(ModelId id) { entries_.erase(id); }
 
   private:
+    DerivedDataCache cache_;
+    Stats stats_;
     std::map<ModelId, Entry> entries_;
     ModelId building_;
     std::future<Entry> job_;

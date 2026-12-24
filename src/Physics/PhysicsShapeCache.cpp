@@ -1,54 +1,16 @@
 #include "PhysicsShapeCache.h"
-#include "Assets/CollisionMesh.h"
 #include "JoltMesh.h"
-#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include "MeshCooker.h"
 #include <chrono>
-#include <stdexcept>
+#include <iostream>
 
-namespace
+void PhysicsShapeCache::setCacheDirectory(std::filesystem::path directory)
 {
-JPH::TriangleList collectTriangles(const CollisionMesh& mesh)
-{
-    size_t count = 0;
-    for (const auto& part : mesh.parts)
-        count += part.indexCount / 3;
-
-    JPH::TriangleList faces;
-    faces.reserve(count);
-    for (const auto& part : mesh.parts)
-    {
-        const bool mirrored = glm::determinant(glm::mat3(part.transform)) < 0;
-        const auto point = [&](uint32_t index)
-        {
-            const auto p = part.transform * glm::vec4(mesh.positions[mesh.indices[index]], 1);
-            return JPH::Float3(p.x, p.y, p.z);
-        };
-        for (uint32_t i = part.firstIndex; i < part.firstIndex + part.indexCount; i += 3)
-            faces.emplace_back(point(i), point(i + (mirrored ? 2 : 1)),
-                               point(i + (mirrored ? 1 : 2)));
-    }
-
-    return faces;
+    // An in-flight worker owns its old directory. Its result is ignored after a switch.
+    cache_ = DerivedDataCache(std::move(directory));
+    entries_.clear();
+    stats_ = {};
 }
-
-PhysicsShapeCache::Entry cook(const CollisionMesh& mesh)
-{
-    using Clock = std::chrono::steady_clock;
-    const auto start = Clock::now();
-    // Weld positions across UV, normal and material seams before computing active edges.
-    JPH::MeshShapeSettings settings(collectTriangles(mesh));
-    if (settings.mIndexedTriangles.empty())
-        throw std::runtime_error("Mesh contains no valid collision triangles");
-    const auto result = settings.Create();
-    if (result.HasError())
-        throw std::runtime_error(result.GetError().c_str());
-    auto meshShape = std::make_shared<PhysicsMesh>();
-    meshShape->shape = result.Get();
-    const auto stats = meshShape->shape->GetStats();
-    return {meshShape, stats.mNumTriangles, stats.mSizeBytes,
-            std::chrono::duration<double>(Clock::now() - start).count()};
-}
-} // namespace
 
 const PhysicsShapeCache::Entry* PhysicsShapeCache::find(ModelId id) const
 {
@@ -66,8 +28,19 @@ void PhysicsShapeCache::poll()
     try
     {
         auto result = job_.get();
-        if (it != entries_.end())
-            it->second = std::move(result);
+        if (it == entries_.end())
+            return;
+        const bool hit = result.source == Source::Hit;
+        if (hit)
+            ++stats_.hits;
+        else
+            ++stats_.misses;
+        stats_.buildSeconds += result.buildSeconds;
+        std::clog << "Physics DDC " << (hit ? "hit" : "miss")
+                  << (result.source == Source::NotStored ? " (write failed)" : "") << ", "
+                  << result.triangles << " triangles, " << result.totalSeconds * 1000
+                  << " ms total, " << result.buildSeconds * 1000 << " ms cook\n";
+        it->second = std::move(result);
     }
     catch (const std::exception& e)
     {
@@ -94,9 +67,9 @@ bool PhysicsShapeCache::request(const ModelHandle& model)
         initializeJolt();
         building_ = model.id;
         job_ = std::async(std::launch::async,
-                          [source = model.scene->collisionMesh]
+                          [source = model.scene->collisionMesh, cache = cache_]
                           {
-                              return cook(*source);
+                              return loadOrCookMesh(*source, cache);
                           });
     }
     catch (const std::exception& e)

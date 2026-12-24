@@ -13,6 +13,7 @@ find_package(mikktspace CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_package(WebP CONFIG REQUIRED)
+find_package(xxHash CONFIG REQUIRED)
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 
 add_library(KosmosCore STATIC
@@ -42,6 +43,8 @@ target_link_libraries(KosmosMath PUBLIC KosmosCore)
 
 add_library(KosmosAssets STATIC
     src/Assets/AnimationClip.h
+    src/Assets/Cache/CacheKey.cpp src/Assets/Cache/CacheKey.h
+    src/Assets/Cache/DerivedDataCache.cpp src/Assets/Cache/DerivedDataCache.h
     src/Assets/CollisionMesh.h
     src/Assets/Processing/CollisionMeshBuilder.cpp src/Assets/Processing/CollisionMeshBuilder.h
     src/Assets/AssetManager.cpp src/Assets/AssetManager.h
@@ -64,7 +67,7 @@ target_include_directories(KosmosAssets SYSTEM PRIVATE ${Stb_INCLUDE_DIR} ${CGLT
 target_compile_features(KosmosAssets PRIVATE c_std_99)
 target_link_libraries(KosmosAssets PUBLIC KosmosMath
     PRIVATE basisu::basisu_encoder draco::draco meshoptimizer::meshoptimizer
-        mikktspace::mikktspace WebP::webpdecoder)
+        mikktspace::mikktspace WebP::webpdecoder xxHash::xxhash)
 
 add_library(KosmosAnimation STATIC
     src/Animation/AnimationSampler.cpp src/Animation/AnimationSampler.h
@@ -109,6 +112,7 @@ add_library(KosmosPhysics STATIC
     src/Physics/JoltContactListener.h
     src/Physics/JoltLayers.h
     src/Physics/JoltMesh.h
+    src/Physics/MeshCooker.cpp src/Physics/MeshCooker.h
     src/Physics/PhysicsShapeCache.cpp src/Physics/PhysicsShapeCache.h
     src/Physics/PhysicsEvent.h
     src/Physics/PhysicsQuery.h
