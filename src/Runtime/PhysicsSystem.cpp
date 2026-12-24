@@ -67,6 +67,8 @@ PhysicsSystem::PhysicsSystem(const Scene& scene, const PhysicsShapeCache* shapes
         }
         const auto handle = world_->createBody(entity, settings, shape, *collider, mesh);
         bodies_.emplace(entity, handle);
+        if (settings.type == Type::Kinematic && !scene.tryGet<CharacterControllerComponent>(entity))
+            kinematicTargets_.emplace(entity, shape.pose);
         bindings_.push_back({entity, handle, bodyToEntity});
     }
 }
@@ -142,10 +144,30 @@ glm::vec3 PhysicsSystem::angularVelocity(Entity entity) const
     return body ? world_->angularVelocity(*body) : glm::vec3(0);
 }
 
+glm::vec3 PhysicsSystem::pointVelocity(Entity entity, glm::vec3 point) const
+{
+    const auto* body = bodies_.tryGet(entity);
+    return body ? world_->pointVelocity(*body, point) : glm::vec3(0);
+}
+
+glm::vec3 PhysicsSystem::kinematicDisplacement(Entity entity, glm::vec3 point) const
+{
+    const auto* target = kinematicTargets_.tryGet(entity);
+    if (!target)
+        return {};
+    const auto current = world_->pose(*bodies_.tryGet(entity));
+    const auto local = glm::conjugate(current.rotation) * (point - current.position);
+    return target->position + target->rotation * local - point;
+}
+
 void PhysicsSystem::moveKinematic(Entity entity, const BodyPose& target, float dt)
 {
     if (const auto* body = bodies_.tryGet(entity); body && body->type == Type::Kinematic)
+    {
+        if (auto* pose = kinematicTargets_.tryGet(entity))
+            *pose = target;
         world_->moveKinematic(*body, target, dt);
+    }
 }
 
 void PhysicsSystem::syncBodies(const Scene& scene, float dt)
@@ -161,6 +183,7 @@ void PhysicsSystem::syncBodies(const Scene& scene, float dt)
                           return false;
                       world_->removeBody(binding.body);
                       bodies_.remove(binding.entity);
+                      kinematicTargets_.remove(binding.entity);
                       return true;
                   });
     // A kinematic target gives Jolt a velocity, so it can carry or push dynamic objects.
@@ -173,7 +196,7 @@ void PhysicsSystem::syncBodies(const Scene& scene, float dt)
         const auto& collider = *scene.tryGet<ColliderComponent>(binding.entity);
         const auto target = geometry(scene, binding.entity, collider).pose;
         if (binding.body.type == Type::Kinematic)
-            world_->moveKinematic(binding.body, target, dt);
+            moveKinematic(binding.entity, target, dt);
         else
             world_->setStaticPose(binding.body, target);
     }

@@ -49,6 +49,9 @@ void TransformInterpolation::capture(const Scene& scene)
             scene.tryGet<ColliderComponent>(entity)->enabled)
             record(entity);
     }
+    for (const auto& [entity, motion] : scene.components<MotionComponent>())
+        if (motion.enabled && !scene.tryGet<ColliderComponent>(entity))
+            record(entity);
     record(camera_);
 
     // Propagate motion once per tick. Unrelated static hierarchies keep their cached worlds.

@@ -9,6 +9,7 @@
 #include "Scene/Components/ColliderComponent.h"
 #include "Scene/Components/LightComponent.h"
 #include "Scene/Components/ModelComponent.h"
+#include "Scene/Components/MotionComponent.h"
 #include "Scene/Components/RigidBodyComponent.h"
 #include "Scene/Systems/TransformSystem.h"
 #include <stdexcept>
@@ -95,6 +96,6 @@ class Scene
     std::tuple<ComponentMap<ModelComponent>, ComponentMap<LightComponent>,
                ComponentMap<CameraComponent>, ComponentMap<CameraControllerComponent>,
                ComponentMap<RigidBodyComponent>, ComponentMap<ColliderComponent>,
-               ComponentMap<CharacterControllerComponent>>
+               ComponentMap<CharacterControllerComponent>, ComponentMap<MotionComponent>>
         components_;
 };

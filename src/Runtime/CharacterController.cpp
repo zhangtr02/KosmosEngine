@@ -51,6 +51,31 @@ void recover(ColliderGeometry& capsule, const PhysicsSystem& physics,
         capsule.pose.position += deepest->normal * (deepest->penetrationDepth + margin);
     }
 }
+
+// The floor probe uses the current physics pose. Carry the resulting contact to
+// the platform's target pose, sweeping against everything except the support.
+void ridePlatform(CharacterState& state, ColliderGeometry& capsule, const PhysicsSystem& physics,
+                  PhysicsQueryFilter filter)
+{
+    auto& floor = *state.floor;
+    auto motion = physics.kinematicDisplacement(floor.entity, floor.position);
+    filter.excludeAlso = floor.entity;
+    for (int i = 0; i < 3 && glm::length(motion) > 1e-6f; ++i)
+    {
+        const auto hit = physics.shapeCast(capsule, motion, filter);
+        const auto step = hit ? motion * hit->fraction + hit->normal * margin : motion;
+        capsule.pose.position += step;
+        floor.position += step;
+        if (!hit)
+            break;
+        state.obstacle = hit;
+        if (hit->normal.y < -0.5f)
+            state.onCeiling = true;
+        else
+            state.onWall = true;
+        motion = slide(motion * (1.0f - hit->fraction), hit->normal);
+    }
+}
 } // namespace
 
 void CharacterController::moveAndSlide(CharacterState& state, ColliderGeometry& capsule,
@@ -63,12 +88,22 @@ void CharacterController::moveAndSlide(CharacterState& state, ColliderGeometry& 
     const float walkable = std::cos(glm::radians(settings.maxSlopeDegrees + 0.05f));
     const bool wasGrounded = state.grounded;
     const bool jump = consumeJump(state, input.jump && settings.jumpHeight > 0, dt);
-    const float vertical =
-        jump ? std::sqrt(2 * PhysicsWorld::gravity * settings.jumpHeight) : state.velocity.y;
+    // Sample the takeoff point before clearing the previous floor. A descending
+    // elevator must not shorten a jump.
+    glm::vec3 supportVelocity{};
+    if (wasGrounded && state.floor)
+        supportVelocity = physics.pointVelocity(state.floor->entity, state.floor->position);
+    const auto horizontal = glm::vec3(supportVelocity.x, 0, supportVelocity.z);
+    if (jump && wasGrounded)
+        state.inheritedVelocity = horizontal;
+    const float vertical = jump ? std::sqrt(2 * PhysicsWorld::gravity * settings.jumpHeight) +
+                                      std::max(0.0f, supportVelocity.y)
+                                : state.velocity.y;
     state.grounded = state.onWall = state.onCeiling = false;
     state.floor.reset();
     state.obstacle.reset();
-    state.velocity = input.direction * settings.moveSpeed;
+    state.wallHits.clear();
+    state.velocity = input.direction * settings.moveSpeed + state.inheritedVelocity;
     state.velocity.y = wasGrounded && !jump ? 0.0f : vertical - PhysicsWorld::gravity * dt;
     auto remaining = state.velocity * dt;
     // Integrate constant gravity using the average vertical speed over this step.
@@ -110,6 +145,11 @@ void CharacterController::moveAndSlide(CharacterState& state, ColliderGeometry& 
             else
             {
                 state.onWall = true;
+                state.inheritedVelocity = slide(state.inheritedVelocity, separation);
+                state.inheritedVelocity.y = 0;
+                if (std::ranges::find(state.wallHits, hit->entity, &ShapeCastHit::entity) ==
+                    state.wallHits.end())
+                    state.wallHits.push_back(*hit);
                 // Against a steep ramp, remove uphill input before projecting gravity.
                 if (steep)
                 {
@@ -133,6 +173,13 @@ void CharacterController::moveAndSlide(CharacterState& state, ColliderGeometry& 
             state.floor = floor;
             state.grounded = true;
             state.velocity.y = 0;
+            state.inheritedVelocity = {};
+            ridePlatform(state, capsule, physics, filter);
         }
+    }
+    if (wasGrounded && !state.grounded && !jump)
+    {
+        state.inheritedVelocity = horizontal;
+        state.velocity.y += std::max(0.0f, supportVelocity.y);
     }
 }

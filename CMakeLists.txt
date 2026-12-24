@@ -79,6 +79,7 @@ add_library(KosmosScene STATIC
     src/Scene/Components/ColliderComponent.h
     src/Scene/Components/LightComponent.h
     src/Scene/Components/ModelComponent.h
+    src/Scene/Components/MotionComponent.h
     src/Scene/Components/RigidBodyComponent.h
     src/Scene/Components/TransformComponent.h
     src/Scene/CollisionFilter.h
@@ -156,6 +157,7 @@ add_library(KosmosRuntime STATIC
     src/Runtime/Engine.cpp src/Runtime/Engine.h
     src/Runtime/FreeFlightController.cpp src/Runtime/FreeFlightController.h
     src/Runtime/PhysicsSystem.cpp src/Runtime/PhysicsSystem.h
+    src/Runtime/MotionSystem.cpp src/Runtime/MotionSystem.h
     src/Runtime/PlaySession.cpp src/Runtime/PlaySession.h
     src/Runtime/TransformInterpolation.cpp src/Runtime/TransformInterpolation.h
     src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h

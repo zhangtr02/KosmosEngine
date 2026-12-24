@@ -114,6 +114,41 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model, bool ch
     }
 }
 
+bool drawMotion(Scene& scene, Entity entity)
+{
+    ImGui::PushID("Motion");
+    auto* motion = scene.tryGet<MotionComponent>(entity);
+    bool enabled = motion && motion->enabled;
+    drawPropertyCheckbox({"Motion", "Animate this transform during Play."}, enabled);
+    const bool changed = enabled != (motion && motion->enabled);
+    if (enabled && !motion)
+        motion = &scene.add<MotionComponent>(entity);
+    if (motion)
+        motion->enabled = enabled;
+    if (!enabled)
+    {
+        ImGui::PopID();
+        return changed;
+    }
+    const auto before = *motion;
+    drawNumber({{"Translation", "Offset at the far end of the round trip, in parent space."},
+                -1e4f,
+                1e4f,
+                0.01f,
+                "%.2f"},
+               motion->translation.x, 3);
+    drawNumber({{"Rotation", "Continuous rotation in degrees per cycle."},
+                -3600.0f,
+                3600.0f,
+                1.0f,
+                "%.1f"},
+               motion->rotation.x, 3);
+    drawNumber({{"Period", "Duration of a full cycle."}, 0.1f, 3600.0f, 0.05f, "%.2f s"},
+               motion->period);
+    ImGui::PopID();
+    return changed || before != *motion;
+}
+
 void drawLayers(const Property& property, uint32_t& bits)
 {
     ImGui::PushID(property.label);
@@ -213,10 +248,20 @@ void Editor::drawPhysicsProperties()
         return;
     const auto type = body ? body->type : Type::Static;
     ImGui::BeginDisabled(!collider->enabled);
+    if (type == Type::Kinematic && !character)
+        dirty_ |= drawMotion(scene_, selected_);
     if (type == Type::Dynamic)
-        dirty_ |= drawNumber({colliderField(*collider, "Mass", "Mass in kilograms."), 0.001f, 1e6f,
-                              0.05f, "%.3f kg"},
-                             body->mass);
+    {
+        const auto previous = *body;
+        drawNumber({colliderField(*collider, "Mass", "Mass in kilograms."), 0.001f, 1e6f, 0.05f,
+                    "%.3f kg"},
+                   body->mass);
+        drawPropertyCheckbox(
+            colliderField(*collider, "CCD",
+                          "Sweep fast bodies to reduce tunneling through thin surfaces."),
+            body->continuousCollision);
+        dirty_ |= previous != *body;
+    }
 
     const auto before = *collider;
     ImGui::SeparatorText("Collider");

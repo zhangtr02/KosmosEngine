@@ -3,6 +3,7 @@
 #include "CameraControllerSystem.h"
 #include "CharacterSystem.h"
 #include "Input/Input.h"
+#include "MotionSystem.h"
 #include "PhysicsSystem.h"
 #include "Scene/Scene.h"
 #include "TransformInterpolation.h"
@@ -53,6 +54,7 @@ class PlaySession
     std::optional<Input> pendingInput_;
     CameraControllerSystem cameras_;
     CharacterSystem characters_;
+    MotionSystem motion_;
     TransformInterpolation interpolation_;
     bool interpolationEnabled_ = true;
     double accumulator_ = 0;

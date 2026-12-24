@@ -1,6 +1,7 @@
 #include "Editor/Editor.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/Icons.h"
+#include "Runtime/MotionSystem.h"
 #include <algorithm>
 #include <imgui.h>
 
@@ -17,6 +18,8 @@ const char* entityIcon(const Scene& scene, Entity entity)
     if (const auto* collider = scene.tryGet<ColliderComponent>(entity);
         collider && collider->enabled && collider->isTrigger)
         return Icons::Trigger;
+    if (MotionSystem::isActive(scene, entity))
+        return Icons::Motion;
     return scene.tryGet<ModelComponent>(entity) ? Icons::Model : Icons::Empty;
 }
 } // namespace

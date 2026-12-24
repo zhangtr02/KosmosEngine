@@ -42,6 +42,7 @@ class PhysicsWorld
     void setLinearVelocity(Body body, glm::vec3 velocity);
     glm::vec3 linearVelocity(Body body) const;
     glm::vec3 angularVelocity(Body body) const;
+    glm::vec3 pointVelocity(Body body, glm::vec3 point) const;
     void step(float dt, std::vector<PhysicsEvent>& events);
 
   private:

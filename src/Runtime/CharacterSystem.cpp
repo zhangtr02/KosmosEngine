@@ -30,6 +30,29 @@ CharacterInput readPlayerInput(Scene& scene, Entity player, const Input& input)
     const auto direction = forward * controls.movement.z + right * controls.movement.x;
     return {direction / std::max(1.0f, glm::length(direction)), input.isPressed(Key::Space)};
 }
+
+void pushBodies(const Scene& scene, PhysicsSystem& physics, const CharacterState& state,
+                glm::vec3 desiredVelocity, float dt)
+{
+    constexpr float maxForce = 80.0f; // N
+    constexpr float maxSpeed = 2.0f;  // m/s
+    for (const auto& hit : state.wallHits)
+    {
+        const auto* body = scene.tryGet<RigidBodyComponent>(hit.entity);
+        if (!body || body->type != RigidBodyComponent::Type::Dynamic)
+            continue;
+
+        // Push through the center of mass. Don't convert gravity or platform motion into a push.
+        const auto direction = glm::normalize(glm::vec3(-hit.normal.x, 0, -hit.normal.z));
+        const float target = std::min(maxSpeed, glm::dot(desiredVelocity, direction));
+        if (!(target > 0))
+            continue;
+        const float speed = glm::dot(physics.linearVelocity(hit.entity), direction);
+        const float impulse = std::clamp(body->mass * (target - speed), 0.0f, maxForce * dt);
+        if (impulse > 0)
+            physics.addImpulse(hit.entity, direction * impulse);
+    }
+}
 } // namespace
 
 Entity CharacterSystem::controlledCharacter(const Scene& scene)
@@ -68,6 +91,8 @@ void CharacterSystem::update(Scene& scene, PhysicsSystem& physics, const Input* 
         const auto start = capsule->pose.position;
         const PhysicsQueryFilter filter{collider.filter.mask, entity};
         CharacterController::moveAndSlide(*state, *capsule, settings, command, physics, filter, dt);
+
+        pushBodies(scene, physics, *state, command.direction * settings.moveSpeed, dt);
 
         // The entity pivot may be at the feet. Apply just the world-space delta.
         const glm::mat3 parent(transforms.world(transforms.parent(entity)));

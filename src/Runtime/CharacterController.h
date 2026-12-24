@@ -3,6 +3,7 @@
 #include "Physics/PhysicsQuery.h"
 #include "Scene/Components/CharacterControllerComponent.h"
 #include <optional>
+#include <vector>
 
 class PhysicsSystem;
 
@@ -15,6 +16,7 @@ struct CharacterInput
 struct CharacterState
 {
     glm::vec3 velocity{};
+    glm::vec3 inheritedVelocity{}; // Horizontal momentum retained until landing.
     float coyoteRemaining = 0;
     float jumpBufferRemaining = 0;
     bool grounded = false;
@@ -22,6 +24,7 @@ struct CharacterState
     bool onCeiling = false;
     std::optional<ShapeCastHit> floor;
     std::optional<ShapeCastHit> obstacle;
+    std::vector<ShapeCastHit> wallHits; // Active movement only, once per obstacle per step.
 };
 
 // Moves one world-space capsule. The caller owns the transform and kinematic body.

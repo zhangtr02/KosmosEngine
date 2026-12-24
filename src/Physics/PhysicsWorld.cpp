@@ -155,6 +155,8 @@ PhysicsWorld::Body PhysicsWorld::createBody(Entity entity, const RigidBodyCompon
     body.mRestitution = component.material.restitution;
     if (settings.type == Type::Dynamic)
     {
+        if (settings.continuousCollision)
+            body.mMotionQuality = JPH::EMotionQuality::LinearCast;
         body.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         body.mMassPropertiesOverride.mMass = settings.mass;
     }
@@ -324,6 +326,12 @@ glm::vec3 PhysicsWorld::linearVelocity(Body body) const
 glm::vec3 PhysicsWorld::angularVelocity(Body body) const
 {
     return fromJolt(impl_->system.GetBodyInterface().GetAngularVelocity(JPH::BodyID(body.id)));
+}
+
+glm::vec3 PhysicsWorld::pointVelocity(Body body, glm::vec3 point) const
+{
+    return fromJolt(
+        impl_->system.GetBodyInterface().GetPointVelocity(JPH::BodyID(body.id), toJolt(point)));
 }
 
 void PhysicsWorld::step(float dt, std::vector<PhysicsEvent>& events)

@@ -197,6 +197,7 @@ RigidBodyComponent readRigidBody(const Json& data)
     else if (type != "static")
         throw std::runtime_error("Unknown rigid body type: " + type);
     readSetting(data, "mass", body.mass, 0.001f, 1e6f);
+    body.continuousCollision = data.value("ccd", false);
     return body;
 }
 
@@ -258,7 +259,10 @@ Json describeRigidBody(const RigidBodyComponent& body)
     const auto type = body.type == Type::Dynamic     ? "dynamic"
                       : body.type == Type::Kinematic ? "kinematic"
                                                      : "static";
-    return {{"type", type}, {"mass", body.mass}};
+    Json result{{"type", type}, {"mass", body.mass}};
+    if (body.continuousCollision)
+        result["ccd"] = true;
+    return result;
 }
 
 Json describeCollider(const ColliderComponent& collider)
@@ -397,6 +401,15 @@ Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPat
                 {"clip", animator->clipIndex()}, {"state", state}, {"time", animator->time()}};
         }
     }
+    if (const auto* motion = scene.tryGet<MotionComponent>(entity))
+    {
+        const auto& t = motion->translation;
+        const auto& r = motion->rotation;
+        item["motion"] = {{"translation", {t.x, t.y, t.z}},
+                          {"rotation", {r.x, r.y, r.z}},
+                          {"period", motion->period},
+                          {"enabled", motion->enabled}};
+    }
     if (const auto* body = scene.tryGet<RigidBodyComponent>(entity))
         item["rigidBody"] = describeRigidBody(*body);
     if (const auto* collider = scene.tryGet<ColliderComponent>(entity))
@@ -514,6 +527,17 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
         }
         else if (item.contains("animation") || item.contains("materialVariant"))
             throw std::runtime_error("Missing model on " + name);
+        if (item.contains("motion"))
+        {
+            const auto& data = section(item, "motion");
+            auto& motion = scene.add<MotionComponent>(entity);
+            motion.enabled = data.value("enabled", true);
+            if (data.contains("translation"))
+                motion.translation = readVector(data.at("translation"));
+            if (data.contains("rotation"))
+                motion.rotation = readVector(data.at("rotation"));
+            readSetting(data, "period", motion.period, 0.1f, 3600.0f);
+        }
         if (item.contains("collider"))
             scene.add<ColliderComponent>(entity, readCollider(item));
         if (item.contains("rigidBody"))

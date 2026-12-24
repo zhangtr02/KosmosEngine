@@ -68,6 +68,7 @@ void PlaySession::releaseInput()
 void PlaySession::tick(const BeforePhysics& beforePhysics)
 {
     constexpr float dt = static_cast<float>(fixedDeltaTime);
+    motion_.update(scene_, double(ticks_ + 1) * fixedDeltaTime);
     if (pendingInput_ && !CharacterSystem::controlledCharacter(scene_))
         cameras_.update(scene_, *pendingInput_, dt);
     physics_.syncBodies(scene_, dt);

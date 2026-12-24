@@ -34,6 +34,9 @@ class PhysicsSystem
     bool setLinearVelocity(Entity entity, glm::vec3 velocity);
     glm::vec3 linearVelocity(Entity entity) const;
     glm::vec3 angularVelocity(Entity entity) const;
+    glm::vec3 pointVelocity(Entity entity, glm::vec3 point) const;
+    // Between syncBodies and step, queries still see the old kinematic pose.
+    glm::vec3 kinematicDisplacement(Entity entity, glm::vec3 point) const;
 
   private:
     struct Binding
@@ -48,6 +51,7 @@ class PhysicsSystem
     std::unique_ptr<PhysicsWorld> world_;
     ComponentMap<PhysicsWorld::Body> bodies_;
     std::vector<Binding> bindings_;
+    ComponentMap<BodyPose> kinematicTargets_;
     std::vector<PhysicsEvent> events_;
     ComponentMap<unsigned> overlaps_;
 };

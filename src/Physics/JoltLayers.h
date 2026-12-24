@@ -83,6 +83,7 @@ class JoltQueryFilter final : public JPH::BodyFilter
     {
         return (filter_.includeTriggers || !body.IsSensor()) &&
                body.GetUserData() != filter_.exclude.id &&
+               body.GetUserData() != filter_.excludeAlso.id &&
                (filter_.mask & layers_.bits(body.GetObjectLayer())) != 0;
     }
 
