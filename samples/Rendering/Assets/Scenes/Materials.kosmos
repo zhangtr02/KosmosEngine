@@ -1,0 +1,2039 @@
+{
+  "version": 1,
+  "camera": {
+    "position": [
+      0,
+      5.95,
+      10
+    ],
+    "yaw": -90.0,
+    "pitch": -22.38575,
+    "verticalFovDegrees": 41,
+    "nearPlane": 0.04,
+    "exposure": {
+      "automatic": true,
+      "compensation": 0.68
+    }
+  },
+  "lighting": {
+    "sunDirection": [
+      -0.46,
+      -0.84,
+      -0.32
+    ],
+    "sunColor": [
+      1,
+      0.97,
+      0.93
+    ],
+    "sunIntensity": 72000,
+    "environmentIntensity": 26000,
+    "environmentRotationDegrees": 0
+  },
+  "rendering": {
+    "temperature": -0.24,
+    "ssao": true,
+    "ssr": true,
+    "shadows": true,
+    "shadowCascades": 3,
+    "shadowDistance": 0,
+    "bloom": true
+  },
+  "entities": [
+    {
+      "id": 1,
+      "name": "Pavilion"
+    },
+    {
+      "id": 2,
+      "name": "Reflecting floor",
+      "model": "res://Models/Kit/Floor.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          -0.12,
+          0
+        ],
+        "scale": [
+          50,
+          0.24,
+          36
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "Panelling",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          4,
+          -4.85
+        ],
+        "scale": [
+          42,
+          12,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -9,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -3,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -1,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          1,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          3,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          9,
+          4,
+          -4.7
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4.85,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.1,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.35,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.85,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.1,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.35,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.85,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7.1,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7.35,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 26,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "name": "Light seam",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4.22,
+          4,
+          -4.68
+        ],
+        "scale": [
+          0.05,
+          8,
+          0.075
+        ]
+      }
+    },
+    {
+      "id": 28,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4.85,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 30,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.1,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.35,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.85,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 34,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.1,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.35,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 36,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.85,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7.1,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 39,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7.35,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 40,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7.6,
+          4,
+          -4.6
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "name": "Light seam",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4.22,
+          4,
+          -4.68
+        ],
+        "scale": [
+          0.05,
+          8,
+          0.075
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "name": "Skirting",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          0.09,
+          -4.7
+        ],
+        "scale": [
+          28,
+          0.055,
+          0.12
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "name": "Skirting",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          0.21,
+          -4.7
+        ],
+        "scale": [
+          28,
+          0.055,
+          0.12
+        ]
+      }
+    },
+    {
+      "id": 44,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -10,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 45,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -8,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 46,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 47,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 48,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -2,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 49,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 50,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          2,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          8,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          10,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "name": "Metallic 0.0"
+    },
+    {
+      "id": 56,
+      "name": "Roughness 0.08",
+      "model": "res://Models/Kit/M0R0.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -3.09,
+          0.73,
+          1.0
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "name": "Roughness 0.23",
+      "model": "res://Models/Kit/M0R1.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -2.06,
+          0.73,
+          1.0
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "name": "Roughness 0.38",
+      "model": "res://Models/Kit/M0R2.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -1.03,
+          0.73,
+          1.0
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "name": "Roughness 0.53",
+      "model": "res://Models/Kit/M0R3.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          0.0,
+          0.73,
+          1.0
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 60,
+      "name": "Roughness 0.68",
+      "model": "res://Models/Kit/M0R4.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          1.03,
+          0.73,
+          1.0
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 61,
+      "name": "Roughness 0.83",
+      "model": "res://Models/Kit/M0R5.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          2.06,
+          0.73,
+          1.0
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 62,
+      "name": "Roughness 0.98",
+      "model": "res://Models/Kit/M0R6.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          3.09,
+          0.73,
+          1.0
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 63,
+      "name": "Riser",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          0,
+          0.14,
+          1.0
+        ],
+        "scale": [
+          7.35,
+          0.28,
+          1
+        ]
+      }
+    },
+    {
+      "id": 64,
+      "name": "Metallic 0.25"
+    },
+    {
+      "id": 65,
+      "name": "Roughness 0.08",
+      "model": "res://Models/Kit/M1R0.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          -3.09,
+          1.44,
+          -0.01
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 66,
+      "name": "Roughness 0.23",
+      "model": "res://Models/Kit/M1R1.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          -2.06,
+          1.44,
+          -0.01
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 67,
+      "name": "Roughness 0.38",
+      "model": "res://Models/Kit/M1R2.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          -1.03,
+          1.44,
+          -0.01
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 68,
+      "name": "Roughness 0.53",
+      "model": "res://Models/Kit/M1R3.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          0.0,
+          1.44,
+          -0.01
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "name": "Roughness 0.68",
+      "model": "res://Models/Kit/M1R4.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          1.03,
+          1.44,
+          -0.01
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 70,
+      "name": "Roughness 0.83",
+      "model": "res://Models/Kit/M1R5.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          2.06,
+          1.44,
+          -0.01
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 71,
+      "name": "Roughness 0.98",
+      "model": "res://Models/Kit/M1R6.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          3.09,
+          1.44,
+          -0.01
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 72,
+      "name": "Riser",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 64,
+      "transform": {
+        "position": [
+          0,
+          0.495,
+          -0.01
+        ],
+        "scale": [
+          7.35,
+          0.99,
+          1
+        ]
+      }
+    },
+    {
+      "id": 73,
+      "name": "Metallic 0.5"
+    },
+    {
+      "id": 74,
+      "name": "Roughness 0.08",
+      "model": "res://Models/Kit/M2R0.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -3.09,
+          2.15,
+          -1.02
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 75,
+      "name": "Roughness 0.23",
+      "model": "res://Models/Kit/M2R1.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -2.06,
+          2.15,
+          -1.02
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 76,
+      "name": "Roughness 0.38",
+      "model": "res://Models/Kit/M2R2.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -1.03,
+          2.15,
+          -1.02
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 77,
+      "name": "Roughness 0.53",
+      "model": "res://Models/Kit/M2R3.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          0.0,
+          2.15,
+          -1.02
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 78,
+      "name": "Roughness 0.68",
+      "model": "res://Models/Kit/M2R4.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          1.03,
+          2.15,
+          -1.02
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 79,
+      "name": "Roughness 0.83",
+      "model": "res://Models/Kit/M2R5.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          2.06,
+          2.15,
+          -1.02
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 80,
+      "name": "Roughness 0.98",
+      "model": "res://Models/Kit/M2R6.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          3.09,
+          2.15,
+          -1.02
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 81,
+      "name": "Riser",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          0,
+          0.85,
+          -1.02
+        ],
+        "scale": [
+          7.35,
+          1.7,
+          1
+        ]
+      }
+    },
+    {
+      "id": 82,
+      "name": "Metallic 0.75"
+    },
+    {
+      "id": 83,
+      "name": "Roughness 0.08",
+      "model": "res://Models/Kit/M3R0.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          -3.09,
+          2.86,
+          -2.03
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 84,
+      "name": "Roughness 0.23",
+      "model": "res://Models/Kit/M3R1.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          -2.06,
+          2.86,
+          -2.03
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 85,
+      "name": "Roughness 0.38",
+      "model": "res://Models/Kit/M3R2.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          -1.03,
+          2.86,
+          -2.03
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 86,
+      "name": "Roughness 0.53",
+      "model": "res://Models/Kit/M3R3.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          0.0,
+          2.86,
+          -2.03
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 87,
+      "name": "Roughness 0.68",
+      "model": "res://Models/Kit/M3R4.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          1.03,
+          2.86,
+          -2.03
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 88,
+      "name": "Roughness 0.83",
+      "model": "res://Models/Kit/M3R5.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          2.06,
+          2.86,
+          -2.03
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 89,
+      "name": "Roughness 0.98",
+      "model": "res://Models/Kit/M3R6.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          3.09,
+          2.86,
+          -2.03
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 90,
+      "name": "Riser",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 82,
+      "transform": {
+        "position": [
+          0,
+          1.205,
+          -2.03
+        ],
+        "scale": [
+          7.35,
+          2.41,
+          1
+        ]
+      }
+    },
+    {
+      "id": 91,
+      "name": "Metallic 1.0"
+    },
+    {
+      "id": 92,
+      "name": "Roughness 0.08",
+      "model": "res://Models/Kit/M4R0.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          -3.09,
+          3.57,
+          -3.04
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 93,
+      "name": "Roughness 0.23",
+      "model": "res://Models/Kit/M4R1.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          -2.06,
+          3.57,
+          -3.04
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 94,
+      "name": "Roughness 0.38",
+      "model": "res://Models/Kit/M4R2.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          -1.03,
+          3.57,
+          -3.04
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 95,
+      "name": "Roughness 0.53",
+      "model": "res://Models/Kit/M4R3.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          0.0,
+          3.57,
+          -3.04
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 96,
+      "name": "Roughness 0.68",
+      "model": "res://Models/Kit/M4R4.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          1.03,
+          3.57,
+          -3.04
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 97,
+      "name": "Roughness 0.83",
+      "model": "res://Models/Kit/M4R5.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          2.06,
+          3.57,
+          -3.04
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 98,
+      "name": "Roughness 0.98",
+      "model": "res://Models/Kit/M4R6.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          3.09,
+          3.57,
+          -3.04
+        ],
+        "scale": [
+          0.88,
+          0.88,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": 99,
+      "name": "Riser",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 91,
+      "transform": {
+        "position": [
+          0,
+          1.56,
+          -3.04
+        ],
+        "scale": [
+          7.35,
+          3.12,
+          1
+        ]
+      }
+    },
+    {
+      "id": 100,
+      "name": "CarbonFibre"
+    },
+    {
+      "id": 101,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 100,
+      "transform": {
+        "position": [
+          -2.38,
+          0.04,
+          2.68
+        ],
+        "scale": [
+          1.52,
+          0.08,
+          1.52
+        ]
+      }
+    },
+    {
+      "id": 102,
+      "name": "Drum",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 100,
+      "transform": {
+        "position": [
+          -2.38,
+          0.245,
+          2.68
+        ],
+        "scale": [
+          1.44,
+          0.41,
+          1.44
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 100,
+      "transform": {
+        "position": [
+          -2.38,
+          0.415,
+          2.68
+        ],
+        "scale": [
+          1.458,
+          0.045,
+          1.458
+        ]
+      }
+    },
+    {
+      "id": 104,
+      "name": "Cap",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 100,
+      "transform": {
+        "position": [
+          -2.38,
+          0.461,
+          2.68
+        ],
+        "scale": [
+          1.48,
+          0.058,
+          1.48
+        ]
+      }
+    },
+    {
+      "id": 105,
+      "name": "CarbonFibre",
+      "model": "res://Models/CarbonFibre/glTF/CarbonFibre.gltf",
+      "parent": 100,
+      "transform": {
+        "position": [
+          -2.38,
+          0.49,
+          2.68
+        ],
+        "scale": [
+          1.25,
+          1.25,
+          1.25
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": 106,
+      "name": "IridescenceAbalone"
+    },
+    {
+      "id": 107,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 106,
+      "transform": {
+        "position": [
+          0,
+          0.04,
+          2.68
+        ],
+        "scale": [
+          1.52,
+          0.08,
+          1.52
+        ]
+      }
+    },
+    {
+      "id": 108,
+      "name": "Drum",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 106,
+      "transform": {
+        "position": [
+          0,
+          0.245,
+          2.68
+        ],
+        "scale": [
+          1.44,
+          0.41,
+          1.44
+        ]
+      }
+    },
+    {
+      "id": 109,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 106,
+      "transform": {
+        "position": [
+          0,
+          0.415,
+          2.68
+        ],
+        "scale": [
+          1.458,
+          0.045,
+          1.458
+        ]
+      }
+    },
+    {
+      "id": 110,
+      "name": "Cap",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 106,
+      "transform": {
+        "position": [
+          0,
+          0.461,
+          2.68
+        ],
+        "scale": [
+          1.48,
+          0.058,
+          1.48
+        ]
+      }
+    },
+    {
+      "id": 111,
+      "name": "IridescenceAbalone",
+      "model": "res://Models/IridescenceAbalone/glTF/IridescenceAbalone.gltf",
+      "parent": 106,
+      "transform": {
+        "position": [
+          0.0,
+          0.909069,
+          2.68
+        ],
+        "scale": [
+          5.3852848,
+          5.3852848,
+          5.3852848
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": 112,
+      "name": "ClearcoatWicker"
+    },
+    {
+      "id": 113,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 112,
+      "transform": {
+        "position": [
+          2.38,
+          0.04,
+          2.68
+        ],
+        "scale": [
+          1.52,
+          0.08,
+          1.52
+        ]
+      }
+    },
+    {
+      "id": 114,
+      "name": "Drum",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 112,
+      "transform": {
+        "position": [
+          2.38,
+          0.245,
+          2.68
+        ],
+        "scale": [
+          1.44,
+          0.41,
+          1.44
+        ]
+      }
+    },
+    {
+      "id": 115,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 112,
+      "transform": {
+        "position": [
+          2.38,
+          0.415,
+          2.68
+        ],
+        "scale": [
+          1.458,
+          0.045,
+          1.458
+        ]
+      }
+    },
+    {
+      "id": 116,
+      "name": "Cap",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 112,
+      "transform": {
+        "position": [
+          2.38,
+          0.461,
+          2.68
+        ],
+        "scale": [
+          1.48,
+          0.058,
+          1.48
+        ]
+      }
+    },
+    {
+      "id": 117,
+      "name": "ClearcoatWicker",
+      "model": "res://Models/ClearcoatWicker/glTF/ClearcoatWicker.gltf",
+      "parent": 112,
+      "transform": {
+        "position": [
+          2.38,
+          0.477695,
+          2.68
+        ],
+        "scale": [
+          1.2498025,
+          1.2498025,
+          1.2498025
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}

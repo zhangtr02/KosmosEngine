@@ -9,3 +9,6 @@
 /build/
 /out/
 /vcpkg_installed/
+
+# Generated caches for sample projects
+/samples/**/.kosmos/

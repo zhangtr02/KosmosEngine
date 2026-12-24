@@ -1,0 +1,5341 @@
+{
+  "version": 1,
+  "camera": {
+    "position": [
+      0,
+      6.8,
+      14.7
+    ],
+    "yaw": -90.0,
+    "pitch": -19.19128,
+    "verticalFovDegrees": 49,
+    "nearPlane": 0.04,
+    "exposure": {
+      "automatic": true,
+      "compensation": 0.34
+    }
+  },
+  "lighting": {
+    "sunDirection": [
+      -0.46,
+      -0.84,
+      -0.32
+    ],
+    "sunColor": [
+      1,
+      0.97,
+      0.93
+    ],
+    "sunIntensity": 0,
+    "environmentIntensity": 180,
+    "environmentRotationDegrees": 0
+  },
+  "rendering": {
+    "temperature": -0.24,
+    "ssao": true,
+    "ssr": true,
+    "shadows": false,
+    "shadowCascades": 3,
+    "shadowDistance": 0,
+    "bloom": true
+  },
+  "entities": [
+    {
+      "id": 1,
+      "name": "Mirror floor",
+      "model": "res://Models/Kit/Floor.glb",
+      "transform": {
+        "position": [
+          0,
+          -0.23,
+          -4
+        ],
+        "scale": [
+          90,
+          0.46,
+          60
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "name": "Light row 1"
+    },
+    {
+      "id": 3,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 26,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 28,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 30,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 2,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          5.0
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 34,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 2,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "name": "Light row 2"
+    },
+    {
+      "id": 36,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 39,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 40,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 44,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 45,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 46,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 47,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 48,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 49,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 50,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 56,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 60,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 61,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 62,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 63,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 64,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 65,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 66,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 35,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          2.3
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 67,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 35,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": 68,
+      "name": "Light row 3"
+    },
+    {
+      "id": 69,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 70,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 71,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 72,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 73,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 74,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 75,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 76,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 77,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 78,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 79,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 80,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 81,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 82,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 83,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 84,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 85,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 86,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 87,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 88,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 89,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 90,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 91,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 92,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 93,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 94,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 95,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 96,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 97,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 98,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 99,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 68,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          -0.4
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 100,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 68,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 101,
+      "name": "Light row 4"
+    },
+    {
+      "id": 102,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 104,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 105,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 106,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 107,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 108,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 109,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 110,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 111,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 112,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 113,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 114,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 115,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 116,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 117,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 118,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 119,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 120,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 121,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 122,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 123,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 124,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 125,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 126,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 127,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 128,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 129,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 130,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 131,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 132,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 101,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          -3.1
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 133,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 101,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          -2.4
+        ]
+      }
+    },
+    {
+      "id": 134,
+      "name": "Light row 5"
+    },
+    {
+      "id": 135,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 136,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 137,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 138,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 139,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 140,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 141,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 142,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 143,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 144,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 145,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 146,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 147,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 148,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 149,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 150,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 151,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 152,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 153,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 154,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 155,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 156,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 157,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 158,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 159,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 160,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 161,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 162,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 163,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 164,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 165,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 134,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          -5.8
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 166,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 134,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          -5.1
+        ]
+      }
+    },
+    {
+      "id": 167,
+      "name": "Light row 6"
+    },
+    {
+      "id": 168,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 169,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 170,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 171,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 172,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 173,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 174,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 175,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 176,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 177,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 178,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 179,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 180,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 181,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 182,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 183,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 184,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 185,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 186,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 187,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 188,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 189,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 190,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 191,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 192,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 193,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 194,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 195,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 196,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 197,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 198,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 167,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          -8.5
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 199,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 167,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          -7.8
+        ]
+      }
+    },
+    {
+      "id": 200,
+      "name": "Light row 7"
+    },
+    {
+      "id": 201,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 202,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 203,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 204,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 205,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 206,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 207,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 208,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 209,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 210,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 211,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 212,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 213,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 214,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 215,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 216,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 217,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 218,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 219,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 220,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 221,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 222,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 223,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 224,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 225,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 226,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 227,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 228,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 229,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 230,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 231,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 200,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          -11.2
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 232,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 200,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          -10.5
+        ]
+      }
+    },
+    {
+      "id": 233,
+      "name": "Light row 8"
+    },
+    {
+      "id": 234,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -16.5,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 235,
+      "name": "Bulb 1",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -16.14,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 236,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -14.3,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 237,
+      "name": "Bulb 2",
+      "light": {
+        "type": "point",
+        "color": [
+          0.26736,
+          0.05112,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -13.94,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 238,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -12.1,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 239,
+      "name": "Bulb 3",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -11.74,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 240,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -9.9,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 241,
+      "name": "Bulb 4",
+      "light": {
+        "type": "point",
+        "color": [
+          0.02655,
+          0.148,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -9.54,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 242,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -7.7,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 243,
+      "name": "Bulb 5",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -7.34,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 244,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -5.5,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 245,
+      "name": "Bulb 6",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00552,
+          0.59894,
+          1.0
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -5.14,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 246,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -3.3,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 247,
+      "name": "Bulb 7",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -2.94,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 248,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          -1.1,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 249,
+      "name": "Bulb 8",
+      "light": {
+        "type": "point",
+        "color": [
+          0.00169,
+          0.81224,
+          0.61869
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          -0.74,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 250,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          1.1,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 251,
+      "name": "Bulb 9",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          1.46,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 252,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          3.3,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 253,
+      "name": "Bulb 10",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.43681,
+          0.02776
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          3.66,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 254,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          5.5,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 255,
+      "name": "Bulb 11",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          5.86,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 256,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          7.7,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 257,
+      "name": "Bulb 12",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.07383,
+          0.00902
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          8.06,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 258,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          9.9,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 259,
+      "name": "Bulb 13",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          10.26,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 260,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          12.1,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 261,
+      "name": "Bulb 14",
+      "light": {
+        "type": "point",
+        "color": [
+          1.0,
+          0.26736,
+          0.01699
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          12.46,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 262,
+      "name": "Lens",
+      "model": "res://Models/Kit/Chrome.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          14.3,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 263,
+      "name": "Bulb 15",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          14.66,
+          1.06,
+          -13.2
+        ]
+      }
+    },
+    {
+      "id": 264,
+      "name": "Lens",
+      "model": "res://Models/Kit/Pearl.glb",
+      "parent": 233,
+      "transform": {
+        "position": [
+          16.5,
+          0.57,
+          -13.9
+        ],
+        "scale": [
+          1.14,
+          1.14,
+          1.14
+        ]
+      }
+    },
+    {
+      "id": 265,
+      "name": "Bulb 16",
+      "light": {
+        "type": "point",
+        "color": [
+          0.70117,
+          0.0104,
+          0.17014
+        ],
+        "intensity": 12500,
+        "range": 3.6,
+        "castsShadows": false
+      },
+      "parent": 233,
+      "transform": {
+        "position": [
+          16.86,
+          1.06,
+          -13.2
+        ]
+      }
+    }
+  ]
+}

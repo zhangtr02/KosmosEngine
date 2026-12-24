@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "camera": {
+    "position": [
+      63,
+      59,
+      70
+    ],
+    "yaw": -131.98721,
+    "pitch": -34.6135,
+    "verticalFovDegrees": 48,
+    "nearPlane": 0.04,
+    "exposure": {
+      "automatic": true,
+      "compensation": 1.25
+    }
+  },
+  "lighting": {
+    "sunDirection": [
+      -0.46,
+      -0.84,
+      -0.32
+    ],
+    "sunColor": [
+      1,
+      0.97,
+      0.93
+    ],
+    "sunIntensity": 85000,
+    "environmentIntensity": 24000,
+    "environmentRotationDegrees": 0
+  },
+  "rendering": {
+    "temperature": -0.24,
+    "ssao": true,
+    "ssr": false,
+    "shadows": true,
+    "shadowCascades": 3,
+    "shadowDistance": 0,
+    "bloom": true
+  },
+  "entities": [
+    {
+      "id": 1,
+      "name": "10,000 instances",
+      "model": "res://Models/Kit/Wave.glb"
+    }
+  ]
+}

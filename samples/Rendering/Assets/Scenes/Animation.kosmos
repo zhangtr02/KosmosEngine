@@ -1,0 +1,1626 @@
+{
+  "version": 1,
+  "camera": {
+    "position": [
+      0,
+      3.15,
+      9
+    ],
+    "yaw": -90.0,
+    "pitch": -9.52425,
+    "verticalFovDegrees": 39,
+    "nearPlane": 0.04,
+    "exposure": {
+      "automatic": true,
+      "compensation": 0.53
+    }
+  },
+  "lighting": {
+    "sunDirection": [
+      -0.46,
+      -0.84,
+      -0.32
+    ],
+    "sunColor": [
+      1,
+      0.97,
+      0.93
+    ],
+    "sunIntensity": 72000,
+    "environmentIntensity": 26000,
+    "environmentRotationDegrees": 0
+  },
+  "rendering": {
+    "temperature": -0.24,
+    "ssao": true,
+    "ssr": true,
+    "shadows": true,
+    "shadowCascades": 3,
+    "shadowDistance": 0,
+    "bloom": true
+  },
+  "entities": [
+    {
+      "id": 1,
+      "name": "Pavilion"
+    },
+    {
+      "id": 2,
+      "name": "Reflecting floor",
+      "model": "res://Models/Kit/Floor.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          -0.12,
+          0
+        ],
+        "scale": [
+          50,
+          0.24,
+          36
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "Panelling",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          4,
+          -3.65
+        ],
+        "scale": [
+          42,
+          12,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -9,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -3,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -1,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          1,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          3,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "name": "Reveal",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          9,
+          4,
+          -3.5
+        ],
+        "scale": [
+          0.042,
+          9,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4.85,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.1,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.35,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -5.85,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.1,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.35,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6.85,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7.1,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7.35,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 26,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -7.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "name": "Light seam",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4.22,
+          4,
+          -3.48
+        ],
+        "scale": [
+          0.05,
+          8,
+          0.075
+        ]
+      }
+    },
+    {
+      "id": 28,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4.85,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 30,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.1,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.35,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          5.85,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 34,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.1,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.35,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 36,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6.85,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7.1,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 39,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7.35,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 40,
+      "name": "Fluted screen",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          7.6,
+          4,
+          -3.4
+        ],
+        "scale": [
+          0.105,
+          8,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "name": "Light seam",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4.22,
+          4,
+          -3.48
+        ],
+        "scale": [
+          0.05,
+          8,
+          0.075
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "name": "Skirting",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          0.09,
+          -3.5
+        ],
+        "scale": [
+          28,
+          0.055,
+          0.12
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "name": "Skirting",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          0.21,
+          -3.5
+        ],
+        "scale": [
+          28,
+          0.055,
+          0.12
+        ]
+      }
+    },
+    {
+      "id": 44,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -10,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 45,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -8,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 46,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -6,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 47,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -4,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 48,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          -2,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 49,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          0,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 50,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          2,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          4,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          6,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          8,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "name": "Inlaid brass",
+      "model": "res://Models/Kit/Copper.glb",
+      "parent": 1,
+      "transform": {
+        "position": [
+          10,
+          0.001,
+          3
+        ],
+        "scale": [
+          0.012,
+          0.002,
+          16
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "name": "AnimatedMorphCube"
+    },
+    {
+      "id": 56,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -2.64,
+          0.04,
+          -1.1
+        ],
+        "scale": [
+          2.31,
+          0.08,
+          2.31
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "name": "Drum",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -2.64,
+          0.55,
+          -1.1
+        ],
+        "scale": [
+          2.23,
+          1.02,
+          2.23
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -2.64,
+          1.025,
+          -1.1
+        ],
+        "scale": [
+          2.248,
+          0.045,
+          2.248
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "name": "Cap",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -2.64,
+          1.071,
+          -1.1
+        ],
+        "scale": [
+          2.27,
+          0.058,
+          2.27
+        ]
+      }
+    },
+    {
+      "id": 60,
+      "name": "AnimatedMorphCube",
+      "model": "res://Models/AnimatedMorphCube/glTF/AnimatedMorphCube.gltf",
+      "parent": 55,
+      "transform": {
+        "position": [
+          -2.64,
+          1.77,
+          -1.1
+        ],
+        "scale": [
+          0.67,
+          0.67,
+          0.67
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ]
+      },
+      "animation": {
+        "clip": 0,
+        "state": "playing",
+        "time": 0
+      }
+    },
+    {
+      "id": 61,
+      "name": "CesiumMan"
+    },
+    {
+      "id": 62,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 61,
+      "transform": {
+        "position": [
+          0,
+          0.04,
+          -1.1
+        ],
+        "scale": [
+          2.31,
+          0.08,
+          2.31
+        ]
+      }
+    },
+    {
+      "id": 63,
+      "name": "Drum",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 61,
+      "transform": {
+        "position": [
+          0,
+          0.55,
+          -1.1
+        ],
+        "scale": [
+          2.23,
+          1.02,
+          2.23
+        ]
+      }
+    },
+    {
+      "id": 64,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 61,
+      "transform": {
+        "position": [
+          0,
+          1.025,
+          -1.1
+        ],
+        "scale": [
+          2.248,
+          0.045,
+          2.248
+        ]
+      }
+    },
+    {
+      "id": 65,
+      "name": "Cap",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 61,
+      "transform": {
+        "position": [
+          0,
+          1.071,
+          -1.1
+        ],
+        "scale": [
+          2.27,
+          0.058,
+          2.27
+        ]
+      }
+    },
+    {
+      "id": 66,
+      "name": "CesiumMan",
+      "model": "res://Models/CesiumMan/glTF/CesiumMan.gltf",
+      "parent": 61,
+      "transform": {
+        "position": [
+          0.0,
+          1.1,
+          -1.137303
+        ],
+        "scale": [
+          1.4934783,
+          1.4934783,
+          1.4934783
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ]
+      },
+      "animation": {
+        "clip": 0,
+        "state": "playing",
+        "time": 0
+      }
+    },
+    {
+      "id": 67,
+      "name": "PotOfCoalsAnimationPointer"
+    },
+    {
+      "id": 68,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 67,
+      "transform": {
+        "position": [
+          2.64,
+          0.04,
+          -1.1
+        ],
+        "scale": [
+          2.31,
+          0.08,
+          2.31
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "name": "Drum",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 67,
+      "transform": {
+        "position": [
+          2.64,
+          0.55,
+          -1.1
+        ],
+        "scale": [
+          2.23,
+          1.02,
+          2.23
+        ]
+      }
+    },
+    {
+      "id": 70,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 67,
+      "transform": {
+        "position": [
+          2.64,
+          1.025,
+          -1.1
+        ],
+        "scale": [
+          2.248,
+          0.045,
+          2.248
+        ]
+      }
+    },
+    {
+      "id": 71,
+      "name": "Cap",
+      "model": "res://Models/Kit/Stone.glb",
+      "parent": 67,
+      "transform": {
+        "position": [
+          2.64,
+          1.071,
+          -1.1
+        ],
+        "scale": [
+          2.27,
+          0.058,
+          2.27
+        ]
+      }
+    },
+    {
+      "id": 72,
+      "name": "PotOfCoalsAnimationPointer",
+      "model": "res://Models/PotOfCoalsAnimationPointer/glTF/PotOfCoalsAnimationPointer.gltf",
+      "parent": 67,
+      "transform": {
+        "position": [
+          2.64,
+          1.084069,
+          -1.1
+        ],
+        "scale": [
+          22.25,
+          22.25,
+          22.25
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ]
+      },
+      "animation": {
+        "clip": 0,
+        "state": "playing",
+        "time": 0
+      }
+    },
+    {
+      "id": 73,
+      "name": "Survey"
+    },
+    {
+      "id": 74,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -2.34,
+          0.04,
+          1.64
+        ],
+        "scale": [
+          2.23,
+          0.08,
+          2.23
+        ]
+      }
+    },
+    {
+      "id": 75,
+      "name": "Drum",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -2.34,
+          0.17,
+          1.64
+        ],
+        "scale": [
+          2.15,
+          0.26,
+          2.15
+        ]
+      }
+    },
+    {
+      "id": 76,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -2.34,
+          0.265,
+          1.64
+        ],
+        "scale": [
+          2.168,
+          0.045,
+          2.168
+        ]
+      }
+    },
+    {
+      "id": 77,
+      "name": "Cap",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -2.34,
+          0.311,
+          1.64
+        ],
+        "scale": [
+          2.19,
+          0.058,
+          2.19
+        ]
+      }
+    },
+    {
+      "id": 78,
+      "name": "Fox",
+      "model": "res://Models/Fox/glTF/Fox.gltf",
+      "parent": 73,
+      "transform": {
+        "position": [
+          -2.457864,
+          0.341487,
+          1.697486
+        ],
+        "scale": [
+          0.0122156,
+          0.0122156,
+          0.0122156
+        ],
+        "rotation": [
+          0,
+          -64,
+          0
+        ]
+      },
+      "animation": {
+        "clip": 0,
+        "state": "playing",
+        "time": 0
+      }
+    },
+    {
+      "id": 79,
+      "name": "Walk"
+    },
+    {
+      "id": 80,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 79,
+      "transform": {
+        "position": [
+          0,
+          0.04,
+          1.64
+        ],
+        "scale": [
+          2.23,
+          0.08,
+          2.23
+        ]
+      }
+    },
+    {
+      "id": 81,
+      "name": "Drum",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 79,
+      "transform": {
+        "position": [
+          0,
+          0.17,
+          1.64
+        ],
+        "scale": [
+          2.15,
+          0.26,
+          2.15
+        ]
+      }
+    },
+    {
+      "id": 82,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 79,
+      "transform": {
+        "position": [
+          0,
+          0.265,
+          1.64
+        ],
+        "scale": [
+          2.168,
+          0.045,
+          2.168
+        ]
+      }
+    },
+    {
+      "id": 83,
+      "name": "Cap",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 79,
+      "transform": {
+        "position": [
+          0,
+          0.311,
+          1.64
+        ],
+        "scale": [
+          2.19,
+          0.058,
+          2.19
+        ]
+      }
+    },
+    {
+      "id": 84,
+      "name": "Fox",
+      "model": "res://Models/Fox/glTF/Fox.gltf",
+      "parent": 79,
+      "transform": {
+        "position": [
+          -0.117864,
+          0.341487,
+          1.697486
+        ],
+        "scale": [
+          0.0122156,
+          0.0122156,
+          0.0122156
+        ],
+        "rotation": [
+          0,
+          -64,
+          0
+        ]
+      },
+      "animation": {
+        "clip": 1,
+        "state": "playing",
+        "time": 0
+      }
+    },
+    {
+      "id": 85,
+      "name": "Run"
+    },
+    {
+      "id": 86,
+      "name": "Foot",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 85,
+      "transform": {
+        "position": [
+          2.34,
+          0.04,
+          1.64
+        ],
+        "scale": [
+          2.23,
+          0.08,
+          2.23
+        ]
+      }
+    },
+    {
+      "id": 87,
+      "name": "Drum",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 85,
+      "transform": {
+        "position": [
+          2.34,
+          0.17,
+          1.64
+        ],
+        "scale": [
+          2.15,
+          0.26,
+          2.15
+        ]
+      }
+    },
+    {
+      "id": 88,
+      "name": "Inlay",
+      "model": "res://Models/Kit/Brass.glb",
+      "parent": 85,
+      "transform": {
+        "position": [
+          2.34,
+          0.265,
+          1.64
+        ],
+        "scale": [
+          2.168,
+          0.045,
+          2.168
+        ]
+      }
+    },
+    {
+      "id": 89,
+      "name": "Cap",
+      "model": "res://Models/Kit/Ink.glb",
+      "parent": 85,
+      "transform": {
+        "position": [
+          2.34,
+          0.311,
+          1.64
+        ],
+        "scale": [
+          2.19,
+          0.058,
+          2.19
+        ]
+      }
+    },
+    {
+      "id": 90,
+      "name": "Fox",
+      "model": "res://Models/Fox/glTF/Fox.gltf",
+      "parent": 85,
+      "transform": {
+        "position": [
+          2.222136,
+          0.341487,
+          1.697486
+        ],
+        "scale": [
+          0.0122156,
+          0.0122156,
+          0.0122156
+        ],
+        "rotation": [
+          0,
+          -64,
+          0
+        ]
+      },
+      "animation": {
+        "clip": 2,
+        "state": "playing",
+        "time": 0
+      }
+    }
+  ]
+}

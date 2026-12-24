@@ -1,0 +1,3715 @@
+{
+  "version": 1,
+  "camera": {
+    "position": [
+      8.5,
+      14.1,
+      18.4
+    ],
+    "yaw": -114.51339,
+    "pitch": -32.59661,
+    "verticalFovDegrees": 56,
+    "nearPlane": 0.04,
+    "exposure": {
+      "automatic": true,
+      "compensation": 0.77
+    }
+  },
+  "lighting": {
+    "sunDirection": [
+      -0.46,
+      -0.84,
+      -0.32
+    ],
+    "sunColor": [
+      1,
+      0.97,
+      0.93
+    ],
+    "sunIntensity": 90000,
+    "environmentIntensity": 34000,
+    "environmentRotationDegrees": 0
+  },
+  "rendering": {
+    "temperature": -0.24,
+    "ssao": true,
+    "ssr": false,
+    "shadows": true,
+    "shadowCascades": 3,
+    "shadowDistance": 0,
+    "bloom": true
+  },
+  "entities": [
+    {
+      "id": 1,
+      "name": "Player",
+      "transform": {
+        "position": [
+          0,
+          0.01,
+          8
+        ]
+      },
+      "collider": {
+        "shape": "capsule",
+        "center": [
+          0,
+          0.9,
+          0
+        ],
+        "radius": 0.35,
+        "height": 1.8,
+        "layer": 2,
+        "mask": 1
+      },
+      "rigidBody": {
+        "type": "kinematic"
+      },
+      "characterController": {
+        "moveSpeed": 5,
+        "jumpHeight": 1.2,
+        "maxSlopeDegrees": 45
+      }
+    },
+    {
+      "id": 2,
+      "name": "Player Camera",
+      "transform": {
+        "position": [
+          0,
+          1.65,
+          0
+        ]
+      },
+      "parent": 1,
+      "camera": {
+        "verticalFovDegrees": 72,
+        "nearPlane": 0.05,
+        "exposure": {
+          "automatic": true,
+          "compensation": 0.85
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Floor",
+      "transform": {
+        "position": [
+          0,
+          -0.25,
+          0
+        ],
+        "scale": [
+          20,
+          0.5,
+          22
+        ]
+      },
+      "model": "res://Models/Kit/Tiles.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 4,
+      "name": "Gate Trigger",
+      "transform": {
+        "position": [
+          0,
+          1.5,
+          5.25
+        ]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [
+          3,
+          3,
+          0.8
+        ],
+        "isTrigger": true,
+        "layer": 4,
+        "mask": 2
+      }
+    },
+    {
+      "id": 5,
+      "name": "Gate Post",
+      "transform": {
+        "position": [
+          -1.65,
+          1.5,
+          5.25
+        ],
+        "scale": [
+          0.3,
+          3,
+          0.38
+        ]
+      },
+      "model": "res://Models/Kit/Jade.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 6,
+      "name": "Gate Post",
+      "transform": {
+        "position": [
+          1.65,
+          1.5,
+          5.25
+        ],
+        "scale": [
+          0.3,
+          3,
+          0.38
+        ]
+      },
+      "model": "res://Models/Kit/Jade.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 7,
+      "name": "Gate Beam",
+      "transform": {
+        "position": [
+          0,
+          3.15,
+          5.25
+        ],
+        "scale": [
+          3.6,
+          0.3,
+          0.38
+        ]
+      },
+      "model": "res://Models/Kit/Jade.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 8,
+      "name": "Jump Barrier",
+      "transform": {
+        "position": [
+          0,
+          0.34,
+          2
+        ],
+        "scale": [
+          3,
+          0.68,
+          0.48
+        ]
+      },
+      "model": "res://Models/Kit/Caution.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 9,
+      "name": "Left Wall",
+      "transform": {
+        "position": [
+          -4.2,
+          1.5,
+          4.5
+        ],
+        "scale": [
+          0.45,
+          3,
+          5.5
+        ]
+      },
+      "model": "res://Models/Kit/Blue.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 10,
+      "name": "Corner Wall",
+      "transform": {
+        "position": [
+          -5.8,
+          1.5,
+          2
+        ],
+        "scale": [
+          2.75,
+          3,
+          0.5
+        ]
+      },
+      "model": "res://Models/Kit/Blue.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 11,
+      "name": "Low Ceiling",
+      "transform": {
+        "position": [
+          5.5,
+          2.35,
+          4.5
+        ],
+        "scale": [
+          3.6,
+          0.4,
+          4.5
+        ]
+      },
+      "model": "res://Models/Kit/Apricot.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 12,
+      "name": "Canopy Post",
+      "transform": {
+        "position": [
+          3.85,
+          1.075,
+          2.4
+        ],
+        "scale": [
+          0.3,
+          2.15,
+          0.3
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 13,
+      "name": "Canopy Post",
+      "transform": {
+        "position": [
+          3.85,
+          1.075,
+          6.6
+        ],
+        "scale": [
+          0.3,
+          2.15,
+          0.3
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 14,
+      "name": "Canopy Post",
+      "transform": {
+        "position": [
+          7.15,
+          1.075,
+          2.4
+        ],
+        "scale": [
+          0.3,
+          2.15,
+          0.3
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 15,
+      "name": "Canopy Post",
+      "transform": {
+        "position": [
+          7.15,
+          1.075,
+          6.6
+        ],
+        "scale": [
+          0.3,
+          2.15,
+          0.3
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 16,
+      "name": "Ramp 30",
+      "transform": {
+        "position": [
+          -5,
+          0.7984455543377231,
+          -3.73295
+        ],
+        "scale": [
+          3.3,
+          0.35,
+          4.2
+        ],
+        "rotation": [
+          30,
+          0,
+          0
+        ]
+      },
+      "model": "res://Models/Kit/Pad.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 17,
+      "name": "Landing 30",
+      "transform": {
+        "position": [
+          -5,
+          1,
+          -6.9641
+        ],
+        "scale": [
+          3.3,
+          2,
+          3
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 18,
+      "name": "Beacon 30",
+      "transform": {
+        "position": [
+          -5,
+          2.35,
+          -7.5641
+        ],
+        "scale": [
+          0.7,
+          0.7,
+          0.7
+        ]
+      },
+      "model": "res://Models/Kit/Bounce.glb",
+      "collider": {
+        "shape": "sphere"
+      }
+    },
+    {
+      "id": 19,
+      "name": "Ramp 45",
+      "transform": {
+        "position": [
+          0,
+          0.8262563132923542,
+          -3.07374
+        ],
+        "scale": [
+          3.3,
+          0.35,
+          2.969848
+        ],
+        "rotation": [
+          45,
+          0,
+          0
+        ]
+      },
+      "model": "res://Models/Kit/Lift.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 20,
+      "name": "Landing 45",
+      "transform": {
+        "position": [
+          0,
+          1,
+          -5.5
+        ],
+        "scale": [
+          3.3,
+          2,
+          3
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 21,
+      "name": "Beacon 45",
+      "transform": {
+        "position": [
+          0,
+          2.35,
+          -6.1
+        ],
+        "scale": [
+          0.7,
+          0.7,
+          0.7
+        ]
+      },
+      "model": "res://Models/Kit/Bounce.glb",
+      "collider": {
+        "shape": "sphere"
+      }
+    },
+    {
+      "id": 22,
+      "name": "Ramp 60",
+      "transform": {
+        "position": [
+          5,
+          0.8624999999999999,
+          -2.70004
+        ],
+        "scale": [
+          3.3,
+          0.35,
+          2.424871
+        ],
+        "rotation": [
+          60,
+          0,
+          0
+        ]
+      },
+      "model": "res://Models/Kit/Caution.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 23,
+      "name": "Landing 60",
+      "transform": {
+        "position": [
+          5,
+          1,
+          -4.6547
+        ],
+        "scale": [
+          3.3,
+          2,
+          3
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 24,
+      "name": "Beacon 60",
+      "transform": {
+        "position": [
+          5,
+          2.35,
+          -5.2547
+        ],
+        "scale": [
+          0.7,
+          0.7,
+          0.7
+        ]
+      },
+      "model": "res://Models/Kit/Bounce.glb",
+      "collider": {
+        "shape": "sphere"
+      }
+    },
+    {
+      "id": 25,
+      "name": "Side Rail",
+      "transform": {
+        "position": [
+          -9.8,
+          0.8,
+          0
+        ],
+        "scale": [
+          0.4,
+          1.6,
+          22
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 26,
+      "name": "Side Rail",
+      "transform": {
+        "position": [
+          9.8,
+          0.8,
+          0
+        ],
+        "scale": [
+          0.4,
+          1.6,
+          22
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 27,
+      "name": "End Rail",
+      "transform": {
+        "position": [
+          0,
+          0.8,
+          -10.8
+        ],
+        "scale": [
+          19.2,
+          1.6,
+          0.4
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 28,
+      "name": "End Rail",
+      "transform": {
+        "position": [
+          0,
+          0.8,
+          10.8
+        ],
+        "scale": [
+          19.2,
+          1.6,
+          0.4
+        ]
+      },
+      "model": "res://Models/Kit/Charcoal.glb",
+      "collider": {
+        "shape": "box"
+      }
+    },
+    {
+      "id": 29,
+      "name": "Training hall"
+    },
+    {
+      "id": 30,
+      "name": "Outer wall",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          0,
+          10,
+          -22.0
+        ],
+        "scale": [
+          96,
+          34,
+          1
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -40,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -40,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -36,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 34,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -36,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -32,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 36,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -32,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -28,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -28,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 39,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -24,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 40,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -24,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -20,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -20,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -16,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 44,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -16,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 45,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -12,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 46,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -12,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 47,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -8,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 48,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -8,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 49,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -4,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 50,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -4,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          0,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          0,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          4,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          4,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          8,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 56,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          8,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          12,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          12,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          16,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 60,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          16,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 61,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          20,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 62,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          20,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 63,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          24,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 64,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          24,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 65,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          28,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 66,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          28,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 67,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          32,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 68,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          32,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          36,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 70,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          36,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 71,
+      "name": "Clerestory",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          40,
+          10,
+          -21.38
+        ],
+        "scale": [
+          3.7,
+          16,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 72,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          40,
+          7,
+          -21.21
+        ],
+        "scale": [
+          3.45,
+          3.3,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": 73,
+      "name": "Wing",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -27,
+          12,
+          0
+        ],
+        "scale": [
+          1,
+          33,
+          88
+        ]
+      }
+    },
+    {
+      "id": 74,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          -36
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 75,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          -36
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 76,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          -30
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 77,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          -30
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 78,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          -24
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 79,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          -24
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 80,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          -18
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 81,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          -18
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 82,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          -12
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 83,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          -12
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 84,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          -6
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 85,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          -6
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 86,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          0
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 87,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          0
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 88,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          6
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 89,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          6
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 90,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          12
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 91,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          12
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 92,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          18
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 93,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          18
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 94,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          24
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 95,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          24
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 96,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          30
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 97,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          30
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 98,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.3,
+          10,
+          36
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 99,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -26.05,
+          7,
+          36
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 100,
+      "name": "Wing",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          27,
+          12,
+          0
+        ],
+        "scale": [
+          1,
+          33,
+          88
+        ]
+      }
+    },
+    {
+      "id": 101,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          -36
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 102,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          -36
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          -30
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 104,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          -30
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 105,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          -24
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 106,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          -24
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 107,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          -18
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 108,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          -18
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 109,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          -12
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 110,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          -12
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 111,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          -6
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 112,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          -6
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 113,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          0
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 114,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          0
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 115,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          6
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 116,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          6
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 117,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          12
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 118,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          12
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 119,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          18
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 120,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          18
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 121,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          24
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 122,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          24
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 123,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          30
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 124,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          30
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 125,
+      "name": "Skylight",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.3,
+          10,
+          36
+        ],
+        "scale": [
+          0.3,
+          24,
+          5.7
+        ]
+      }
+    },
+    {
+      "id": 126,
+      "name": "Window",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          26.05,
+          7,
+          36
+        ],
+        "scale": [
+          0.2,
+          3.3,
+          5.55
+        ]
+      }
+    },
+    {
+      "id": 127,
+      "name": "Foundation",
+      "model": "res://Models/Kit/Charcoal.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          0,
+          -0.88,
+          0
+        ],
+        "scale": [
+          58,
+          0.5,
+          60
+        ]
+      }
+    },
+    {
+      "id": 128,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          -14.222222
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 129,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          -14.222222
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 130,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.77,
+          2,
+          -14.222222
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 131,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          -10.666667
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 132,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          -10.666667
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 133,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          -7.111111
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 134,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          -7.111111
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 135,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.77,
+          2,
+          -7.111111
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 136,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          -3.555556
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 137,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          -3.555556
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 138,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          0.0
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 139,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          0.0
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 140,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.77,
+          2,
+          0.0
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 141,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          3.555556
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 142,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          3.555556
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 143,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          7.111111
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 144,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          7.111111
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 145,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.77,
+          2,
+          7.111111
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 146,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          10.666667
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 147,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          10.666667
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 148,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.2,
+          1.5,
+          14.222222
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 149,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.9,
+          2,
+          14.222222
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 150,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -14.77,
+          2,
+          14.222222
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 151,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          -14.222222
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 152,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          -14.222222
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 153,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.77,
+          2,
+          -14.222222
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 154,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          -10.666667
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 155,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          -10.666667
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 156,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          -7.111111
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 157,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          -7.111111
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 158,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.77,
+          2,
+          -7.111111
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 159,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          -3.555556
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 160,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          -3.555556
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 161,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          0.0
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 162,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          0.0
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 163,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.77,
+          2,
+          0.0
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 164,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          3.555556
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 165,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          3.555556
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 166,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          7.111111
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 167,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          7.111111
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 168,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.77,
+          2,
+          7.111111
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 169,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          10.666667
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 170,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          10.666667
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 171,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.2,
+          1.5,
+          14.222222
+        ],
+        "scale": [
+          0.45,
+          6,
+          3.5155556
+        ]
+      }
+    },
+    {
+      "id": 172,
+      "name": "Trim",
+      "model": "res://Models/Kit/Blue.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.9,
+          2,
+          14.222222
+        ],
+        "scale": [
+          0.2,
+          0.14,
+          3.5555556
+        ]
+      }
+    },
+    {
+      "id": 173,
+      "name": "Lamp",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          14.77,
+          2,
+          14.222222
+        ],
+        "scale": [
+          0.12,
+          4,
+          0.13
+        ]
+      }
+    },
+    {
+      "id": 174,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.529412,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.7945479,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 175,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -15.529412,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 176,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -13.588235,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.6204527,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 177,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -11.647059,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.0699992,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 178,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -11.647059,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 179,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -9.705882,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.4770851,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 180,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -7.764706,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.2013642,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 181,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -7.764706,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 182,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -5.823529,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.410085,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 183,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -3.882353,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.9766404,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 184,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -3.882353,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 185,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          -1.941176,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.5573654,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 186,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          0.0,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.8,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 187,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          0.0,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 188,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          1.941176,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.5573654,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 189,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          3.882353,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.9766404,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 190,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          3.882353,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 191,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          5.823529,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.410085,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 192,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          7.764706,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.2013642,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 193,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          7.764706,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 194,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          9.705882,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          5.4770851,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 195,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          11.647059,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.0699992,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 196,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          11.647059,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 197,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          13.588235,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.6204527,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 198,
+      "name": "Bay",
+      "model": "res://Models/Kit/Wall.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.529412,
+          1.7,
+          -16.0
+        ],
+        "scale": [
+          1.9011765,
+          6.7945479,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": 199,
+      "name": "Beacon",
+      "model": "res://Models/Kit/Apricot.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          15.529412,
+          1.5,
+          -15.69
+        ],
+        "scale": [
+          0.17,
+          5,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": 200,
+      "name": "Datum",
+      "model": "res://Models/Kit/Stripe.glb",
+      "parent": 29,
+      "transform": {
+        "position": [
+          0,
+          0.75,
+          -15.78
+        ],
+        "scale": [
+          31,
+          0.09,
+          0.1
+        ]
+      }
+    }
+  ],
+  "mainCamera": 2
+}
