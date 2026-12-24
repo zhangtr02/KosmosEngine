@@ -1,4 +1,6 @@
 #include "Editor.h"
+#include "Assets/AssetPath.h"
+#include "Core/ResourcePath.h"
 #include "Editor/Notifications/NotificationView.h"
 #include "Scene/SceneQuery.h"
 #include "Scene/Systems/CameraSystem.h"
@@ -29,7 +31,8 @@ void loadFonts()
     ImFontConfig icons;
     icons.MergeMode = true;
     icons.GlyphOffset.y = 4.0f;
-    if (!atlas.AddFontFromFileTTF(KOSMOS_ICON_FONT_PATH, 16.0f, &icons))
+    const auto font = pathUtf8(executableDirectory() / "assets/lucide.ttf");
+    if (!atlas.AddFontFromFileTTF(font.c_str(), 16.0f, &icons))
         throw std::runtime_error("Load Lucide icon font");
 }
 
@@ -85,6 +88,7 @@ Editor::Editor(GLFWwindow* window, Engine& engine)
     : window_(window), engine_(engine), renderer_(engine.renderer()), assets_(engine.assets()),
       assetLoader_(engine.assetLoader()), scene_(engine.scene()), input_(window)
 {
+    glfwSetWindowSizeLimits(window_, 680, 420, GLFW_DONT_CARE, GLFW_DONT_CARE);
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     try
@@ -411,8 +415,7 @@ bool Editor::frame(float deltaTime)
     }
     if (focusScene_)
     {
-        const auto bounds = SceneQuery::bounds(scene_);
-        camera_.frameModel(bounds.center(), std::max(bounds.radius(), 0.00001f), aspect);
+        camera_.frameScene(scene_, aspect);
         focusScene_ = false;
     }
     const float tanHalfFov = glm::tan(glm::radians(camera_.settings.verticalFovDegrees * 0.5f));

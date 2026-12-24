@@ -48,6 +48,12 @@ CameraView PlaySession::renderCamera() const
     return CameraSystem::getView(scene_, camera, renderTransforms().world(camera));
 }
 
+bool PlaySession::needsMouseCapture() const
+{
+    return CharacterSystem::controlledCharacter(scene_) ||
+           scene_.tryGet<CameraControllerComponent>(scene_.mainCamera());
+}
+
 void PlaySession::setPaused(bool paused)
 {
     events_.clear();

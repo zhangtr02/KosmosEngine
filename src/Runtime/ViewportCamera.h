@@ -4,18 +4,20 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+class Scene;
 struct FlightMotion;
 
-class EditorCamera
+class ViewportCamera
 {
   public:
-    EditorCamera();
+    ViewportCamera();
     CameraSettings settings;
     EditorCameraState state() const
     {
         return {EditorCameraState::Pose{position_, yaw_, pitch_}, settings};
     }
     void restore(const EditorCameraState& state);
+    void frameScene(const Scene& scene, float aspect);
     void frameModel(glm::vec3 center, float radius, float aspect);
     void move(const FlightMotion& motion);
     glm::mat4 view() const;

@@ -30,6 +30,7 @@ class PlaySession
 
     static constexpr double fixedDeltaTime = 1.0 / 60.0;
     uint64_t ticks() const { return ticks_; }
+    bool needsMouseCapture() const;
     bool paused() const { return paused_; }
     void setPaused(bool paused);
 

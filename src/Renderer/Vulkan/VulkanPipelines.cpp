@@ -1,4 +1,6 @@
 #include "VulkanPipelines.h"
+#include "Assets/AssetPath.h"
+#include "Core/ResourcePath.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
 #include <filesystem>
@@ -6,17 +8,17 @@
 
 static VkShaderModule loadShader(VkDevice device, const char* filename)
 {
-    const auto path = std::filesystem::path(KOSMOS_SHADER_DIR) / filename;
+    const auto path = executableDirectory() / "shaders" / filename;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
-        throw std::runtime_error("Cannot open shader: " + path.string());
+        throw std::runtime_error("Cannot open shader: " + pathUtf8(path));
     const auto size = file.tellg();
     if (size <= 0 || size % sizeof(uint32_t) != 0)
-        throw std::runtime_error("Invalid SPIR-V size: " + path.string());
+        throw std::runtime_error("Invalid SPIR-V size: " + pathUtf8(path));
     std::vector<uint32_t> code(static_cast<size_t>(size) / sizeof(uint32_t));
     file.seekg(0);
     if (!file.read(reinterpret_cast<char*>(code.data()), static_cast<std::streamsize>(size)))
-        throw std::runtime_error("Cannot read shader: " + path.string());
+        throw std::runtime_error("Cannot read shader: " + pathUtf8(path));
     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     info.codeSize = static_cast<size_t>(size);
     info.pCode = code.data();

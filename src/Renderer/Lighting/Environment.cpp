@@ -1,6 +1,7 @@
 #include "Environment.h"
 #include "Assets/AssetPath.h"
 #include "Assets/Processing/TextureDecoder.h"
+#include "Core/ResourcePath.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderTypes.h"
 #include "SphericalHarmonics.h"
@@ -147,7 +148,7 @@ VulkanBuffer Renderer::createIrradianceBuffer(const IrradianceSH& sh)
 
 void Renderer::createEnvironment()
 {
-    const std::filesystem::path path(u8"" KOSMOS_ENVIRONMENT_PATH);
+    const auto path = executableDirectory() / "assets/environment.hdr";
     const auto load = [&](const float* rgba, VkExtent2D extent)
     {
         constexpr VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;

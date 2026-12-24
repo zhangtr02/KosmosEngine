@@ -57,10 +57,8 @@ void Editor::drawPlayControls()
 bool Editor::routePlayInput(const PlaySession& play, const Input& input,
                             std::optional<glm::vec2> cursorUV, float aspect)
 {
-    const auto& scene = play.scene();
-    const auto camera = scene.mainCamera();
-    const bool capture = CharacterSystem::controlledCharacter(scene) ||
-                         scene.tryGet<CameraControllerComponent>(camera);
+    const auto camera = play.scene().mainCamera();
+    const bool capture = play.needsMouseCapture();
     if (play.paused() || !camera || !input_.focused() || ImGui::GetIO().WantCaptureKeyboard ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || input.isPressed(Key::Tab) ||
         (input_.captured() && !capture))

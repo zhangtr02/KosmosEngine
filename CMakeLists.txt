@@ -15,14 +15,15 @@ find_package(Stb REQUIRED)
 find_package(WebP CONFIG REQUIRED)
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 
-add_library(KosmosCore INTERFACE
+add_library(KosmosCore STATIC
+    src/Core/ResourcePath.cpp src/Core/ResourcePath.h
     src/Core/CameraSettings.h
     src/Core/SceneRenderSettings.h
 )
-target_include_directories(KosmosCore INTERFACE src)
-target_compile_features(KosmosCore INTERFACE cxx_std_20)
-target_compile_definitions(KosmosCore INTERFACE GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
-target_link_libraries(KosmosCore INTERFACE glm::glm)
+target_include_directories(KosmosCore PUBLIC src)
+target_compile_features(KosmosCore PUBLIC cxx_std_20)
+target_compile_definitions(KosmosCore PUBLIC GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+target_link_libraries(KosmosCore PUBLIC glm::glm)
 
 add_library(KosmosMath STATIC
     src/Math/Aabb.h
@@ -142,14 +143,12 @@ add_library(KosmosRenderer STATIC
     src/Renderer/Vulkan/VulkanResources.cpp
     src/Renderer/Vulkan/VulkanSwapchain.cpp src/Renderer/Vulkan/VulkanSwapchain.h
 )
-# San Giuseppe Bridge (HDRI Haven), san_giuseppe_bridge_4k.hdr from Amazon Lumberyard Bistro.
-# https://developer.nvidia.com/orca/amazon-lumberyard-bistro
-target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE
-    PRIVATE KOSMOS_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders"
-        KOSMOS_ENVIRONMENT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/environment.hdr")
+target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE)
 target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVATE glfw)
 
 add_library(KosmosRuntime STATIC
+    src/Runtime/Application.cpp src/Runtime/Application.h
+    src/Runtime/ViewportCamera.cpp src/Runtime/ViewportCamera.h
     src/Runtime/AssetLoader.cpp src/Runtime/AssetLoader.h
     src/Runtime/CameraControllerSystem.cpp src/Runtime/CameraControllerSystem.h
     src/Runtime/CharacterController.cpp src/Runtime/CharacterController.h
@@ -162,11 +161,17 @@ add_library(KosmosRuntime STATIC
     src/Runtime/TransformInterpolation.cpp src/Runtime/TransformInterpolation.h
     src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
 )
-target_link_libraries(KosmosRuntime PUBLIC KosmosInput KosmosScene KosmosPhysics KosmosRenderer)
+target_link_libraries(KosmosRuntime PUBLIC KosmosInput KosmosScene KosmosPhysics KosmosRenderer PRIVATE glfw)
+
+set(KOSMOS_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
+add_executable(KosmosPlayer
+    src/Player/main.cpp
+    src/Player/Player.cpp src/Player/Player.h
+)
+target_link_libraries(KosmosPlayer PRIVATE KosmosRuntime glfw)
 
 add_executable(KosmosEditor
     src/Editor/Editor.cpp src/Editor/Editor.h
-    src/Editor/EditorCamera.cpp src/Editor/EditorCamera.h
     src/Editor/EditorImport.cpp
     src/Editor/EditorPlayMode.cpp
     src/Editor/EditorScene.cpp
@@ -187,15 +192,13 @@ add_executable(KosmosEditor
     src/Editor/Panels/PropertyWidgets.h
     src/Editor/Panels/ScenePanel.cpp
 )
-set_target_properties(KosmosEditor PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
+set_target_properties(KosmosEditor KosmosPlayer PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${KOSMOS_BIN_DIR}")
 target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
-target_compile_definitions(KosmosEditor PRIVATE
-    KOSMOS_ICON_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/lucide/lucide.ttf")
 if(WIN32)
     target_link_libraries(KosmosEditor PRIVATE comdlg32)
 endif()
-foreach(TARGET IN ITEMS KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosPhysics KosmosRenderer KosmosRuntime KosmosEditor)
+foreach(TARGET IN ITEMS KosmosCore KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosPhysics KosmosRenderer KosmosRuntime KosmosEditor KosmosPlayer)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
@@ -205,4 +208,21 @@ foreach(TARGET IN ITEMS KosmosMath KosmosInput KosmosAssets KosmosAnimation Kosm
 endforeach()
 
 include(cmake/Shaders.cmake)
+
+# San Giuseppe Bridge (HDRI Haven), san_giuseppe_bridge_4k.hdr from Amazon Lumberyard Bistro.
+# https://developer.nvidia.com/orca/amazon-lumberyard-bistro
+# Share one runtime layout and refresh assets even when the executables do not relink.
+add_custom_target(KosmosResources
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${KOSMOS_BIN_DIR}/shaders" "${KOSMOS_BIN_DIR}/assets"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${SHADER_OUTPUTS} "${KOSMOS_BIN_DIR}/shaders"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/assets/environment.hdr" "${KOSMOS_BIN_DIR}/assets"
+    VERBATIM)
+add_dependencies(KosmosResources KosmosShaders)
+add_dependencies(KosmosPlayer KosmosResources)
+add_custom_target(KosmosEditorResources
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/lucide/lucide.ttf" "${KOSMOS_BIN_DIR}/assets"
+    VERBATIM)
+add_dependencies(KosmosEditorResources KosmosResources)
+add_dependencies(KosmosEditor KosmosEditorResources)
+
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT KosmosEditor)

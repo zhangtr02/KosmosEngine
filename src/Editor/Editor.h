@@ -3,10 +3,10 @@
 #include "Editor/Gizmos/TransformGizmo.h"
 #include "Editor/Notifications/NotificationManager.h"
 #include "Editor/PhysicsDebug.h"
-#include "EditorCamera.h"
 #include "Input/GlfwInput.h"
 #include "Runtime/Engine.h"
 #include "Runtime/FreeFlightController.h"
+#include "Runtime/ViewportCamera.h"
 
 #include <filesystem>
 #include <functional>
@@ -89,7 +89,7 @@ class Editor
     AssetManager& assets_;
     AssetLoader& assetLoader_;
     Scene& scene_;
-    EditorCamera camera_;
+    ViewportCamera camera_;
     enum class Navigation
     {
         Idle,
