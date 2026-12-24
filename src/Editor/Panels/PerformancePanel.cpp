@@ -106,6 +106,15 @@ void Editor::drawPerformancePanel()
         value(memory(profile_.modelBufferBytes));
         ImGui::TextDisabled("Textures");
         value(memory(profile_.modelTextureBytes));
+        const auto& models = assetLoader_.lastLoad();
+        if (models.hits + models.misses)
+        {
+            ImGui::TextDisabled("Model DDC");
+            drawPropertyTooltip(
+                {"Model DDC", "Last load, excluding in-memory reuse and GPU upload."});
+            value(std::format("{} hit / {} miss", models.hits, models.misses));
+            row("Load (ms)", models.seconds * 1000);
+        }
         const auto& cache = engine_.physicsShapes().stats();
         if (cache.hits + cache.misses)
         {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Assets/AssetManager.h"
+#include "Assets/Cache/ModelCache.h"
 #include "Project/Project.h"
 #include "Scene/SceneSerializer.h"
 #include <atomic>
@@ -16,12 +17,14 @@ class AssetLoader
         std::optional<SceneDocument> document;
         Project project;
         ModelId modelId;
+        ModelCache::Stats stats;
         bool canceled = false;
     };
 
     AssetLoader(AssetManager& assets, Renderer& renderer) : assets_(assets), renderer_(renderer) {}
     ~AssetLoader();
-    void importModel(const std::filesystem::path& source);
+    void importModel(const std::filesystem::path& source, const Project& project);
+    const ModelCache::Stats& lastLoad() const { return lastLoad_; }
     void openScene(const std::filesystem::path& source, Project project);
     bool isLoading() const { return job_.valid(); }
     ImportStage stage() const { return stage_.load(); }
@@ -30,10 +33,12 @@ class AssetLoader
     std::optional<Result> poll();
 
   private:
-    void start(std::filesystem::path source, std::optional<Project> project);
+    void start(std::filesystem::path source, Project project, bool openingScene);
     void discardPending();
-    ModelHandle loadModel(const std::filesystem::path& source, const ImportProgress& progress);
+    ModelHandle loadModel(const std::filesystem::path& source, ModelCache& cache,
+                          const ImportProgress& progress);
 
+    ModelCache::Stats lastLoad_;
     AssetManager& assets_;
     Renderer& renderer_;
     std::atomic<ImportStage> stage_{ImportStage::Reading};

@@ -2,4 +2,7 @@
 
 #include "Assets/ImportedModel.h"
 
-ImportedModel importModel(const std::filesystem::path& source, const ImportProgress& progress = {});
+class AssetDependencies;
+
+ImportedModel importModel(const std::filesystem::path& source, AssetDependencies& dependencies,
+                          const ImportProgress& progress = {});

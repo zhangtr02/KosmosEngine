@@ -17,6 +17,7 @@ find_package(xxHash CONFIG REQUIRED)
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 
 add_library(KosmosCore STATIC
+    src/Core/BinaryArchive.h
     src/Core/FileIO.cpp src/Core/FileIO.h
     src/Core/ResourcePath.cpp src/Core/ResourcePath.h
     src/Core/CameraSettings.h
@@ -45,10 +46,12 @@ add_library(KosmosAssets STATIC
     src/Assets/AnimationClip.h
     src/Assets/Cache/CacheKey.cpp src/Assets/Cache/CacheKey.h
     src/Assets/Cache/DerivedDataCache.cpp src/Assets/Cache/DerivedDataCache.h
+    src/Assets/Cache/ModelCache.cpp src/Assets/Cache/ModelCache.h
     src/Assets/CollisionMesh.h
     src/Assets/Processing/CollisionMeshBuilder.cpp src/Assets/Processing/CollisionMeshBuilder.h
     src/Assets/AssetManager.cpp src/Assets/AssetManager.h
     src/Assets/AssetPath.h
+    src/Assets/Importers/AssetDependencies.h
     src/Assets/Importers/CgltfAdapter.cpp src/Assets/Importers/CgltfAdapter.h
     src/Assets/Importers/FbxImporter.cpp src/Assets/Importers/FbxImporter.h
     src/Assets/Importers/GltfData.cpp src/Assets/Importers/GltfData.h
@@ -57,6 +60,7 @@ add_library(KosmosAssets STATIC
     src/Assets/Material.h
     src/Assets/ModelAsset.h
     src/Assets/ImportedModel.cpp src/Assets/ImportedModel.h
+    src/Assets/ModelSerializer.cpp src/Assets/ModelSerializer.h
     src/Assets/ModelHandle.h
     src/Assets/ModelScene.cpp src/Assets/ModelScene.h
     src/Assets/Processing/TangentGenerator.cpp src/Assets/Processing/TangentGenerator.h
@@ -67,7 +71,7 @@ target_include_directories(KosmosAssets SYSTEM PRIVATE ${Stb_INCLUDE_DIR} ${CGLT
 target_compile_features(KosmosAssets PRIVATE c_std_99)
 target_link_libraries(KosmosAssets PUBLIC KosmosMath
     PRIVATE basisu::basisu_encoder draco::draco meshoptimizer::meshoptimizer
-        mikktspace::mikktspace WebP::webpdecoder xxHash::xxhash)
+        mikktspace::mikktspace WebP::webpdecoder xxHash::xxhash nlohmann_json::nlohmann_json)
 
 add_library(KosmosAnimation STATIC
     src/Animation/AnimationSampler.cpp src/Animation/AnimationSampler.h

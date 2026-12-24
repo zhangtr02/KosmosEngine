@@ -2,4 +2,7 @@
 
 #include "Assets/ImportedModel.h"
 
-ImportedModel importFbx(const std::filesystem::path& source, const ImportProgress& progress = {});
+class AssetDependencies;
+
+ImportedModel importFbx(const std::filesystem::path& source, AssetDependencies& dependencies,
+                        const ImportProgress& progress = {});

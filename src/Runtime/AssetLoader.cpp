@@ -1,6 +1,5 @@
 #include "AssetLoader.h"
 #include "Assets/AssetPath.h"
-#include "Assets/Importers/ModelImporter.h"
 #include "Assets/Processing/CollisionMeshBuilder.h"
 #include "Renderer/Renderer.h"
 #include <algorithm>
@@ -22,13 +21,16 @@ AssetLoader::~AssetLoader()
         job_.wait();
 }
 
-void AssetLoader::importModel(const fs::path& source) { start(source, std::nullopt); }
+void AssetLoader::importModel(const fs::path& source, const Project& project)
+{
+    start(source, project, false);
+}
 void AssetLoader::openScene(const fs::path& source, Project project)
 {
-    start(fs::absolute(source), std::move(project));
+    start(fs::absolute(source), std::move(project), true);
 }
 
-void AssetLoader::start(fs::path source, std::optional<Project> project)
+void AssetLoader::start(fs::path source, Project project, bool openingScene)
 {
     if (isLoading())
         throw std::logic_error("Asset loader is busy");
@@ -36,7 +38,7 @@ void AssetLoader::start(fs::path source, std::optional<Project> project)
     existing_ = assets_.models();
     cancel_ = false;
     stage_ = ImportStage::Reading;
-    auto load = [this, source = std::move(source), project = std::move(project),
+    auto load = [this, openingScene, source = std::move(source), project = std::move(project),
                  defaults = renderer_.sceneDefaults()]() mutable
     {
         Result result;
@@ -48,18 +50,20 @@ void AssetLoader::start(fs::path source, std::optional<Project> project)
         };
         try
         {
-            if (project)
+            ModelCache cache(project.cacheDirectory());
+            if (openingScene)
             {
-                result.project = std::move(*project);
+                result.project = std::move(project);
                 const auto directory = source.parent_path();
                 const auto resolve = [&](std::string_view ref)
                 {
-                    return loadModel(result.project.resolve(ref, directory), report);
+                    return loadModel(result.project.resolve(ref, directory), cache, report);
                 };
                 result.document = SceneSerializer::load(source, resolve, defaults);
             }
             else
-                result.modelId = loadModel(source, report).id;
+                result.modelId = loadModel(source, cache, report).id;
+            result.stats = cache.stats();
         }
         catch (const ImportCanceled&)
         {
@@ -82,6 +86,7 @@ std::optional<AssetLoader::Result> AssetLoader::poll()
         if (!isCanceling() && !result.canceled)
         {
             assets_.publish(pending_);
+            lastLoad_ = result.stats;
             return result;
         }
     }
@@ -103,7 +108,8 @@ void AssetLoader::discardPending()
     pending_.clear();
 }
 
-ModelHandle AssetLoader::loadModel(const fs::path& source, const ImportProgress& progress)
+ModelHandle AssetLoader::loadModel(const fs::path& source, ModelCache& cache,
+                                   const ImportProgress& progress)
 {
     if (progress)
         progress(ImportStage::Reading);
@@ -122,7 +128,7 @@ ModelHandle AssetLoader::loadModel(const fs::path& source, const ImportProgress&
          ++suffix)
         name = stem + "-" + std::to_string(suffix);
 
-    auto model = ::importModel(path, progress);
+    auto model = cache.load(path, progress);
     ModelAsset asset{path, std::move(name), {}, std::move(model.xmp)};
     // Reserve the entry before uploading so a failed allocation cannot orphan a GPU model.
     if (pending_.size() == pending_.capacity())

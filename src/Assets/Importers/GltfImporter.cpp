@@ -1,5 +1,5 @@
 #include "GltfImporter.h"
-#include "Assets/AssetPath.h"
+#include "AssetDependencies.h"
 #include "Assets/Processing/TangentGenerator.h"
 #include "CgltfAdapter.h"
 #include "GltfData.h"
@@ -755,8 +755,8 @@ class GltfImporter
 {
   public:
     GltfImporter(std::shared_ptr<cgltf_data> parsed, const std::filesystem::path& file,
-                 const ImportProgress& report)
-        : data(std::move(parsed)), path(file), progress(report)
+                 AssetDependencies& inputs, const ImportProgress& report)
+        : data(std::move(parsed)), path(file), dependencies(inputs), progress(report)
     {
     }
 
@@ -764,7 +764,9 @@ class GltfImporter
 
   private:
     void require(bool condition, const char* message) const;
-    std::filesystem::path resolveUri(std::string_view uri) const;
+    std::filesystem::path
+    resolveUri(std::string_view uri,
+               AssetDependencies::Kind kind = AssetDependencies::Kind::Reference) const;
     void loadBuffers();
     void readAnimationBindings();
     void readMetadata();
@@ -787,7 +789,7 @@ class GltfImporter
 
     const std::shared_ptr<cgltf_data> data;
     const std::filesystem::path path;
-    const std::filesystem::path directory = assetDirectory(path);
+    AssetDependencies& dependencies;
     const ImportProgress& progress;
     ImportedModel model;
     bool dracoRequired = false;
@@ -828,11 +830,12 @@ void GltfImporter::require(bool condition, const char* message) const
         throw std::runtime_error("Cannot load model: " + pathUtf8(path) + " (" + message + ")");
 }
 
-std::filesystem::path GltfImporter::resolveUri(std::string_view uri) const
+std::filesystem::path GltfImporter::resolveUri(std::string_view uri,
+                                               AssetDependencies::Kind kind) const
 {
     std::string decoded(uri);
     decoded.resize(cgltf_decode_uri(decoded.data()));
-    auto file = resolveAssetFile(directory, utf8Path(decoded));
+    auto file = dependencies.resolve(utf8Path(decoded), kind);
     if (file.empty())
         throw std::runtime_error("Missing or invalid glTF dependency: " + decoded);
     return file;
@@ -847,7 +850,7 @@ void GltfImporter::loadBuffers()
     // cgltf opens external buffers itself. Check their decoded paths before it reads them.
     for (const auto& buffer : std::span(data->buffers, data->buffers_count))
         if (buffer.uri && !std::string_view(buffer.uri).starts_with("data:"))
-            resolveUri(buffer.uri);
+            resolveUri(buffer.uri, AssetDependencies::Kind::Content);
     require(cgltf_load_buffers(&options, data.get(), filename.c_str()) == cgltf_result_success,
             "buffer load failed");
     require(cgltf_validate(data.get()) == cgltf_result_success, "invalid glTF data");
@@ -1716,7 +1719,8 @@ void GltfImporter::readAnimations()
 
 } // namespace
 
-ImportedModel importGltf(const std::filesystem::path& source, const ImportProgress& progress)
+ImportedModel importGltf(const std::filesystem::path& source, AssetDependencies& dependencies,
+                         const ImportProgress& progress)
 {
     if (progress)
         progress(ImportStage::Reading);
@@ -1726,5 +1730,5 @@ ImportedModel importGltf(const std::filesystem::path& source, const ImportProgre
     if (data->file_type != expected)
         throw std::runtime_error("Model contents do not match the file extension.");
 
-    return GltfImporter(std::move(data), source, progress).load();
+    return GltfImporter(std::move(data), source, dependencies, progress).load();
 }

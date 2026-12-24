@@ -2,4 +2,7 @@
 
 #include "Assets/ImportedModel.h"
 
-ImportedModel importGltf(const std::filesystem::path& source, const ImportProgress& progress = {});
+class AssetDependencies;
+
+ImportedModel importGltf(const std::filesystem::path& source, AssetDependencies& dependencies,
+                         const ImportProgress& progress = {});

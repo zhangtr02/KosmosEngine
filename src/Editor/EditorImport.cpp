@@ -152,7 +152,7 @@ void Editor::beginImport(FileAction action, const fs::path& source)
             finishImport(NotificationType::Info, "Already imported");
         }
         else
-            assetLoader_.importModel(source);
+            assetLoader_.importModel(source, engine_.project());
     }
     catch (const std::exception& error)
     {

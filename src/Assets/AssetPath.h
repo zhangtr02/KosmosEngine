@@ -8,16 +8,20 @@ inline std::filesystem::path assetDirectory(const std::filesystem::path& source)
 }
 
 // Only resolve local files under the source directory, including through symlinks.
+inline bool isLocalAssetPath(const std::filesystem::path& relative)
+{
+    const auto text = pathUtf8(relative);
+    const auto normalized = relative.lexically_normal();
+    return !normalized.empty() && !normalized.has_root_path() && *normalized.begin() != ".." &&
+           text.find(':') == std::string::npos && text.find('\0') == std::string::npos;
+}
+
 inline std::filesystem::path resolveAssetFile(const std::filesystem::path& directory,
                                               const std::filesystem::path& relative)
 {
     namespace fs = std::filesystem;
-    const auto text = pathUtf8(relative);
-    const auto normalized = relative.lexically_normal();
-    if (normalized.empty() || normalized.has_root_path() || *normalized.begin() == ".." ||
-        text.find(':') != std::string::npos || text.find('\0') != std::string::npos)
+    if (!isLocalAssetPath(relative))
         return {};
-
     std::error_code error;
     const auto file = fs::canonical(directory / relative, error);
     if (error)

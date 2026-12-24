@@ -1,5 +1,5 @@
 #include "FbxImporter.h"
-#include "Assets/AssetPath.h"
+#include "AssetDependencies.h"
 #include "Assets/Processing/TangentGenerator.h"
 #include "Assets/Processing/TextureDecoder.h"
 
@@ -306,13 +306,13 @@ struct FbxMaterial
 class MaterialTable
 {
   public:
-    explicit MaterialTable(const fs::path& source) : directory_(assetDirectory(source)) {}
+    explicit MaterialTable(AssetDependencies& dependencies) : dependencies_(dependencies) {}
     const FbxMaterial& get(ImportedModel& model, const ufbx_material* source);
     void finish(ImportedModel& model, const ImportProgress& progress);
 
   private:
     const ufbx_texture* resolve(const ufbx_material_map& map);
-    fs::path directory_;
+    AssetDependencies& dependencies_;
     std::unordered_map<const ufbx_texture*, TextureSource> images_;
     std::unordered_map<const ufbx_material*, size_t> indices_;
     std::vector<FbxMaterial> materials_;
@@ -416,7 +416,7 @@ const ufbx_texture* MaterialTable::resolve(const ufbx_material_map& map)
         for (const auto& candidate :
              {name, name.filename(), fs::path("textures") / name.filename()})
         {
-            image.path = resolveAssetFile(directory_, candidate);
+            image.path = dependencies_.resolve(candidate);
             if (!image.path.empty())
                 break;
         }
@@ -499,6 +499,12 @@ void MaterialTable::finish(ImportedModel& model, const ImportProgress& progress)
     {
         return texture ? images_.at(texture) : TextureSource{};
     };
+    const auto inputOf = [&](const ufbx_texture* texture)
+    {
+        auto image = imageOf(texture);
+        dependencies_.readContent(image.path);
+        return image;
+    };
     for (const auto& maps : materials_)
     {
         if (progress)
@@ -509,10 +515,10 @@ void MaterialTable::finish(ImportedModel& model, const ImportProgress& progress)
             const auto* texture = slot < BaseTextureCount ? maps.textures[slot] : nullptr;
             auto image = imageOf(texture);
             if (slot == MetallicRoughnessSlot && texture)
-                image = packChannels(imageOf(maps.roughness), imageOf(maps.metalness), false,
+                image = packChannels(inputOf(maps.roughness), inputOf(maps.metalness), false,
                                      maps.glossiness);
             if (slot == BaseColorSlot && maps.opacity)
-                image = packChannels(imageOf(maps.baseColor), imageOf(maps.opacity), true);
+                image = packChannels(inputOf(maps.baseColor), inputOf(maps.opacity), true);
             image.srgb = slot == BaseColorSlot || slot == EmissiveSlot ||
                          slot == SpecularColorSlot || slot == SheenColorSlot ||
                          slot == DiffuseTransmissionColorSlot;
@@ -540,6 +546,7 @@ void MaterialTable::finish(ImportedModel& model, const ImportProgress& progress)
             {
                 if (progress)
                     progress(ImportStage::Reading);
+                dependencies_.readContent(model.textures[image].path);
                 cutout = hasDdsCutout(model.textures[image]);
             }
             if (*cutout)
@@ -666,7 +673,8 @@ void appendMeshPart(ImportedModel& model, uint32_t node, const ufbx_mesh& mesh,
 
 } // namespace
 
-ImportedModel importFbx(const std::filesystem::path& source, const ImportProgress& progress)
+ImportedModel importFbx(const std::filesystem::path& source, AssetDependencies& dependencies,
+                        const ImportProgress& progress)
 {
     if (progress)
         progress(ImportStage::Reading);
@@ -716,7 +724,7 @@ ImportedModel importFbx(const std::filesystem::path& source, const ImportProgres
     }
 
     ImportedModel model;
-    MaterialTable materials(source);
+    MaterialTable materials(dependencies);
     // ufbx orders parents before children. Keep its typed IDs for meshes, lights and tracks.
     model.scene.nodes.resize(scene->nodes.count);
     for (const auto* node : scene->nodes)
