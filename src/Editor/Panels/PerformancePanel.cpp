@@ -106,7 +106,7 @@ void Editor::drawPerformancePanel()
         value(memory(profile_.modelBufferBytes));
         ImGui::TextDisabled("Textures");
         value(memory(profile_.modelTextureBytes));
-        const auto& models = assetLoader_.lastLoad();
+        const auto& [models, textures] = assetLoader_.lastLoad();
         if (models.hits + models.misses)
         {
             ImGui::TextDisabled("Model DDC");
@@ -114,6 +114,18 @@ void Editor::drawPerformancePanel()
                 {"Model DDC", "Last load, excluding in-memory reuse and GPU upload."});
             value(std::format("{} hit / {} miss", models.hits, models.misses));
             row("Load (ms)", models.seconds * 1000);
+        }
+        if (textures.hits || textures.misses || textures.bypassed)
+        {
+            ImGui::TextDisabled("Texture DDC");
+            drawPropertyTooltip(
+                {"Texture DDC",
+                 "Last load. Native DDS and uncompressed uploads bypass the cache."});
+            value(std::format("{} hit / {} miss", textures.hits, textures.misses));
+            if (textures.bypassed)
+                count("Bypassed", textures.bypassed);
+            if (textures.writeFailures)
+                count("Write failures", textures.writeFailures);
         }
         const auto& cache = engine_.physicsShapes().stats();
         if (cache.hits + cache.misses)

@@ -345,7 +345,7 @@ TextureSource packChannels(const TextureSource& first, const TextureSource& seco
     const auto read = [](const TextureSource& source)
     {
         if (!source.hasImage())
-            return DecodedTexture{};
+            return TextureData{};
         auto image = decodeTexture(source, 16384);
         if (image.format != TextureFormat::Rgba8)
             throw std::runtime_error("Cannot repack block-compressed FBX scalar maps");

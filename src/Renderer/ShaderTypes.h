@@ -11,7 +11,7 @@ inline constexpr int cameraDepthView = spotShadowView - 1;
 inline constexpr uint32_t blendFlag = 1, unlitFlag = 2, flatMorphNormalsFlag = 4,
                           deriveTangentFlag = 8, animatedUvFlag = 16, nonTriangleFlag = 32,
                           noNormalsFlag = 64, bc5NormalFlag = 128, authoredIblFlag = 256,
-                          indirectFlag = 512, materialIndexShift = 10;
+                          indirectFlag = 512, bc5CoatNormalFlag = 1024, materialIndexShift = 11;
 inline constexpr uint32_t advancedTextureBase = 14;
 inline constexpr uint32_t materialBindingCount =
     advancedTextureBase + MaterialTextureCount - BaseTextureCount;

@@ -109,6 +109,10 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                          VK_FORMAT_BC5_UNORM_BLOCK
                      ? bc5NormalFlag
                      : 0) |
+                (model.textures[material.textures[ClearcoatNormalSlot].image].format ==
+                         VK_FORMAT_BC5_UNORM_BLOCK
+                     ? bc5CoatNormalFlag
+                     : 0) |
                 (materialIndex << materialIndexShift),
             primitive.morphCount
                 ? instance.morphOffset + source.model.scene->nodes[primitive.node].morphOffset

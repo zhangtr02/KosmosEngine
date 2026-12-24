@@ -1,15 +1,11 @@
 #include "TextureDecoder.h"
 #include "Assets/AssetPath.h"
-
 #include "Assets/ImportedModel.h"
-
+#include "TextureCompressor.h"
 #include <algorithm>
-#include <basisu/transcoder/basisu_transcoder.h>
 #include <bit>
 #include <cmath>
 #include <fstream>
-#include <limits>
-#include <mutex>
 #include <numbers>
 #include <span>
 #include <stb_image.h>
@@ -27,7 +23,7 @@ void checkDimensions(uint32_t width, uint32_t height, uint32_t maxDimension)
         throw std::runtime_error("Texture dimensions exceed device limits");
 }
 
-DecodedTexture decodeStandard(const TextureSource& source, uint32_t maxDimension)
+TextureData decodeStandard(const TextureSource& source, uint32_t maxDimension)
 {
     int width = 0, height = 0;
     auto* data =
@@ -50,7 +46,7 @@ DecodedTexture decodeStandard(const TextureSource& source, uint32_t maxDimension
             {}};
 }
 
-DecodedTexture decodeWebP(std::span<const uint8_t> encoded, uint32_t maxDimension)
+TextureData decodeWebP(std::span<const uint8_t> encoded, uint32_t maxDimension)
 {
     WebPBitstreamFeatures features{};
     if (WebPGetFeatures(encoded.data(), encoded.size(), &features) != VP8_STATUS_OK ||
@@ -68,51 +64,7 @@ DecodedTexture decodeWebP(std::span<const uint8_t> encoded, uint32_t maxDimensio
             {}};
 }
 
-DecodedTexture decodeBasis(std::span<const uint8_t> encoded, uint32_t maxDimension)
-{
-    static std::once_flag initialized;
-    std::call_once(initialized, basist::basisu_transcoder_init);
-
-    basist::ktx2_transcoder decoder;
-    if (!decoder.init(encoded.data(), static_cast<uint32_t>(encoded.size())) ||
-        (!decoder.is_etc1s() && !decoder.is_uastc()) || decoder.get_faces() != 1 ||
-        decoder.get_layers() != 0)
-        throw std::runtime_error("Expected a 2D ETC1S or UASTC KTX2 texture");
-
-    DecodedTexture texture{decoder.get_width(), decoder.get_height(), {}, 0, {}};
-    checkDimensions(texture.width, texture.height, maxDimension);
-    const uint32_t mipLevels = decoder.get_levels();
-    const auto maxLevels =
-        static_cast<uint32_t>(std::bit_width(std::max(texture.width, texture.height)));
-    if (!mipLevels || mipLevels > maxLevels || !decoder.start_transcoding())
-        throw std::runtime_error("Invalid KTX2 mip chain or Basis data");
-
-    for (uint32_t level = 0; level < mipLevels; ++level)
-    {
-        const uint64_t texels =
-            uint64_t(std::max(texture.width >> level, 1u)) * std::max(texture.height >> level, 1u);
-        if (texels > UINT32_MAX ||
-            texels > (std::numeric_limits<size_t>::max() - texture.bytes) / rgbaBytes)
-            throw std::runtime_error("KTX2 image is too large");
-        texture.mipOffsets.push_back(texture.bytes);
-        texture.bytes += static_cast<size_t>(texels) * rgbaBytes;
-    }
-    auto pixels = std::make_shared_for_overwrite<uint8_t[]>(texture.bytes);
-    for (uint32_t level = 0; level < mipLevels; ++level)
-    {
-        const size_t offset = texture.mipOffsets[level];
-        const size_t end = level + 1 < mipLevels ? texture.mipOffsets[level + 1] : texture.bytes;
-        if (!decoder.transcode_image_level(level, 0, 0, pixels.get() + offset,
-                                           static_cast<uint32_t>((end - offset) / rgbaBytes),
-                                           basist::transcoder_texture_format::cTFRGBA32))
-            throw std::runtime_error("Basis mip transcoding failed");
-    }
-    texture.data = {pixels, pixels.get()};
-    return texture;
-}
-
-DecodedTexture readDds(const std::shared_ptr<const uint8_t>& data, size_t size,
-                       uint32_t maxDimension)
+TextureData readDds(const std::shared_ptr<const uint8_t>& data, size_t size, uint32_t maxDimension)
 {
     constexpr size_t headerSize = 128;
     if (size < headerSize)
@@ -143,28 +95,30 @@ DecodedTexture readDds(const std::shared_ptr<const uint8_t>& data, size_t size,
     else
         throw std::runtime_error("Unsupported DDS format: " + std::string(code));
     const uint32_t mipCount = std::max(1u, field(28));
-    if (mipCount > static_cast<uint32_t>(std::bit_width(std::max(width, height))))
-        throw std::runtime_error("Invalid DDS mip count");
-    DecodedTexture texture{width, height, {data, bytes + headerSize}, 0, {}, format};
-    const uint32_t blockBytes = format == TextureFormat::Bc1 ? 8 : 16;
-    for (uint32_t level = 0; level < mipCount; ++level)
-    {
-        const auto blocks = [](uint32_t extent)
-        {
-            return (uint64_t(extent) + 3) / 4;
-        };
-        const auto mipBytes = blocks(std::max(1u, width >> level)) *
-                              blocks(std::max(1u, height >> level)) * blockBytes;
-        if (mipBytes > size - headerSize - texture.bytes)
-            throw std::runtime_error("Truncated DDS mip data");
-        texture.mipOffsets.push_back(texture.bytes);
-        texture.bytes += static_cast<size_t>(mipBytes);
-    }
+    auto texture = TextureData::layout(format, width, height, mipCount, maxDimension);
+    if (texture.bytes > size - headerSize)
+        throw std::runtime_error("Truncated DDS mip data");
+    texture.data = {data, bytes + headerSize};
     return texture;
 }
 } // namespace
 
-DecodedTexture decodeTexture(const TextureSource& source, uint32_t maxDimension)
+EncodedImage readEncodedImage(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto length = file.tellg();
+    if (length <= 0 || length > INT32_MAX)
+        throw std::runtime_error("Invalid texture file size: " + pathUtf8(path));
+    const auto size = static_cast<size_t>(length);
+    auto bytes = std::make_shared_for_overwrite<uint8_t[]>(size);
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(bytes.get()), length))
+        throw std::runtime_error("Failed to read texture file: " + pathUtf8(path));
+
+    return {{bytes, bytes.get()}, size};
+}
+
+TextureData decodeTexture(const TextureSource& source, uint32_t maxDimension)
 {
     try
     {
@@ -180,32 +134,19 @@ DecodedTexture decodeTexture(const TextureSource& source, uint32_t maxDimension)
             return {size.x, size.y, source.embedded.data, source.embedded.size, {}};
         }
 
-        auto data = source.embedded.data;
-        size_t size = source.embedded.size;
-        if (!data)
-        {
-            std::ifstream file(source.path, std::ios::binary | std::ios::ate);
-            const auto length = file.tellg();
-            if (length <= 0 || length > INT32_MAX)
-                throw std::runtime_error("Invalid texture file size");
-            size = static_cast<size_t>(length);
-            auto bytes = std::make_shared_for_overwrite<uint8_t[]>(size);
-            file.seekg(0);
-            if (!file.read(reinterpret_cast<char*>(bytes.get()), length))
-                throw std::runtime_error("Failed to read texture file");
-            data = {bytes, bytes.get()};
-        }
+        auto [data, size] = source.embedded.data ? source.embedded : readEncodedImage(source.path);
         if (source.encoding == TextureEncoding::Dds)
             return readDds(data, size, maxDimension);
         const std::span<const uint8_t> encoded(data.get(), size);
 
-        return source.encoding == TextureEncoding::BasisKtx2 ? decodeBasis(encoded, maxDimension)
-                                                             : decodeWebP(encoded, maxDimension);
+        return source.encoding == TextureEncoding::BasisKtx2
+                   ? transcodeBasis(encoded, TextureFormat::Rgba8, maxDimension)
+                   : decodeWebP(encoded, maxDimension);
     }
     catch (const std::runtime_error& error)
     {
         const std::string prefix =
-            source.embedded.data ? "Cannot load embedded texture: " : "Cannot load texture: ";
+            source.path.empty() ? "Cannot load embedded texture: " : "Cannot load texture: ";
         throw std::runtime_error(prefix + pathUtf8(source.path) + " (" + error.what() + ")");
     }
 }

@@ -1,12 +1,26 @@
 #pragma once
-
+#include "Assets/Cache/TextureCache.h"
 #include "Assets/ImportedModel.h"
-#include "TextureDecoder.h"
 #include <functional>
 #include <span>
 
-// Delivers textures on the calling thread in source order. Empty sources are
-// preserved so that the caller can supply its own fallback images.
-using TextureConsumer = std::function<void(size_t index, const DecodedTexture& texture)>;
-void loadTextures(std::span<const TextureSource> sources, uint32_t maxDimension,
-                  const ImportProgress& progress, const TextureConsumer& consume);
+class TextureLoader
+{
+  public:
+    struct Stats
+    {
+        size_t hits{}, misses{}, bypassed{}, writeFailures{};
+    };
+    using Consumer = std::function<void(size_t index, const TextureData& texture)>;
+
+    explicit TextureLoader(const std::filesystem::path& directory) : cache_(directory) {}
+    // Deliver on the calling thread in source order, including empty fallback slots.
+    void load(std::span<const TextureSource> sources, std::span<const Material> materials,
+              bool supportsBC, uint32_t maxDimension, const ImportProgress& progress,
+              const Consumer& consume);
+    const Stats& stats() const { return stats_; }
+
+  private:
+    TextureCache cache_;
+    Stats stats_;
+};

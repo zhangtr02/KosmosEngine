@@ -19,6 +19,7 @@
 
 struct GLFWwindow;
 struct IrradianceSH;
+class TextureLoader;
 
 struct OverlayTarget
 {
@@ -49,7 +50,8 @@ class Renderer
     const SceneRenderSettings& sceneDefaults() const { return sceneDefaults_; }
     void resetSceneHistory();
     OverlayTarget overlayTarget() const;
-    void uploadModel(ModelId id, ImportedModel& model, const ImportProgress& progress = {});
+    void uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
+                     const ImportProgress& progress = {});
     bool releaseModel(ModelId id) { return models_.release(id); }
     std::unique_lock<std::mutex> lockQueues() { return std::unique_lock(context_.queueMutex); }
     void draw(const RenderScene& input, const SceneRenderSettings& rendering,

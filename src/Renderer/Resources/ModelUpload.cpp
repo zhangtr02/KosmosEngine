@@ -1,3 +1,4 @@
+#include "Assets/Processing/TextureDecoder.h"
 #include "Assets/Processing/TextureLoader.h"
 #include "Renderer/Lighting/SphericalHarmonics.h"
 #include "Renderer/Renderer.h"
@@ -12,7 +13,7 @@
 namespace
 {
 VulkanImage uploadTexture(TextureUploadBatch& batch, const TextureSource& source,
-                          const DecodedTexture& texture)
+                          const TextureData& texture)
 {
     VkFormat format = source.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     if (!source.hasImage())
@@ -30,6 +31,12 @@ VulkanImage uploadTexture(TextureUploadBatch& batch, const TextureSource& source
     case TextureFormat::Bc3:
         format = source.srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
         break;
+    case TextureFormat::Bc4:
+        format = VK_FORMAT_BC4_UNORM_BLOCK;
+        break;
+    case TextureFormat::Bc7:
+        format = source.srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK;
+        break;
     case TextureFormat::Bc5:
         format = VK_FORMAT_BC5_UNORM_BLOCK;
         break;
@@ -44,7 +51,7 @@ VulkanImage uploadTexture(TextureUploadBatch& batch, const TextureSource& source
 }
 
 void uploadTextures(VulkanContext& context, const UploadCommands& upload,
-                    std::span<const TextureSource> sources, GpuModel& model,
+                    std::span<const TextureSource> sources, GpuModel& model, TextureLoader& loader,
                     const ImportProgress& progress)
 {
     if (sources.empty())
@@ -63,18 +70,20 @@ void uploadTextures(VulkanContext& context, const UploadCommands& upload,
     const VkDeviceSize capacity = fallbackOnly ? 4096 : 16 * 1024 * 1024;
     TextureUploadBatch batch(context, upload.command, upload.fence, capacity);
     model.textures.resize(sources.size());
-    loadTextures(sources, properties.limits.maxImageDimension2D, progress,
-                 [&](size_t index, const DecodedTexture& texture)
-                 {
-                     auto& image = model.textures[index];
-                     image = uploadTexture(batch, sources[index], texture);
-                     model.textureBytes += image.bytes;
-                 });
+    loader.load(sources, model.materials, context.bcTextures, properties.limits.maxImageDimension2D,
+                progress,
+                [&](size_t index, const TextureData& texture)
+                {
+                    auto& image = model.textures[index];
+                    image = uploadTexture(batch, sources[index], texture);
+                    model.textureBytes += image.bytes;
+                });
     batch.flush();
 }
 } // namespace
 
-void Renderer::uploadModel(ModelId id, ImportedModel& model, const ImportProgress& progress)
+void Renderer::uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
+                           const ImportProgress& progress)
 {
     if (progress)
         progress(ImportStage::UploadingGeometry);
@@ -151,7 +160,7 @@ void Renderer::uploadModel(ModelId id, ImportedModel& model, const ImportProgres
         replacement.indices =
             context_.uploadBuffer(model.indices.data(), model.indices.size() * sizeof(uint32_t),
                                   VK_BUFFER_USAGE_INDEX_BUFFER_BIT, upload);
-        uploadTextures(context_, upload, model.textures, replacement, progress);
+        uploadTextures(context_, upload, model.textures, replacement, textures, progress);
         if (model.environment)
         {
             if (progress)

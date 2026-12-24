@@ -186,6 +186,16 @@ TangentFrame tangentFrame(float3 normal, float4 authored, float3 dx, float3 dy,
     return frame;
 }
 
+float3 normalTexel(float3 texel, bool bc5)
+{
+    if (bc5)
+    {
+        const float2 xy = texel.xy * 2.0 - 1.0;
+        texel.z = sqrt(saturate(1.0 - dot(xy, xy))) * 0.5 + 0.5;
+    }
+    return texel;
+}
+
 float3 mappedNormal(float3 normal, TangentFrame frame, float3 sample, float scale)
 {
     const float3 map = sample * 2.0 - 1.0;
@@ -249,13 +259,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         const TangentFrame frame = tangentFrame(geometricNormal, input.worldTangent, dx, dy,
                                                ddx(uv), ddy(uv),
                                                (flags & DeriveTangentFlag) != 0);
-        float3 texel = normalMap.Sample(uv).xyz;
-        if ((flags & Bc5NormalFlag) != 0)
-        {
-            const float2 xy = texel.xy * 2.0 - 1.0;
-            texel = float3(texel.xy,
-                           sqrt(saturate(1.0 - dot(xy, xy))) * 0.5 + 0.5);
-        }
+        const float3 texel = normalTexel(normalMap.Sample(uv).xyz, (flags & Bc5NormalFlag) != 0);
         surface.normal = mappedNormal(geometricNormal, frame, texel, params.x);
     }
     const AdvancedMaterial material = readAdvancedMaterial();
@@ -298,7 +302,9 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
             const float2 uv = extraUv(input, ClearcoatNormalSlot);
             const TangentFrame frame = tangentFrame(geometricNormal, input.worldTangent, dx, dy,
                                                    ddx(uv), ddy(uv), triangles);
-            surface.coatNormal = mappedNormal(geometricNormal, frame, clearcoatNormalMap.Sample(uv).xyz,
+            const float3 coatTexel = normalTexel(clearcoatNormalMap.Sample(uv).xyz,
+                                                 (flags & Bc5CoatNormalFlag) != 0);
+            surface.coatNormal = mappedNormal(geometricNormal, frame, coatTexel,
                                               material.clearcoat.z);
         }
     }

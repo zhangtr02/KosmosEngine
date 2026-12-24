@@ -4,6 +4,7 @@
 #include "Renderer/Renderer.h"
 #include <algorithm>
 #include <chrono>
+#include <iostream>
 
 namespace fs = std::filesystem;
 
@@ -50,20 +51,28 @@ void AssetLoader::start(fs::path source, Project project, bool openingScene)
         };
         try
         {
-            ModelCache cache(project.cacheDirectory());
+            const auto directory = project.cacheDirectory();
+            ModelCache cache(directory);
+            TextureLoader textures(directory);
             if (openingScene)
             {
                 result.project = std::move(project);
-                const auto directory = source.parent_path();
+                const auto sceneDirectory = source.parent_path();
                 const auto resolve = [&](std::string_view ref)
                 {
-                    return loadModel(result.project.resolve(ref, directory), cache, report);
+                    return loadModel(result.project.resolve(ref, sceneDirectory), cache, textures,
+                                     report);
                 };
                 result.document = SceneSerializer::load(source, resolve, defaults);
             }
             else
-                result.modelId = loadModel(source, cache, report).id;
-            result.stats = cache.stats();
+                result.modelId = loadModel(source, cache, textures, report).id;
+            result.stats = {cache.stats(), textures.stats()};
+            const auto& stats = result.stats.textures;
+            if (stats.hits || stats.misses || stats.bypassed)
+                std::clog << "Texture DDC " << stats.hits << " hit, " << stats.misses << " miss, "
+                          << stats.bypassed << " bypass, " << stats.writeFailures
+                          << " write failures\n";
         }
         catch (const ImportCanceled&)
         {
@@ -109,7 +118,7 @@ void AssetLoader::discardPending()
 }
 
 ModelHandle AssetLoader::loadModel(const fs::path& source, ModelCache& cache,
-                                   const ImportProgress& progress)
+                                   TextureLoader& textures, const ImportProgress& progress)
 {
     if (progress)
         progress(ImportStage::Reading);
@@ -136,7 +145,7 @@ ModelHandle AssetLoader::loadModel(const fs::path& source, ModelCache& cache,
     auto scene = std::make_shared<ModelScene>();
     asset.handle = {assets_.allocateId(), model.bounds, scene};
     model.scene.collisionMesh = buildCollisionMesh(model);
-    renderer_.uploadModel(asset.id(), model, progress);
+    renderer_.uploadModel(asset.id(), model, textures, progress);
     *scene = std::move(model.scene);
     pending_.push_back(std::move(asset));
     return pending_.back().handle;

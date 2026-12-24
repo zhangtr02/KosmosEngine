@@ -47,6 +47,7 @@ add_library(KosmosAssets STATIC
     src/Assets/Cache/CacheKey.cpp src/Assets/Cache/CacheKey.h
     src/Assets/Cache/DerivedDataCache.cpp src/Assets/Cache/DerivedDataCache.h
     src/Assets/Cache/ModelCache.cpp src/Assets/Cache/ModelCache.h
+    src/Assets/Cache/TextureCache.cpp src/Assets/Cache/TextureCache.h
     src/Assets/CollisionMesh.h
     src/Assets/Processing/CollisionMeshBuilder.cpp src/Assets/Processing/CollisionMeshBuilder.h
     src/Assets/AssetManager.cpp src/Assets/AssetManager.h
@@ -61,6 +62,10 @@ add_library(KosmosAssets STATIC
     src/Assets/ModelAsset.h
     src/Assets/ImportedModel.cpp src/Assets/ImportedModel.h
     src/Assets/ModelSerializer.cpp src/Assets/ModelSerializer.h
+    src/Assets/TextureData.cpp src/Assets/TextureData.h
+    src/Assets/Processing/TextureProcessor.cpp src/Assets/Processing/TextureProcessor.h
+    src/Assets/Processing/TextureCompressor.cpp src/Assets/Processing/TextureCompressor.h
+    src/Assets/TextureSerializer.cpp src/Assets/TextureSerializer.h
     src/Assets/ModelHandle.h
     src/Assets/ModelScene.cpp src/Assets/ModelScene.h
     src/Assets/Processing/TangentGenerator.cpp src/Assets/Processing/TangentGenerator.h

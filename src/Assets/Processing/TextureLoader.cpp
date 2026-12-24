@@ -7,13 +7,30 @@
 #include <optional>
 #include <thread>
 
-void loadTextures(std::span<const TextureSource> sources, uint32_t maxDimension,
-                  const ImportProgress& progress, const TextureConsumer& consume)
+void TextureLoader::load(std::span<const TextureSource> sources,
+                         std::span<const Material> materials, bool supportsBC,
+                         uint32_t maxDimension, const ImportProgress& progress,
+                         const Consumer& consume)
 {
+    const auto settings = textureSettings(sources, materials, supportsBC);
     const auto decode = [&](size_t index)
     {
-        const auto& source = sources[index];
-        return source.hasImage() ? decodeTexture(source, maxDimension) : DecodedTexture{};
+        return cache_.load(sources[index], settings[index], maxDimension);
+    };
+    // Only the consumer updates batch counters, never the concurrent decoders.
+    const auto deliver = [&](size_t index, const TextureCache::Result& result)
+    {
+        using Status = TextureCache::Status;
+        if (result.status == Status::Hit)
+            ++stats_.hits;
+        else if (result.status == Status::Bypass)
+            stats_.bypassed += sources[index].hasImage();
+        else
+        {
+            ++stats_.misses;
+            stats_.writeFailures += result.status == Status::WriteFailed;
+        }
+        consume(index, result.texture);
     };
     const auto report = [&]
     {
@@ -26,14 +43,14 @@ void loadTextures(std::span<const TextureSource> sources, uint32_t maxDimension,
         for (size_t i = 0; i < sources.size(); ++i)
         {
             report();
-            consume(i, decode(i));
+            deliver(i, decode(i));
         }
         return;
     }
 
     // A slot is reserved from the start of decoding until the caller has
     // consumed its pixels. Later textures can finish first without reordering.
-    std::array<std::optional<DecodedTexture>, 4> slots;
+    std::array<std::optional<TextureCache::Result>, 4> slots;
     size_t next = 0, consumed = 0;
     std::mutex mutex;
     std::condition_variable_any changed;
@@ -84,7 +101,7 @@ void loadTextures(std::span<const TextureSource> sources, uint32_t maxDimension,
         if (failure)
             std::rethrow_exception(failure);
         lock.unlock();
-        consume(i, *slot);
+        deliver(i, *slot);
         slot.reset();
         lock.lock();
         ++consumed;
