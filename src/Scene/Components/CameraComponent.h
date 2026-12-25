@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/CameraSettings.h"
+#include "Core/Rendering/CameraSettings.h"
 
 struct CameraComponent
 {

@@ -2,7 +2,7 @@
 #include "Editor/Editor.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/Icons.h"
-#include "Runtime/MotionSystem.h"
+#include "Runtime/Simulation/MotionSystem.h"
 #include <algorithm>
 #include <imgui.h>
 

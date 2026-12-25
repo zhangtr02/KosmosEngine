@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ComponentMap.h"
-#include "Core/SceneRenderSettings.h"
+#include "Core/Rendering/SceneRenderSettings.h"
 #include "Core/SceneTimings.h"
 #include "EntityManager.h"
 #include "Scene/Components/CameraComponent.h"
@@ -20,7 +20,7 @@
 
 class JobSystem;
 
-struct SceneUpdate
+struct SceneUpdateContext
 {
     JobSystem& jobs;
     SceneTimings timings;
@@ -47,21 +47,11 @@ class Scene
     template <typename T, typename... Args> T& add(Entity entity, Args&&... args)
     {
         if constexpr (std::is_same_v<T, CameraControllerComponent>)
-            if (!tryGet<CameraComponent>(entity))
-                throw std::invalid_argument("Camera controller requires a camera");
+            validateCameraController(entity);
         if constexpr (std::is_same_v<T, RigidBodyComponent>)
-            if (!tryGet<ColliderComponent>(entity))
-                throw std::invalid_argument("Rigid body requires a collider");
+            validateRigidBody(entity);
         if constexpr (std::is_same_v<T, CharacterControllerComponent>)
-        {
-            const auto* body = tryGet<RigidBodyComponent>(entity);
-            const auto* collider = tryGet<ColliderComponent>(entity);
-            if (!body || body->type != RigidBodyComponent::Type::Kinematic || !collider ||
-                !collider->enabled || collider->shape != ColliderComponent::Shape::Capsule ||
-                collider->isTrigger)
-                throw std::invalid_argument(
-                    "Character requires an enabled solid kinematic capsule");
-        }
+            validateCharacterController(entity);
         if (!entities_.isAlive(entity))
             throw std::invalid_argument("Invalid scene entity");
         return std::get<ComponentMap<T>>(components_).emplace(entity, std::forward<Args>(args)...);
@@ -94,10 +84,14 @@ class Scene
     }
     Entity mainCamera() const { return mainCamera_; }
     bool setMainCamera(Entity entity);
-    void update(float deltaTime, SceneUpdate& frame);
+    void update(float deltaTime, SceneUpdateContext& frame);
 
   private:
     Scene(const Scene&) = default;
+    void validateCameraController(Entity entity) const;
+    void validateRigidBody(Entity entity) const;
+    void validateCharacterController(Entity entity) const;
+
     Entity mainCamera_;
     EntityManager entities_;
     TransformSystem transforms_;

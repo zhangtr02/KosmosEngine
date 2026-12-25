@@ -2,7 +2,8 @@
 
 #include "Assets/AssetManager.h"
 #include "Assets/Cache/ModelCache.h"
-#include "Assets/Processing/TextureLoader.h"
+#include "Assets/ImportProgress.h"
+#include "Assets/Textures/TextureLoader.h"
 #include "Project/Project.h"
 #include "Scene/SceneSerializer.h"
 #include <atomic>

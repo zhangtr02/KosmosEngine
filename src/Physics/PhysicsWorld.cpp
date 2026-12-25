@@ -1,7 +1,7 @@
 #include "PhysicsWorld.h"
-#include "JoltContactListener.h"
-#include "JoltLayers.h"
-#include "JoltMesh.h"
+#include "Physics/Jolt/JoltContactListener.h"
+#include "Physics/Jolt/JoltLayers.h"
+#include "Physics/Jolt/JoltMesh.h"
 
 // Jolt requires its platform definitions before every other Jolt header.
 #include <Jolt/Jolt.h>
@@ -76,8 +76,7 @@ class BlockingHit final : public JPH::ClosestHitCollisionCollector<JPH::CastShap
 
 JPH::ShapeRefC makeShape(const ColliderGeometry& collider, const PhysicsMesh* mesh = nullptr)
 {
-    using Shape = ColliderComponent::Shape;
-    if (collider.shape == Shape::Mesh)
+    if (collider.shape == ColliderShape::Mesh)
     {
         if (!mesh)
             throw std::invalid_argument("Mesh colliders require a cooked static shape");
@@ -85,13 +84,13 @@ JPH::ShapeRefC makeShape(const ColliderGeometry& collider, const PhysicsMesh* me
             return mesh->shape;
         return new JPH::ScaledShape(mesh->shape, toJolt(collider.meshScale));
     }
-    if (collider.shape == Shape::Box)
+    if (collider.shape == ColliderShape::Box)
     {
         const auto half = collider.size * 0.5f;
         const float bevel = std::min({JPH::cDefaultConvexRadius, half.x, half.y, half.z});
         return new JPH::BoxShape(toJolt(half), bevel);
     }
-    if (collider.shape == Shape::Capsule && collider.halfCylinder > 0)
+    if (collider.shape == ColliderShape::Capsule && collider.halfCylinder > 0)
         return new JPH::CapsuleShape(collider.halfCylinder, collider.radius);
     return new JPH::SphereShape(collider.radius);
 }
@@ -128,32 +127,30 @@ PhysicsWorld::PhysicsWorld(uint32_t capacity)
 
 PhysicsWorld::~PhysicsWorld() = default;
 
-PhysicsWorld::Body PhysicsWorld::createBody(Entity entity, const RigidBodyComponent& settings,
+PhysicsWorld::Body PhysicsWorld::createBody(Entity entity, const PhysicsBodySettings& settings,
                                             const ColliderGeometry& collider,
-                                            const ColliderComponent& component,
                                             const PhysicsMesh* mesh)
 {
-    using Type = RigidBodyComponent::Type;
-    if (collider.shape == ColliderComponent::Shape::Mesh &&
-        (component.isTrigger || settings.type != Type::Static))
+    if (collider.shape == ColliderShape::Mesh &&
+        (settings.isTrigger || settings.type != BodyType::Static))
         throw std::invalid_argument("Mesh colliders require a solid static body");
-    if (component.isTrigger && settings.type == Type::Dynamic)
+    if (settings.isTrigger && settings.type == BodyType::Dynamic)
         throw std::invalid_argument("Dynamic body cannot be a trigger");
     // Active kinematic sensors also detect sleeping bodies and static geometry.
-    const bool fixed = !component.isTrigger && settings.type == Type::Static;
-    const auto motion = fixed                            ? JPH::EMotionType::Static
-                        : settings.type == Type::Dynamic ? JPH::EMotionType::Dynamic
-                                                         : JPH::EMotionType::Kinematic;
+    const bool fixed = !settings.isTrigger && settings.type == BodyType::Static;
+    const auto motion = fixed                                ? JPH::EMotionType::Static
+                        : settings.type == BodyType::Dynamic ? JPH::EMotionType::Dynamic
+                                                             : JPH::EMotionType::Kinematic;
     const auto shape = makeShape(collider, mesh);
     JPH::BodyCreationSettings body(
         shape, toJolt(collider.pose.position), toJolt(collider.pose.rotation), motion,
-        impl_->layers.intern(component.filter, fixed, component.isTrigger));
-    body.mIsSensor = component.isTrigger;
-    body.mCollideKinematicVsNonDynamic = component.isTrigger;
+        impl_->layers.intern(settings.filter, fixed, settings.isTrigger));
+    body.mIsSensor = settings.isTrigger;
+    body.mCollideKinematicVsNonDynamic = settings.isTrigger;
     body.mUserData = entity.id;
-    body.mFriction = component.material.friction;
-    body.mRestitution = component.material.restitution;
-    if (settings.type == Type::Dynamic)
+    body.mFriction = settings.material.friction;
+    body.mRestitution = settings.material.restitution;
+    if (settings.type == BodyType::Dynamic)
     {
         if (settings.continuousCollision)
             body.mMotionQuality = JPH::EMotionQuality::LinearCast;

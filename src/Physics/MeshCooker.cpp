@@ -1,7 +1,7 @@
 #include "MeshCooker.h"
-#include "Assets/CollisionMesh.h"
+#include "Assets/Model/CollisionMesh.h"
 #include "Assets/CookedFile.h"
-#include "JoltMesh.h"
+#include "Physics/Jolt/JoltMesh.h"
 #include <Jolt/Core/StreamWrapper.h>
 #include <Jolt/Core/UnorderedMap.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>

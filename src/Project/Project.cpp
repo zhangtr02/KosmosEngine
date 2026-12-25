@@ -1,7 +1,7 @@
 #include "Project.h"
 #include "AssetManifest.h"
 #include "Core/FileIO.h"
-#include "Core/ResourcePath.h"
+#include "Core/SystemPaths.h"
 #include <algorithm>
 #include <fstream>
 #include <nlohmann/json.hpp>

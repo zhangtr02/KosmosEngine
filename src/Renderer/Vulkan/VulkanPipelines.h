@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Assets/ImportedModel.h"
+#include "Assets/Model/ImportedModel.h"
 #include "VulkanContext.h"
 #include <array>
 

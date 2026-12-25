@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/CameraSettings.h"
+#include "Core/Rendering/CameraSettings.h"
 #include "Math/Aabb.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>

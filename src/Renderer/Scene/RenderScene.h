@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Animation/ModelPose.h"
-#include "Assets/ModelHandle.h"
+#include "Assets/Model/ModelHandle.h"
 
 // Poses are borrowed only for synchronous frame submission.
 struct ModelInstance

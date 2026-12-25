@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Animation/Animator.h"
-#include "Assets/ModelHandle.h"
+#include "Assets/Model/ModelHandle.h"
 #include <stdexcept>
 #include <utility>
 

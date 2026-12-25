@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/SceneRenderSettings.h"
+#include "Core/Rendering/SceneRenderSettings.h"
 #include "Renderer/RendererSettings.h"
 #include "Renderer/Scene/RenderScene.h"
 #include "Renderer/ShaderTypes.h"

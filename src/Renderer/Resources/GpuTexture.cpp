@@ -1,5 +1,5 @@
 #include "GpuTexture.h"
-#include "Assets/Processing/TextureLoader.h"
+#include "Assets/Textures/TextureLoader.h"
 #include "Renderer/Vulkan/VulkanTextureUpload.h"
 #include <algorithm>
 #include <bit>

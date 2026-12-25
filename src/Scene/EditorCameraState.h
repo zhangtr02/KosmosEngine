@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/CameraSettings.h"
+#include "Core/Rendering/CameraSettings.h"
 #include <optional>
 
 // Document metadata, independent of the scene's main camera.

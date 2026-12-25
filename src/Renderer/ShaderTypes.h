@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Assets/ImportedModel.h"
-#include "Core/SceneRenderSettings.h"
+#include "Assets/Model/ImportedModel.h"
+#include "Core/Rendering/SceneRenderSettings.h"
 #include <array>
 #include <cstddef>
 

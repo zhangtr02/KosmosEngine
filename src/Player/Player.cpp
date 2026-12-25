@@ -1,7 +1,7 @@
 #include "Player.h"
 #include "Assets/AssetPath.h"
 #include "Runtime/Engine.h"
-#include "Runtime/ViewportCamera.h"
+#include "Runtime/Camera/ViewportCamera.h"
 
 #include <GLFW/glfw3.h>
 #include <iostream>

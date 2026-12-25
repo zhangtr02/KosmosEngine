@@ -1,8 +1,8 @@
 #pragma once
 
 #include "AssetLoader.h"
-#include "Core/CameraSettings.h"
 #include "Core/JobSystem.h"
+#include "Core/Rendering/CameraSettings.h"
 #include "Physics/PhysicsShapeCache.h"
 #include "PlaySession.h"
 #include "Renderer/Renderer.h"
@@ -60,7 +60,7 @@ class Engine
 
   private:
     JobSystem jobs_;
-    SceneUpdate sceneUpdate_{jobs_};
+    SceneUpdateContext sceneUpdate_{jobs_};
     Renderer renderer_;
     PhysicsShapeCache shapes_;
     AssetManager assets_;

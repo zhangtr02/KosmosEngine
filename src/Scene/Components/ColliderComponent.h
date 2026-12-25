@@ -1,20 +1,14 @@
 #pragma once
 
-#include "Scene/CollisionFilter.h"
-#include "Scene/PhysicsMaterial.h"
-#include <glm/vec3.hpp>
+#include "Core/Physics/ColliderGeometry.h"
+#include "Core/Physics/CollisionFilter.h"
+#include "Core/Physics/PhysicsMaterial.h"
+#include <optional>
 
 // Local dimensions. Box size and capsule height are full lengths, including the caps.
 struct ColliderComponent
 {
-    enum class Shape
-    {
-        Box,
-        Sphere,
-        Capsule,
-        Mesh
-    };
-    Shape shape = Shape::Box;
+    ColliderShape shape = ColliderShape::Box;
     glm::vec3 center{};
     glm::vec3 size{1.0f};
     float radius = 0.5f;
@@ -26,3 +20,6 @@ struct ColliderComponent
 
     bool operator==(const ColliderComponent&) const = default;
 };
+
+std::optional<ColliderGeometry> worldCollider(const ColliderComponent& collider,
+                                              const glm::mat4& world);

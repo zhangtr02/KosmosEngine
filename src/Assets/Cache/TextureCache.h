@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Assets/Processing/TextureProcessor.h"
+#include "Assets/Textures/TextureProcessing.h"
 #include "DerivedDataCache.h"
 #include <array>
 #include <mutex>

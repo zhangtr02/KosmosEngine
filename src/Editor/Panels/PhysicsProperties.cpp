@@ -1,5 +1,5 @@
+#include "Core/Physics/ColliderGeometry.h"
 #include "Editor/Editor.h"
-#include "Physics/ColliderGeometry.h"
 #include "PropertyWidgets.h"
 
 #include <algorithm>
@@ -9,9 +9,6 @@ using namespace PropertyWidgets;
 
 namespace
 {
-using Shape = ColliderComponent::Shape;
-using Type = RigidBodyComponent::Type;
-
 constexpr const char* enableHint = "Select a body type to enable physics.";
 constexpr const char* staticMeshHint = "Mesh requires Static.";
 
@@ -30,11 +27,11 @@ bool physicsOption(const char* label, bool selected, const char* disabledReason)
     return clicked && !selected;
 }
 
-const char* meshRestriction(const ModelComponent* model, Type type, bool trigger)
+const char* meshRestriction(const ModelComponent* model, BodyType type, bool trigger)
 {
     if (!model || !model->asset().scene->collisionMesh)
         return "Mesh requires a model with collision triangles.";
-    if (type != Type::Static)
+    if (type != BodyType::Static)
         return staticMeshHint;
     if (trigger)
         return "Turn off Trigger to use Mesh.";
@@ -46,18 +43,20 @@ void fitCollider(ColliderComponent& collider, const Aabb& bounds)
     collider.center = bounds.center();
     collider.size = glm::max(bounds.extent() * 2.0f, glm::vec3(0.001f));
     const auto size = collider.size;
-    const float diameter = collider.shape == Shape::Sphere ? std::max({size.x, size.y, size.z})
-                                                           : std::max(size.x, size.z);
+    const float diameter = collider.shape == ColliderShape::Sphere
+                               ? std::max({size.x, size.y, size.z})
+                               : std::max(size.x, size.z);
     collider.radius = std::max(0.001f, diameter * 0.5f);
     collider.height = std::max(size.y, 2.0f * collider.radius);
 }
 
-void drawShape(ColliderComponent& collider, const ModelComponent* model, bool character, Type type)
+void drawShape(ColliderComponent& collider, const ModelComponent* model, bool character,
+               BodyType type)
 {
     constexpr const char* names[]{"Box", "Sphere", "Capsule", "Mesh"};
     const auto& style = ImGui::GetStyle();
     const float fitWidth =
-        model && collider.shape != Shape::Mesh
+        model && collider.shape != ColliderShape::Mesh
             ? ImGui::CalcTextSize("Fit").x + 2 * style.FramePadding.x + style.ItemSpacing.x
             : 0.0f;
     ImGui::BeginDisabled(character);
@@ -66,19 +65,20 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model, bool ch
                            names[int(collider.shape)], fitWidth))
     {
         const char* meshReason = meshRestriction(model, type, collider.isTrigger);
-        for (auto shape : {Shape::Box, Shape::Sphere, Shape::Capsule, Shape::Mesh})
+        for (auto shape : {ColliderShape::Box, ColliderShape::Sphere, ColliderShape::Capsule,
+                           ColliderShape::Mesh})
             if (physicsOption(names[int(shape)], shape == collider.shape,
-                              shape == Shape::Mesh ? meshReason : nullptr))
+                              shape == ColliderShape::Mesh ? meshReason : nullptr))
             {
                 collider.shape = shape;
-                if (shape == Shape::Mesh)
+                if (shape == ColliderShape::Mesh)
                     collider.center = {};
                 else if (model)
                     fitCollider(collider, model->asset().bounds);
             }
         ImGui::EndCombo();
     }
-    if (model && collider.shape != Shape::Mesh)
+    if (model && collider.shape != ColliderShape::Mesh)
     {
         ImGui::SameLine();
         if (drawPropertyButton(
@@ -87,13 +87,13 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model, bool ch
             fitCollider(collider, model->asset().bounds);
     }
     ImGui::EndDisabled();
-    if (collider.shape == Shape::Mesh)
+    if (collider.shape == ColliderShape::Mesh)
         return;
 
     drawNumber({colliderField(collider, "Center", "Local offset from the object pivot."), 0.0f,
                 0.0f, 0.01f, "%.3f"},
                collider.center.x, 3);
-    if (collider.shape == Shape::Box)
+    if (collider.shape == ColliderShape::Box)
         drawNumber({colliderField(collider, "Size", "Full local dimensions."), 0.001f, 1e6f, 0.01f,
                     "%.3f"},
                    collider.size.x, 3);
@@ -102,7 +102,7 @@ void drawShape(ColliderComponent& collider, const ModelComponent* model, bool ch
         drawNumber(
             {colliderField(collider, "Radius", "Local radius."), 0.001f, 1e6f, 0.01f, "%.3f"},
             collider.radius);
-        if (collider.shape == Shape::Capsule)
+        if (collider.shape == ColliderShape::Capsule)
         {
             if (collider.enabled)
                 collider.height = std::max(collider.height, 2.0f * collider.radius);
@@ -203,7 +203,7 @@ void Editor::drawPhysicsProperties()
     const auto* model = scene_.tryGet<ModelComponent>(selected_);
     constexpr const char* types[]{"Static", "Dynamic", "Kinematic"};
     const bool enabled = collider && collider->enabled;
-    const auto previousType = body ? body->type : Type::Static;
+    const auto previousType = body ? body->type : BodyType::Static;
     const char* label = enabled ? types[int(previousType)] : "None";
     const char* bodyHint =
         character  ? "Characters require Kinematic."
@@ -218,12 +218,12 @@ void Editor::drawPhysicsProperties()
             dirty_ = true;
         }
         drawPropertyTooltip({"None", "Disable physics without clearing settings."});
-        for (auto type : {Type::Static, Type::Dynamic, Type::Kinematic})
+        for (auto type : {BodyType::Static, BodyType::Dynamic, BodyType::Kinematic})
         {
             const char* reason = nullptr;
-            if (collider && collider->shape == Shape::Mesh && type != Type::Static)
+            if (collider && collider->shape == ColliderShape::Mesh && type != BodyType::Static)
                 reason = staticMeshHint;
-            else if (collider && collider->isTrigger && type == Type::Dynamic)
+            else if (collider && collider->isTrigger && type == BodyType::Dynamic)
                 reason = "Turn off Trigger to use Dynamic.";
             if (!physicsOption(types[int(type)], enabled && type == previousType, reason))
                 continue;
@@ -235,7 +235,7 @@ void Editor::drawPhysicsProperties()
             }
             collider->enabled = true;
             // A collider without a rigid body is already static.
-            if (!body && type != Type::Static)
+            if (!body && type != BodyType::Static)
                 body = &scene_.add<RigidBodyComponent>(selected_);
             if (body)
                 body->type = type;
@@ -246,11 +246,11 @@ void Editor::drawPhysicsProperties()
     ImGui::EndDisabled();
     if (!collider)
         return;
-    const auto type = body ? body->type : Type::Static;
+    const auto type = body ? body->type : BodyType::Static;
     ImGui::BeginDisabled(!collider->enabled);
-    if (type == Type::Kinematic && !character)
+    if (type == BodyType::Kinematic && !character)
         dirty_ |= drawMotion(scene_, selected_);
-    if (type == Type::Dynamic)
+    if (type == BodyType::Dynamic)
     {
         const auto previous = *body;
         drawNumber({colliderField(*collider, "Mass", "Mass in kilograms."), 0.001f, 1e6f, 0.05f,
@@ -266,7 +266,7 @@ void Editor::drawPhysicsProperties()
     const auto before = *collider;
     ImGui::SeparatorText("Collider");
     drawShape(*collider, model, character != nullptr, type);
-    if (collider->enabled && collider->shape == Shape::Mesh && model)
+    if (collider->enabled && collider->shape == ColliderShape::Mesh && model)
     {
         const auto* entry = engine_.physicsShapes().find(model->asset().id);
         if (entry && entry->mesh)
@@ -294,9 +294,9 @@ void Editor::drawPhysicsProperties()
     const char* triggerReason = nullptr;
     if (character)
         triggerReason = "Characters require solid colliders.";
-    else if (collider->shape == Shape::Mesh)
+    else if (collider->shape == ColliderShape::Mesh)
         triggerReason = "Mesh cannot be a trigger.";
-    else if (type == Type::Dynamic)
+    else if (type == BodyType::Dynamic)
         triggerReason = "Dynamic bodies cannot be triggers.";
     ImGui::BeginDisabled(triggerReason != nullptr);
     drawPropertyCheckbox(

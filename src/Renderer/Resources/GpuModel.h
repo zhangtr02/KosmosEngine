@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Assets/ModelHandle.h"
+#include "Assets/Model/ModelHandle.h"
 #include "GpuGeometry.h"
 #include "GpuMaterials.h"
 #include <map>

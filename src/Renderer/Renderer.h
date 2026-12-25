@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/ImportProgress.h"
 #include "Lighting/LightClusters.h"
 #include "RenderPipeline.h"
 

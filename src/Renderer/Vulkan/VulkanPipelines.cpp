@@ -1,6 +1,6 @@
 #include "VulkanPipelines.h"
 #include "Assets/AssetPath.h"
-#include "Core/ResourcePath.h"
+#include "Core/SystemPaths.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
 #include <filesystem>

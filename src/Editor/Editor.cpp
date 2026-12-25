@@ -1,6 +1,6 @@
 #include "Editor.h"
 #include "Assets/AssetPath.h"
-#include "Core/ResourcePath.h"
+#include "Core/SystemPaths.h"
 #include "Editor/Notifications/NotificationView.h"
 #include "Scene/SceneQuery.h"
 #include "Scene/Systems/CameraSystem.h"
@@ -228,12 +228,11 @@ void Editor::createPlayer()
                      scene_.transforms().setLocal(player, pose);
 
                      auto& capsule = scene_.add<ColliderComponent>(player);
-                     capsule.shape = ColliderComponent::Shape::Capsule;
+                     capsule.shape = ColliderShape::Capsule;
                      capsule.height = 1.8f;
                      capsule.radius = 0.35f;
                      capsule.center.y = capsule.height * 0.5f;
-                     scene_.add<RigidBodyComponent>(player).type =
-                         RigidBodyComponent::Type::Kinematic;
+                     scene_.add<RigidBodyComponent>(player).type = BodyType::Kinematic;
                      scene_.add<CharacterControllerComponent>(player);
 
                      const auto camera = scene_.create("Player Camera");

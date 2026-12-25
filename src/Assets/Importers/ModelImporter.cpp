@@ -1,8 +1,8 @@
 #include "ModelImporter.h"
 #include "Core/FileIO.h"
 
-#include "FbxImporter.h"
-#include "GltfImporter.h"
+#include "Assets/Importers/Fbx/FbxImporter.h"
+#include "Assets/Importers/Gltf/GltfImporter.h"
 
 #include <stdexcept>
 

@@ -1,5 +1,5 @@
+#include "Core/Physics/ColliderGeometry.h"
 #include "Editor/Editor.h"
-#include "Physics/ColliderGeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +30,7 @@ void drawLine(const EditorViewport& view, glm::vec3 a, glm::vec3 b, ImU32 color)
 void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
                   const glm::mat4& world, const ColliderComponent& collider, ImU32 color)
 {
-    if (collider.shape == ColliderComponent::Shape::Mesh)
+    if (collider.shape == ColliderShape::Mesh)
     {
         if (const auto* model = scene.tryGet<ModelComponent>(entity))
         {
@@ -51,8 +51,7 @@ void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
         drawLine(view, center + axes * a, center + axes * b, color);
     };
 
-    using Shape = ColliderComponent::Shape;
-    if (shape->shape == Shape::Box)
+    if (shape->shape == ColliderShape::Box)
     {
         const auto half = shape->size * 0.5f;
         for (int axis = 0; axis < 3; ++axis)
@@ -81,7 +80,7 @@ void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
                 previous = next;
             }
         };
-        if (shape->shape == Shape::Sphere || shape->halfCylinder == 0)
+        if (shape->shape == ColliderShape::Sphere || shape->halfCylinder == 0)
         {
             arc({}, x, z);
             arc({}, x, y);
@@ -155,7 +154,7 @@ void drawTrace(const EditorViewport& view, const PhysicsDebug::Trace& trace)
 void Editor::drawColliderGizmo(const EditorViewport& view) const
 {
     const auto* collider = scene_.tryGet<ColliderComponent>(selected_);
-    if (!collider || !collider->enabled || collider->shape == ColliderComponent::Shape::Mesh)
+    if (!collider || !collider->enabled || collider->shape == ColliderShape::Mesh)
         return;
     auto* draw = ImGui::GetBackgroundDrawList();
     draw->PushClipRect({view.origin.x, view.origin.y},
@@ -196,20 +195,19 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
                 break;
         }
     }
-    using Type = RigidBodyComponent::Type;
     for (const auto& [entity, collider] : scene.components<ColliderComponent>())
     {
         if (!collider.enabled)
             continue;
         const auto world = transforms.world(entity);
         const auto* body = scene.tryGet<RigidBodyComponent>(entity);
-        const auto type = body ? body->type : Type::Static;
-        auto color = type == Type::Static ? green : type == Type::Dynamic ? blue : orange;
+        const auto type = body ? body->type : BodyType::Static;
+        auto color = type == BodyType::Static ? green : type == BodyType::Dynamic ? blue : orange;
         if (collider.isTrigger)
             color = play && play->physics().isTriggerActive(entity) ? yellow : purple;
         if (play)
         {
-            if (collider.shape == ColliderComponent::Shape::Mesh)
+            if (collider.shape == ColliderShape::Mesh)
             {
                 if (!probe || probe->entity != entity)
                     continue;

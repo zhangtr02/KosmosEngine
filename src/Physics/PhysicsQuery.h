@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ColliderGeometry.h"
+#include "Core/Physics/ColliderGeometry.h"
 #include "Math/Ray.h"
 #include "Scene/Entity.h"
 

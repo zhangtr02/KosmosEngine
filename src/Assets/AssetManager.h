@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ModelAsset.h"
+#include "Assets/Model/ModelAsset.h"
 #include <functional>
 #include <utility>
 

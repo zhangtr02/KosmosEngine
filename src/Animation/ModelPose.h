@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Assets/ModelScene.h"
+#include "Assets/Model/ModelScene.h"
 
 struct ModelPose
 {

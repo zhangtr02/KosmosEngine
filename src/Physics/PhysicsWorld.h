@@ -1,11 +1,12 @@
 #pragma once
 
-#include "ColliderGeometry.h"
+#include "Core/Physics/ColliderGeometry.h"
+#include "Core/Physics/PhysicsBody.h"
 #include "PhysicsEvent.h"
 #include "PhysicsQuery.h"
-#include "Scene/Components/RigidBodyComponent.h"
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 struct PhysicsMesh;
@@ -17,15 +18,14 @@ class PhysicsWorld
     struct Body
     {
         uint32_t id;
-        RigidBodyComponent::Type type;
+        BodyType type;
     };
 
     static constexpr float gravity = 9.81f;
     explicit PhysicsWorld(uint32_t capacity);
     ~PhysicsWorld();
-    Body createBody(Entity entity, const RigidBodyComponent& settings,
-                    const ColliderGeometry& collider, const ColliderComponent& component,
-                    const PhysicsMesh* mesh = nullptr);
+    Body createBody(Entity entity, const PhysicsBodySettings& settings,
+                    const ColliderGeometry& collider, const PhysicsMesh* mesh = nullptr);
     std::vector<glm::vec3> nearbyTriangles(Body body, glm::vec3 center, float radius) const;
     void removeBody(Body body);
     void setStaticPose(Body body, const BodyPose& pose);

@@ -1,14 +1,10 @@
 #pragma once
 
+#include "Core/Physics/PhysicsBody.h"
+
 struct RigidBodyComponent
 {
-    enum class Type
-    {
-        Static,
-        Dynamic,
-        Kinematic
-    };
-    Type type = Type::Static;
+    BodyType type = BodyType::Static;
     float mass = 1.0f; // Kilograms, dynamic bodies only.
     bool continuousCollision = false;
 

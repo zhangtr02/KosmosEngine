@@ -21,9 +21,14 @@ add_library(KosmosCore STATIC
     src/Core/BinaryArchive.h
     src/Core/FileIO.cpp src/Core/FileIO.h
     src/Core/JobSystem.cpp src/Core/JobSystem.h
-    src/Core/ResourcePath.cpp src/Core/ResourcePath.h
-    src/Core/CameraSettings.h
-    src/Core/SceneRenderSettings.h
+    src/Core/SceneTimings.h
+    src/Core/SystemPaths.cpp src/Core/SystemPaths.h
+    src/Core/Physics/ColliderGeometry.h
+    src/Core/Physics/CollisionFilter.h
+    src/Core/Physics/PhysicsBody.h
+    src/Core/Physics/PhysicsMaterial.h
+    src/Core/Rendering/CameraSettings.h
+    src/Core/Rendering/SceneRenderSettings.h
 )
 target_include_directories(KosmosCore PUBLIC src)
 target_compile_features(KosmosCore PUBLIC cxx_std_20)
@@ -46,35 +51,44 @@ add_library(KosmosMath STATIC
 target_link_libraries(KosmosMath PUBLIC KosmosCore)
 
 add_library(KosmosAssets STATIC
+    src/Assets/AssetManager.cpp src/Assets/AssetManager.h
+    src/Assets/AssetPath.h
     src/Assets/CookedFile.cpp src/Assets/CookedFile.h
-    src/Assets/AnimationClip.h
+    src/Assets/ImportProgress.h
     src/Assets/Cache/CacheKey.cpp src/Assets/Cache/CacheKey.h
     src/Assets/Cache/DerivedDataCache.cpp src/Assets/Cache/DerivedDataCache.h
     src/Assets/Cache/ModelCache.cpp src/Assets/Cache/ModelCache.h
     src/Assets/Cache/TextureCache.cpp src/Assets/Cache/TextureCache.h
-    src/Assets/CollisionMesh.cpp src/Assets/CollisionMesh.h
-    src/Assets/AssetManager.cpp src/Assets/AssetManager.h
-    src/Assets/AssetPath.h
     src/Assets/Importers/AssetDependencies.h
-    src/Assets/Importers/CgltfAdapter.cpp src/Assets/Importers/CgltfAdapter.h
-    src/Assets/Importers/FbxImporter.cpp src/Assets/Importers/FbxImporter.h
-    src/Assets/Importers/GltfData.cpp src/Assets/Importers/GltfData.h
-    src/Assets/Importers/GltfImporter.cpp src/Assets/Importers/GltfImporter.h
     src/Assets/Importers/ModelImporter.cpp src/Assets/Importers/ModelImporter.h
-    src/Assets/Material.h
-    src/Assets/ModelAsset.h
-    src/Assets/ImportedModel.cpp src/Assets/ImportedModel.h
-    src/Assets/ModelSerializer.cpp src/Assets/ModelSerializer.h
-    src/Assets/TextureData.cpp src/Assets/TextureData.h
-    src/Assets/Processing/TextureProcessor.cpp src/Assets/Processing/TextureProcessor.h
-    src/Assets/Processing/TextureCompressor.cpp src/Assets/Processing/TextureCompressor.h
-    src/Assets/TextureSerializer.cpp src/Assets/TextureSerializer.h
-    src/Assets/ModelHandle.h
-    src/Assets/ModelScene.cpp src/Assets/ModelScene.h
-    src/Assets/Processing/TangentGenerator.cpp src/Assets/Processing/TangentGenerator.h
-    src/Assets/Processing/TextureDecoder.cpp src/Assets/Processing/TextureDecoder.h
-    src/Assets/Processing/TextureLoader.cpp src/Assets/Processing/TextureLoader.h
-    3rdparty/stb_image.cpp 3rdparty/ufbx/ufbx.c)
+    src/Assets/Importers/Fbx/FbxAnimation.cpp
+    src/Assets/Importers/Fbx/FbxGeometry.cpp
+    src/Assets/Importers/Fbx/FbxImporter.cpp src/Assets/Importers/Fbx/FbxImporter.h
+    src/Assets/Importers/Fbx/FbxMaterials.cpp
+    src/Assets/Importers/Gltf/CgltfAdapter.cpp src/Assets/Importers/Gltf/CgltfAdapter.h
+    src/Assets/Importers/Gltf/GltfAnimation.cpp
+    src/Assets/Importers/Gltf/GltfData.cpp src/Assets/Importers/Gltf/GltfData.h
+    src/Assets/Importers/Gltf/GltfGeometry.cpp
+    src/Assets/Importers/Gltf/GltfImporter.cpp src/Assets/Importers/Gltf/GltfImporter.h
+    src/Assets/Importers/Gltf/GltfMaterials.cpp
+    src/Assets/Model/AnimationClip.h
+    src/Assets/Model/CollisionMesh.cpp src/Assets/Model/CollisionMesh.h
+    src/Assets/Model/ImportedModel.cpp src/Assets/Model/ImportedModel.h
+    src/Assets/Model/Material.h
+    src/Assets/Model/ModelAsset.h
+    src/Assets/Model/ModelHandle.h
+    src/Assets/Model/ModelScene.cpp src/Assets/Model/ModelScene.h
+    src/Assets/Model/ModelSerializer.cpp src/Assets/Model/ModelSerializer.h
+    src/Assets/Model/TangentGenerator.cpp src/Assets/Model/TangentGenerator.h
+    src/Assets/Textures/TextureCompressor.cpp src/Assets/Textures/TextureCompressor.h
+    src/Assets/Textures/TextureData.cpp src/Assets/Textures/TextureData.h
+    src/Assets/Textures/TextureDecoder.cpp src/Assets/Textures/TextureDecoder.h
+    src/Assets/Textures/TextureLoader.cpp src/Assets/Textures/TextureLoader.h
+    src/Assets/Textures/TextureProcessing.cpp src/Assets/Textures/TextureProcessing.h
+    src/Assets/Textures/TextureSerializer.cpp src/Assets/Textures/TextureSerializer.h
+    src/Assets/Textures/TextureSource.h
+    3rdparty/stb_image.cpp 3rdparty/ufbx/ufbx.c
+)
 target_include_directories(KosmosAssets SYSTEM PRIVATE ${Stb_INCLUDE_DIR} ${CGLTF_INCLUDE_DIR}
     3rdparty/ufbx)
 target_compile_features(KosmosAssets PRIVATE c_std_99)
@@ -96,24 +110,22 @@ add_library(KosmosInput STATIC
 target_link_libraries(KosmosInput PUBLIC KosmosCore PRIVATE glfw)
 
 add_library(KosmosScene STATIC
-    src/Scene/Components/CameraComponent.h
-    src/Scene/Components/CameraControllerComponent.h
-    src/Scene/Components/CharacterControllerComponent.h
-    src/Scene/Components/ColliderComponent.h
-    src/Scene/Components/LightComponent.h
-    src/Scene/Components/ModelComponent.h
-    src/Scene/Components/MotionComponent.h
-    src/Scene/Components/RigidBodyComponent.h
-    src/Scene/Components/TransformComponent.h
-    src/Scene/CollisionFilter.h
     src/Scene/ComponentMap.h
     src/Scene/EditorCameraState.h
-    src/Scene/PhysicsMaterial.h
     src/Scene/Entity.h
     src/Scene/EntityManager.cpp src/Scene/EntityManager.h
     src/Scene/Scene.cpp src/Scene/Scene.h
     src/Scene/SceneQuery.cpp src/Scene/SceneQuery.h
     src/Scene/SceneSerializer.cpp src/Scene/SceneSerializer.h
+    src/Scene/Components/CameraComponent.h
+    src/Scene/Components/CameraControllerComponent.h
+    src/Scene/Components/CharacterControllerComponent.h
+    src/Scene/Components/ColliderComponent.cpp src/Scene/Components/ColliderComponent.h
+    src/Scene/Components/LightComponent.h
+    src/Scene/Components/ModelComponent.h
+    src/Scene/Components/MotionComponent.h
+    src/Scene/Components/RigidBodyComponent.h
+    src/Scene/Components/TransformComponent.h
     src/Scene/Systems/AnimationSystem.cpp src/Scene/Systems/AnimationSystem.h
     src/Scene/Systems/CameraSystem.cpp src/Scene/Systems/CameraSystem.h
     src/Scene/Systems/TransformSystem.cpp src/Scene/Systems/TransformSystem.h
@@ -121,15 +133,14 @@ add_library(KosmosScene STATIC
 target_link_libraries(KosmosScene PUBLIC KosmosAnimation PRIVATE nlohmann_json::nlohmann_json)
 
 add_library(KosmosPhysics STATIC
-    src/Physics/ColliderGeometry.cpp src/Physics/ColliderGeometry.h
-    src/Physics/JoltContactListener.h
-    src/Physics/JoltLayers.h
-    src/Physics/JoltMesh.h
     src/Physics/MeshCooker.cpp src/Physics/MeshCooker.h
-    src/Physics/PhysicsShapeCache.cpp src/Physics/PhysicsShapeCache.h
     src/Physics/PhysicsEvent.h
     src/Physics/PhysicsQuery.h
+    src/Physics/PhysicsShapeCache.cpp src/Physics/PhysicsShapeCache.h
     src/Physics/PhysicsWorld.cpp src/Physics/PhysicsWorld.h
+    src/Physics/Jolt/JoltContactListener.h
+    src/Physics/Jolt/JoltLayers.h
+    src/Physics/Jolt/JoltMesh.h
 )
 target_link_libraries(KosmosPhysics PUBLIC KosmosScene PRIVATE Jolt::Jolt)
 
@@ -180,25 +191,25 @@ target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVA
 
 add_library(KosmosRuntime STATIC
     src/Runtime/Application.cpp src/Runtime/Application.h
-    src/Runtime/ViewportCamera.cpp src/Runtime/ViewportCamera.h
     src/Runtime/AssetLoader.cpp src/Runtime/AssetLoader.h
-    src/Runtime/CameraControllerSystem.cpp src/Runtime/CameraControllerSystem.h
-    src/Runtime/CharacterController.cpp src/Runtime/CharacterController.h
-    src/Runtime/CharacterSystem.cpp src/Runtime/CharacterSystem.h
     src/Runtime/Engine.cpp src/Runtime/Engine.h
-    src/Runtime/FreeFlightController.cpp src/Runtime/FreeFlightController.h
-    src/Runtime/PhysicsSystem.cpp src/Runtime/PhysicsSystem.h
-    src/Runtime/MotionSystem.cpp src/Runtime/MotionSystem.h
     src/Runtime/PlaySession.cpp src/Runtime/PlaySession.h
-    src/Runtime/TransformInterpolation.cpp src/Runtime/TransformInterpolation.h
+    src/Runtime/Camera/CameraControllerSystem.cpp src/Runtime/Camera/CameraControllerSystem.h
+    src/Runtime/Camera/FreeFlightController.cpp src/Runtime/Camera/FreeFlightController.h
+    src/Runtime/Camera/ViewportCamera.cpp src/Runtime/Camera/ViewportCamera.h
+    src/Runtime/Simulation/CharacterController.cpp src/Runtime/Simulation/CharacterController.h
+    src/Runtime/Simulation/CharacterSystem.cpp src/Runtime/Simulation/CharacterSystem.h
+    src/Runtime/Simulation/MotionSystem.cpp src/Runtime/Simulation/MotionSystem.h
+    src/Runtime/Simulation/PhysicsSystem.cpp src/Runtime/Simulation/PhysicsSystem.h
+    src/Runtime/Simulation/TransformInterpolation.cpp src/Runtime/Simulation/TransformInterpolation.h
 )
 target_link_libraries(KosmosRuntime PUBLIC KosmosProject KosmosInput KosmosScene KosmosPhysics KosmosRenderer PRIVATE glfw)
 
 set(KOSMOS_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 add_library(KosmosCooking STATIC
-    src/Assets/Cooking/AssetCooker.cpp src/Assets/Cooking/AssetCooker.h
+    src/Cooking/AssetCooker.cpp src/Cooking/AssetCooker.h
 )
-target_link_libraries(KosmosCooking PUBLIC KosmosProject PRIVATE KosmosPhysics)
+target_link_libraries(KosmosCooking PUBLIC KosmosProject PRIVATE KosmosAssets KosmosScene KosmosPhysics)
 
 add_executable(KosmosCooker src/Cooker/main.cpp)
 target_link_libraries(KosmosCooker PRIVATE KosmosCooking)

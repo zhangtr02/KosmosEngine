@@ -6,8 +6,8 @@
 #include "Editor/PlayerProcess.h"
 #include "Input/GlfwInput.h"
 #include "Runtime/Engine.h"
-#include "Runtime/FreeFlightController.h"
-#include "Runtime/ViewportCamera.h"
+#include "Runtime/Camera/FreeFlightController.h"
+#include "Runtime/Camera/ViewportCamera.h"
 
 #include <filesystem>
 #include <functional>

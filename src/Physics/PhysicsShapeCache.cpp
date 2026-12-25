@@ -1,6 +1,6 @@
 #include "PhysicsShapeCache.h"
 #include "Core/JobSystem.h"
-#include "JoltMesh.h"
+#include "Physics/Jolt/JoltMesh.h"
 #include "MeshCooker.h"
 #include <chrono>
 #include <iostream>

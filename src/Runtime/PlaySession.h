@@ -1,12 +1,12 @@
 #pragma once
 
-#include "CameraControllerSystem.h"
-#include "CharacterSystem.h"
 #include "Input/Input.h"
-#include "MotionSystem.h"
-#include "PhysicsSystem.h"
+#include "Runtime/Camera/CameraControllerSystem.h"
+#include "Runtime/Simulation/CharacterSystem.h"
+#include "Runtime/Simulation/MotionSystem.h"
+#include "Runtime/Simulation/PhysicsSystem.h"
+#include "Runtime/Simulation/TransformInterpolation.h"
 #include "Scene/Scene.h"
-#include "TransformInterpolation.h"
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -15,7 +15,7 @@
 class PlaySession
 {
   public:
-    PlaySession(const Scene& source, const CameraView& fallback, SceneUpdate& update,
+    PlaySession(const Scene& source, const CameraView& fallback, SceneUpdateContext& update,
                 const PhysicsShapeCache* shapes = nullptr);
     Scene& scene() { return scene_; }
     const Scene& scene() const { return scene_; }
@@ -49,7 +49,7 @@ class PlaySession
     void tick(const BeforePhysics& beforePhysics);
     void releaseInput();
 
-    SceneUpdate& sceneUpdate_;
+    SceneUpdateContext& sceneUpdate_;
     Scene scene_;
     PhysicsSystem physics_;
     std::vector<PhysicsEvent> events_;

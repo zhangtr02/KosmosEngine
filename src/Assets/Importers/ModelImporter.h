@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Assets/ImportedModel.h"
+#include "Assets/ImportProgress.h"
+#include "Assets/Model/ImportedModel.h"
 
 class AssetDependencies;
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/SceneRenderSettings.h"
+#include "Core/Rendering/SceneRenderSettings.h"
 #include <cstdint>
 #include <vector>
 

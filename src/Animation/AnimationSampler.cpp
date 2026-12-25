@@ -129,7 +129,7 @@ void evaluatePose(const ModelScene& scene, const AnimationClip& clip, float time
 
     pose.bounds = {};
     // Morph displacements are applied in mesh space, before skinning.
-    const auto morphBounds = [&](Aabb bounds, const SceneNode& node)
+    const auto morphBounds = [&](Aabb bounds, const ModelNode& node)
     {
         for (size_t target = 0; target < node.morphBounds.size(); ++target)
         {

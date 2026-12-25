@@ -33,6 +33,27 @@ void Scene::destroy(Entity entity)
     entities_.destroy(entity);
 }
 
+void Scene::validateCameraController(Entity entity) const
+{
+    if (!tryGet<CameraComponent>(entity))
+        throw std::invalid_argument("Camera controller requires a camera");
+}
+
+void Scene::validateRigidBody(Entity entity) const
+{
+    if (!tryGet<ColliderComponent>(entity))
+        throw std::invalid_argument("Rigid body requires a collider");
+}
+
+void Scene::validateCharacterController(Entity entity) const
+{
+    const auto* body = tryGet<RigidBodyComponent>(entity);
+    const auto* collider = tryGet<ColliderComponent>(entity);
+    if (!body || body->type != BodyType::Kinematic || !collider || !collider->enabled ||
+        collider->shape != ColliderShape::Capsule || collider->isTrigger)
+        throw std::invalid_argument("Character requires an enabled solid kinematic capsule");
+}
+
 bool Scene::setMainCamera(Entity entity)
 {
     if (entity && !tryGet<CameraComponent>(entity))
@@ -41,7 +62,7 @@ bool Scene::setMainCamera(Entity entity)
     return true;
 }
 
-void Scene::update(float deltaTime, SceneUpdate& frame)
+void Scene::update(float deltaTime, SceneUpdateContext& frame)
 {
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::duration<double, std::milli>;

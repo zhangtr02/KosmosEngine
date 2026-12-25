@@ -1,5 +1,5 @@
 #include "PlayerProcess.h"
-#include "Core/ResourcePath.h"
+#include "Core/SystemPaths.h"
 
 #include <stdexcept>
 #include <system_error>

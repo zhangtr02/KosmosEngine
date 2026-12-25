@@ -190,9 +190,9 @@ RigidBodyComponent readRigidBody(const Json& data)
     RigidBodyComponent body;
     const auto type = data.at("type").get<std::string>();
     if (type == "dynamic")
-        body.type = RigidBodyComponent::Type::Dynamic;
+        body.type = BodyType::Dynamic;
     else if (type == "kinematic")
-        body.type = RigidBodyComponent::Type::Kinematic;
+        body.type = BodyType::Kinematic;
     else if (type != "static")
         throw std::runtime_error("Unknown rigid body type: " + type);
     readSetting(data, "mass", body.mass, 0.001f, 1e6f);
@@ -233,13 +233,12 @@ ColliderComponent readCollider(const Json& item)
     {
         if (!item.contains("model") || collider.isTrigger)
             throw std::runtime_error("Mesh collider requires a model and cannot be a trigger");
-        collider.shape = ColliderComponent::Shape::Mesh;
+        collider.shape = ColliderShape::Mesh;
         collider.center = {};
     }
     else if (shape == "sphere" || shape == "capsule")
     {
-        collider.shape = shape == "sphere" ? ColliderComponent::Shape::Sphere
-                                           : ColliderComponent::Shape::Capsule;
+        collider.shape = shape == "sphere" ? ColliderShape::Sphere : ColliderShape::Capsule;
         readSetting(data, "radius", collider.radius, 0.001f);
         if (shape == "capsule")
         {
@@ -254,10 +253,9 @@ ColliderComponent readCollider(const Json& item)
 
 Json describeRigidBody(const RigidBodyComponent& body)
 {
-    using Type = RigidBodyComponent::Type;
-    const auto type = body.type == Type::Dynamic     ? "dynamic"
-                      : body.type == Type::Kinematic ? "kinematic"
-                                                     : "static";
+    const auto type = body.type == BodyType::Dynamic     ? "dynamic"
+                      : body.type == BodyType::Kinematic ? "kinematic"
+                                                         : "static";
     Json result{{"type", type}, {"mass", body.mass}};
     if (body.continuousCollision)
         result["ccd"] = true;
@@ -266,28 +264,27 @@ Json describeRigidBody(const RigidBodyComponent& body)
 
 Json describeCollider(const ColliderComponent& collider)
 {
-    using Shape = ColliderComponent::Shape;
-    const auto shape = collider.shape == Shape::Mesh      ? "mesh"
-                       : collider.shape == Shape::Box     ? "box"
-                       : collider.shape == Shape::Capsule ? "capsule"
-                                                          : "sphere";
+    const auto shape = collider.shape == ColliderShape::Mesh      ? "mesh"
+                       : collider.shape == ColliderShape::Box     ? "box"
+                       : collider.shape == ColliderShape::Capsule ? "capsule"
+                                                                  : "sphere";
     const auto center = collider.center;
     Json data{{"shape", shape}};
     if (!collider.enabled)
         data["enabled"] = false;
-    if (collider.shape != Shape::Mesh)
+    if (collider.shape != ColliderShape::Mesh)
         data["center"] = {center.x, center.y, center.z};
     data["isTrigger"] = collider.isTrigger;
     data["layer"] = collider.filter.layer;
     data["mask"] = collider.filter.mask;
     data["material"] = {{"friction", collider.material.friction},
                         {"restitution", collider.material.restitution}};
-    if (collider.shape == Shape::Box)
+    if (collider.shape == ColliderShape::Box)
         data["size"] = {collider.size.x, collider.size.y, collider.size.z};
-    else if (collider.shape != Shape::Mesh)
+    else if (collider.shape != ColliderShape::Mesh)
     {
         data["radius"] = collider.radius;
-        if (collider.shape == Shape::Capsule)
+        if (collider.shape == ColliderShape::Capsule)
             data["height"] = collider.height;
     }
     return data;
@@ -524,10 +521,9 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
         {
             const auto body = readRigidBody(section(item, "rigidBody"));
             const auto* collider = scene.tryGet<ColliderComponent>(entity);
-            if (collider && collider->shape == ColliderComponent::Shape::Mesh &&
-                body.type != RigidBodyComponent::Type::Static)
+            if (collider && collider->shape == ColliderShape::Mesh && body.type != BodyType::Static)
                 throw std::runtime_error("Mesh collider must be static: " + name);
-            if (collider && collider->isTrigger && body.type == RigidBodyComponent::Type::Dynamic)
+            if (collider && collider->isTrigger && body.type == BodyType::Dynamic)
                 throw std::runtime_error("Dynamic body cannot be a trigger: " + name);
             scene.add<RigidBodyComponent>(entity, body);
         }
@@ -577,8 +573,8 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
     return result;
 }
 
-void SceneSerializer::stage(const fs::path& source, const fs::path& destination,
-                            const RemapModel& remap)
+void SceneSerializer::writeRemappedScene(const fs::path& source, const fs::path& destination,
+                                         const RemapModel& remap)
 {
     auto document = readDocument(source);
     for (auto& item : document.at("entities"))
@@ -588,7 +584,7 @@ void SceneSerializer::stage(const fs::path& source, const fs::path& destination,
         const auto collider = item.contains("collider") ? readCollider(item) : ColliderComponent{};
         auto& ref = item.at("model");
         ref = remap(ref.get<std::string>(),
-                    collider.enabled && collider.shape == ColliderComponent::Shape::Mesh);
+                    collider.enabled && collider.shape == ColliderShape::Mesh);
     }
     writeTextFile(destination, document.dump() + "\n");
 }

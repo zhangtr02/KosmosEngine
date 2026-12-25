@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Assets/Cache/DerivedDataCache.h"
-#include "Assets/ModelHandle.h"
+#include "Assets/Model/ModelHandle.h"
 #include <future>
 #include <map>
 #include <string>

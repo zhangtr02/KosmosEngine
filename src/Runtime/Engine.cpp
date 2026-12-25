@@ -1,7 +1,7 @@
 #include "Engine.h"
 #include "Renderer/Scene/RenderScene.h"
+#include "Runtime/Simulation/TransformInterpolation.h"
 #include "Scene/Systems/CameraSystem.h"
-#include "TransformInterpolation.h"
 #include <GLFW/glfw3.h>
 #include <utility>
 
@@ -85,7 +85,7 @@ PhysicsPreparation Engine::preparePhysics()
     shapes_.poll();
     for (const auto& [entity, collider] : scene_.components<ColliderComponent>())
     {
-        if (!collider.enabled || collider.shape != ColliderComponent::Shape::Mesh)
+        if (!collider.enabled || collider.shape != ColliderShape::Mesh)
             continue;
         const auto* model = scene_.tryGet<ModelComponent>(entity);
         if (!model)

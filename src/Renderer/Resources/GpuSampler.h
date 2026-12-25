@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Assets/Material.h"
+#include "Assets/Model/Material.h"
 #include "Renderer/Vulkan/VulkanContext.h"
 #include <vector>
 

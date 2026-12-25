@@ -1,6 +1,6 @@
 #include "Renderer.h"
-#include "Assets/Processing/TextureDecoder.h"
-#include "Assets/Processing/TextureLoader.h"
+#include "Assets/Textures/TextureDecoder.h"
+#include "Assets/Textures/TextureLoader.h"
 #include "Lighting/SphericalHarmonics.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>

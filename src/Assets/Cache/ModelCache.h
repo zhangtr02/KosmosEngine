@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Assets/ImportedModel.h"
+#include "Assets/ImportProgress.h"
+#include "Assets/Model/ImportedModel.h"
 #include "DerivedDataCache.h"
 
 // One batch on the import worker. The caller publishes stats on the main thread.

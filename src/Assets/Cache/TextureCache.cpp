@@ -1,7 +1,7 @@
 #include "TextureCache.h"
-#include "Assets/ImportedModel.h"
-#include "Assets/Processing/TextureDecoder.h"
-#include "Assets/TextureSerializer.h"
+#include "Assets/Textures/TextureSource.h"
+#include "Assets/Textures/TextureDecoder.h"
+#include "Assets/Textures/TextureSerializer.h"
 #include <bit>
 #include <iostream>
 

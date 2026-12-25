@@ -1,5 +1,5 @@
 #include "PhysicsDebug.h"
-#include "Runtime/PhysicsSystem.h"
+#include "Runtime/Simulation/PhysicsSystem.h"
 
 void PhysicsDebug::applyPending(PhysicsSystem& physics, Entity exclude)
 {

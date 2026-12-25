@@ -1,7 +1,7 @@
 #include "ModelCache.h"
 #include "Assets/Importers/AssetDependencies.h"
 #include "Assets/Importers/ModelImporter.h"
-#include "Assets/ModelSerializer.h"
+#include "Assets/Model/ModelSerializer.h"
 
 #include <chrono>
 #include <fstream>

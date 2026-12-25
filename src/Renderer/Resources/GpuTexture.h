@@ -1,7 +1,8 @@
 #pragma once
 
 #include "Assets/Cache/CacheKey.h"
-#include "Assets/ImportedModel.h"
+#include "Assets/ImportProgress.h"
+#include "Assets/Model/ImportedModel.h"
 #include "Renderer/Vulkan/VulkanContext.h"
 #include <map>
 #include <memory>

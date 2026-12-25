@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/CameraSettings.h"
+#include "Core/Rendering/CameraSettings.h"
 #include "Scene/Entity.h"
 #include <glm/mat3x3.hpp>
 #include <optional>
