@@ -1,5 +1,6 @@
 #include "ModelSerializer.h"
 #include "AssetPath.h"
+#include "CookedFile.h"
 #include "Core/BinaryArchive.h"
 #include <cstring>
 #include <span>
@@ -14,7 +15,9 @@ void require(bool valid)
         throw std::runtime_error("Invalid cached model");
 }
 
-template <class Archive> void serialize(Archive& ar, ImportedModel& m, const fs::path& source)
+template <class Archive>
+void serialize(Archive& ar, ImportedModel& m, const fs::path& source,
+               ModelSerializer::Format format)
 {
     const auto directory = source.parent_path();
     ar(m.bounds, m.morphDeltas, m.advancedUvs, m.instanceTransforms);
@@ -43,6 +46,9 @@ template <class Archive> void serialize(Archive& ar, ImportedModel& m, const fs:
             }
         }
         ar(path);
+        // Cooked environment faces are embedded raw RGBD. Never reopen a source file here.
+        if (format == ModelSerializer::Format::Cooked)
+            require(path.empty() && t.encoding == TextureEncoding::Rgba8);
         if constexpr (Archive::reading)
         {
             if (!path.empty())
@@ -53,6 +59,8 @@ template <class Archive> void serialize(Archive& ar, ImportedModel& m, const fs:
         }
         uint64_t size = t.embedded.size;
         ar(size);
+        if (format == ModelSerializer::Format::Cooked)
+            require(size > 0);
         if (!size)
             return;
         if constexpr (Archive::reading)
@@ -65,7 +73,24 @@ template <class Archive> void serialize(Archive& ar, ImportedModel& m, const fs:
         else
             ar.append(t.embedded.data.get(), size);
     };
-    ar.sequence(m.textures, texture);
+    if (format == ModelSerializer::Format::Cache)
+        ar.sequence(m.textures, texture);
+    else
+        ar.sequence(m.textures,
+                    [&](TextureSource& t)
+                    {
+                        // Only the sampling metadata and a payload ID survive the cook.
+                        std::string id;
+                        if constexpr (!Archive::reading)
+                            id = pathUtf8(t.path);
+                        ar(t.srgb, t.flatNormal, id);
+                        if constexpr (Archive::reading)
+                            if (!id.empty())
+                            {
+                                t.encoding = TextureEncoding::Cooked;
+                                t.path = CookedFile::path(directory.parent_path() / "Textures", id);
+                            }
+                    });
     ar(m.materials);
     ar.optional(m.environment,
                 [&](EnvironmentSource& env)
@@ -78,11 +103,12 @@ template <class Archive> void serialize(Archive& ar, ImportedModel& m, const fs:
                                         texture(face);
                                 });
                 });
-    ar.optional(m.xmp,
-                [&](XmpMetadata& xmp)
-                {
-                    ar(xmp.title, xmp.author, xmp.description);
-                });
+    if (format == ModelSerializer::Format::Cache)
+        ar.optional(m.xmp,
+                    [&](XmpMetadata& xmp)
+                    {
+                        ar(xmp.title, xmp.author, xmp.description);
+                    });
 
     auto& s = m.scene;
     ar(s.restWorld, s.restVisibility, s.restJoints, s.restWeights, s.restMaterials,
@@ -165,19 +191,21 @@ void validate(const ImportedModel& m)
 }
 } // namespace
 
-std::string ModelSerializer::encode(ImportedModel& model, const fs::path& source)
+std::string ModelSerializer::encode(ImportedModel& model, const fs::path& source,
+                                    ModelSerializer::Format format)
 {
     std::string data;
     BinaryWriter writer(data);
-    serialize(writer, model, source);
+    serialize(writer, model, source, format);
     return data;
 }
 
-ImportedModel ModelSerializer::decode(std::string_view bytes, const fs::path& source)
+ImportedModel ModelSerializer::decode(std::string_view bytes, const fs::path& source,
+                                      ModelSerializer::Format format)
 {
     ImportedModel model;
     BinaryReader reader(bytes);
-    serialize(reader, model, source);
+    serialize(reader, model, source, format);
     require(reader.finished());
     validate(model);
     return model;

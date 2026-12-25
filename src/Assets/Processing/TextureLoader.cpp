@@ -1,4 +1,6 @@
 #include "TextureLoader.h"
+#include "Assets/CookedFile.h"
+#include "Assets/TextureSerializer.h"
 #include <algorithm>
 #include <array>
 #include <condition_variable>
@@ -12,14 +14,38 @@ void TextureLoader::load(std::span<const TextureSource> sources,
                          uint32_t maxDimension, const ImportProgress& progress,
                          const Consumer& consume)
 {
-    const auto settings = textureSettings(sources, materials, supportsBC);
+    const bool cooked = std::ranges::any_of(sources,
+                                            [](const TextureSource& s)
+                                            {
+                                                return s.encoding == TextureEncoding::Cooked;
+                                            });
+    if (cooked && !supportsBC)
+        throw std::runtime_error("Cooked textures require Vulkan BC support");
+    const auto settings = cooked ? std::vector<TextureBuildSettings>{}
+                                 : textureSettings(sources, materials, supportsBC);
     const auto decode = [&](size_t index)
     {
-        return cache_.load(sources[index], settings[index], maxDimension);
+        if (!cooked)
+            return cache_.load(sources[index], settings[index], maxDimension);
+        const auto& source = sources[index];
+        TextureData texture;
+        if (source.hasImage())
+        {
+            auto data =
+                CookedFile::read(source.path, TextureSerializer::version,
+                                 TextureSerializer::maxPixelBytes + TextureSerializer::headerBytes);
+            texture = TextureSerializer::decode(std::move(data), maxDimension);
+        }
+        return TextureCache::Result{std::move(texture), TextureCache::Status::Bypass};
     };
     // Only the consumer updates batch counters, never the concurrent decoders.
     const auto deliver = [&](size_t index, const TextureCache::Result& result)
     {
+        if (cooked)
+        {
+            consume(index, result.texture);
+            return;
+        }
         using Status = TextureCache::Status;
         if (result.status == Status::Hit)
             ++stats_.hits;

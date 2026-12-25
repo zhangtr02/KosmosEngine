@@ -422,6 +422,20 @@ Json describe(const Scene& scene, Entity entity, const SceneSerializer::ModelPat
                                     {"boostMultiplier", controller->boostMultiplier}};
     return item;
 }
+Json readDocument(const fs::path& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        throw std::runtime_error("Cannot read scene " + pathUtf8(path));
+    auto document = Json::parse(input);
+    if (readIndex(document.at("version")) != version)
+        throw std::runtime_error("Unsupported scene version");
+    const auto& entries = document.at("entities");
+    if (!entries.is_array())
+        throw std::runtime_error("Expected an array of scene entities");
+
+    return document;
+}
 } // namespace
 
 void SceneSerializer::save(const Scene& scene, const EditorCameraState& editorCamera,
@@ -445,15 +459,8 @@ void SceneSerializer::save(const Scene& scene, const EditorCameraState& editorCa
 SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loadModel,
                                     const SceneRenderSettings& defaults)
 {
-    std::ifstream input(path, std::ios::binary);
-    if (!input)
-        throw std::runtime_error("Cannot read scene " + pathUtf8(path));
-    const auto document = Json::parse(input);
-    if (readIndex(document.at("version")) != version)
-        throw std::runtime_error("Unsupported scene version");
+    const auto document = readDocument(path);
     const auto& entries = document.at("entities");
-    if (!entries.is_array())
-        throw std::runtime_error("Expected an array of scene entities");
 
     SceneDocument result{Scene(defaults), {}};
     readSettings(document, result);
@@ -568,4 +575,20 @@ SceneDocument SceneSerializer::load(const fs::path& path, const ModelLoader& loa
     for (const auto& [id, entity] : entities)
         checkTransform(scene.transforms().world(entity));
     return result;
+}
+
+void SceneSerializer::stage(const fs::path& source, const fs::path& destination,
+                            const RemapModel& remap)
+{
+    auto document = readDocument(source);
+    for (auto& item : document.at("entities"))
+    {
+        if (!item.contains("model"))
+            continue;
+        const auto collider = item.contains("collider") ? readCollider(item) : ColliderComponent{};
+        auto& ref = item.at("model");
+        ref = remap(ref.get<std::string>(),
+                    collider.enabled && collider.shape == ColliderComponent::Shape::Mesh);
+    }
+    writeTextFile(destination, document.dump() + "\n");
 }

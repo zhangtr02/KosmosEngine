@@ -11,7 +11,8 @@ int main(int argc, char** argv)
     namespace fs = std::filesystem;
     if (argc != 2 && !(argc == 4 && fs::path(argv[2]) == "--scene"))
     {
-        std::cerr << "Usage: KosmosPlayer <scene.kosmos | game.kproject [--scene scene]>\n";
+        std::cerr << "Usage: KosmosPlayer <scene.kosmos | game.kproject | Manifest.json [--scene "
+                     "scene]>\n";
         return EXIT_FAILURE;
     }
     try
@@ -19,9 +20,10 @@ int main(int argc, char** argv)
         const fs::path file = fs::absolute(argv[1]);
         Project project;
         fs::path scene;
-        if (fileExtension(file) == ".kproject")
+        if (fileExtension(file) == ".kproject" || fileExtension(file) == ".json")
         {
-            project = Project::open(file);
+            project =
+                fileExtension(file) == ".json" ? Project::openCooked(file) : Project::open(file);
             scene = argc == 4 ? project.resolve(pathUtf8(argv[3]), project.root())
                               : project.mainScene();
             if (scene.empty())

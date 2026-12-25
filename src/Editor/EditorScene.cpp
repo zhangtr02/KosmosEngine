@@ -114,6 +114,9 @@ bool Editor::drawMenuBar()
                 action = FileAction::NewProject;
             if (ImGui::MenuItem("Open Project..."))
                 action = FileAction::OpenProject;
+            if (engine_.project() &&
+                ImGui::MenuItem("Cook Content...", nullptr, false, !cookJob_.valid()))
+                action = FileAction::CookContent;
             if (engine_.project() && ImGui::MenuItem("Close Project"))
                 action = FileAction::CloseProject;
             ImGui::EndMenu();
@@ -200,7 +203,9 @@ bool Editor::processFileRequest()
     }
 
     const auto request = std::exchange(pendingFile_, {});
-    if (action == FileAction::New || action == FileAction::CloseProject)
+    if (action == FileAction::CookContent)
+        beginCook();
+    else if (action == FileAction::New || action == FileAction::CloseProject)
         replaceScene({Scene(renderer_.sceneDefaults()), {}}, {},
                      action == FileAction::New ? engine_.project() : Project{});
     else if (action == FileAction::Open && !request.path.empty())

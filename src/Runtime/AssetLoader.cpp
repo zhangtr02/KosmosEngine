@@ -1,6 +1,9 @@
 #include "AssetLoader.h"
 #include "Assets/AssetPath.h"
+#include "Assets/CookedFile.h"
+#include "Assets/ModelSerializer.h"
 #include "Assets/Processing/CollisionMeshBuilder.h"
+#include "Project/AssetManifest.h"
 #include "Renderer/Renderer.h"
 #include <algorithm>
 #include <chrono>
@@ -13,6 +16,16 @@ namespace
 struct ImportCanceled
 {
 };
+
+ImportedModel readCookedModel(const fs::path& root, const AssetManifest::Model& asset)
+{
+    const auto path = CookedFile::path(root / "Models", asset.geometry);
+    const auto bytes = CookedFile::read(path, ModelSerializer::version, ModelSerializer::maxBytes);
+    auto model = ModelSerializer::decode(bytes, path, ModelSerializer::Format::Cooked);
+    if (!asset.physics.empty())
+        model.scene.cookedCollision = CookedFile::path(root / "Physics", asset.physics);
+    return model;
+}
 } // namespace
 
 AssetLoader::~AssetLoader()
@@ -54,19 +67,45 @@ void AssetLoader::start(fs::path source, Project project, bool openingScene)
             const auto directory = project.cacheDirectory();
             ModelCache cache(directory);
             TextureLoader textures(directory);
+            const auto loadSource = [&](const fs::path& file)
+            {
+                const auto path = fs::canonical(file);
+                return loadModel(path, textures, report,
+                                 [&]
+                                 {
+                                     auto model = cache.load(path, report);
+                                     model.scene.collisionMesh = buildCollisionMesh(model);
+                                     return model;
+                                 });
+            };
             if (openingScene)
             {
                 result.project = std::move(project);
                 const auto sceneDirectory = source.parent_path();
                 const auto resolve = [&](std::string_view ref)
                 {
-                    return loadModel(result.project.resolve(ref, sceneDirectory), cache, textures,
-                                     report);
+                    const auto* manifest = result.project.manifest();
+                    if (!manifest)
+                        return loadSource(result.project.resolve(ref, sceneDirectory));
+
+                    const auto it = manifest->models.find(ref);
+                    if (it == manifest->models.end() || !ref.starts_with("res://"))
+                        throw std::runtime_error("Unlisted cooked model: " + std::string(ref));
+                    // Keep logical identities separate even when two models share a payload.
+                    const auto root = result.project.root();
+                    const auto local = utf8Path(ref.substr(6));
+                    if (!isLocalAssetPath(local))
+                        throw std::runtime_error("Invalid cooked model reference");
+                    return loadModel(root / local, textures, report,
+                                     [&]
+                                     {
+                                         return readCookedModel(root, it->second);
+                                     });
                 };
                 result.document = SceneSerializer::load(source, resolve, defaults);
             }
             else
-                result.modelId = loadModel(source, cache, textures, report).id;
+                result.modelId = loadSource(source).id;
             result.stats = {cache.stats(), textures.stats()};
             const auto& stats = result.stats.textures;
             if (stats.hits || stats.misses || stats.bypassed)
@@ -117,12 +156,12 @@ void AssetLoader::discardPending()
     pending_.clear();
 }
 
-ModelHandle AssetLoader::loadModel(const fs::path& source, ModelCache& cache,
-                                   TextureLoader& textures, const ImportProgress& progress)
+ModelHandle AssetLoader::loadModel(const fs::path& path, TextureLoader& textures,
+                                   const ImportProgress& progress,
+                                   const std::function<ImportedModel()>& read)
 {
     if (progress)
         progress(ImportStage::Reading);
-    const auto path = fs::canonical(source);
     for (const auto* list : {&existing_, &pending_})
     {
         const auto it = std::ranges::find(*list, path, &ModelAsset::source);
@@ -137,14 +176,13 @@ ModelHandle AssetLoader::loadModel(const fs::path& source, ModelCache& cache,
          ++suffix)
         name = stem + "-" + std::to_string(suffix);
 
-    auto model = cache.load(path, progress);
+    auto model = read();
     ModelAsset asset{path, std::move(name), {}, std::move(model.xmp)};
     // Reserve the entry before uploading so a failed allocation cannot orphan a GPU model.
     if (pending_.size() == pending_.capacity())
         pending_.reserve(pending_.size() * 2 + 1);
     auto scene = std::make_shared<ModelScene>();
     asset.handle = {assets_.allocateId(), model.bounds, scene};
-    model.scene.collisionMesh = buildCollisionMesh(model);
     renderer_.uploadModel(asset.id(), model, textures, progress);
     *scene = std::move(model.scene);
     pending_.push_back(std::move(asset));

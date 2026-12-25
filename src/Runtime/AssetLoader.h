@@ -6,6 +6,7 @@
 #include "Project/Project.h"
 #include "Scene/SceneSerializer.h"
 #include <atomic>
+#include <functional>
 #include <future>
 
 class Renderer;
@@ -42,8 +43,9 @@ class AssetLoader
   private:
     void start(std::filesystem::path source, Project project, bool openingScene);
     void discardPending();
-    ModelHandle loadModel(const std::filesystem::path& source, ModelCache& cache,
-                          TextureLoader& textures, const ImportProgress& progress);
+    ModelHandle loadModel(const std::filesystem::path& path, TextureLoader& textures,
+                          const ImportProgress& progress,
+                          const std::function<ImportedModel()>& read);
 
     Stats lastLoad_;
     AssetManager& assets_;

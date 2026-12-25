@@ -337,6 +337,7 @@ bool Editor::frame(float deltaTime)
     ImGui::NewFrame();
     notifications_.tick(deltaTime);
     pollImport();
+    pollCook();
     if (selected_ && !scene_.entities().isAlive(selected_))
         selected_ = {};
     if (previewCamera_ && !scene_.tryGet<CameraComponent>(previewCamera_))

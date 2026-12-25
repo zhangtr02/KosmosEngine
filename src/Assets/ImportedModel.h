@@ -50,7 +50,8 @@ enum class TextureEncoding
     BasisKtx2,
     WebP,
     Dds,
-    Rgba8
+    Rgba8,
+    Cooked
 };
 
 struct TextureSource

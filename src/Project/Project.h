@@ -1,9 +1,12 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
+
+struct AssetManifest;
 
 // A default-constructed project keeps the standalone scene workflow.
 class Project
@@ -11,6 +14,8 @@ class Project
   public:
     static Project create(const std::filesystem::path& file);
     static Project open(const std::filesystem::path& file);
+    static Project openCooked(const std::filesystem::path& manifest);
+    const AssetManifest* manifest() const { return manifest_.get(); }
     static Project forScene(const std::filesystem::path& scene);
 
     explicit operator bool() const { return !file_.empty(); }
@@ -32,6 +37,7 @@ class Project
 
   private:
     void save(const std::filesystem::path& mainScene) const;
+    std::shared_ptr<const AssetManifest> manifest_;
     std::filesystem::path file_;
     std::string name_;
     std::filesystem::path mainScene_;

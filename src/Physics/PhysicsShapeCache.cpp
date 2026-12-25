@@ -30,6 +30,12 @@ void PhysicsShapeCache::poll()
         auto result = job_.get();
         if (it == entries_.end())
             return;
+        if (result.source == Source::Cooked)
+        {
+            std::clog << "Cooked physics " << result.triangles << " triangles\n";
+            it->second = std::move(result);
+            return;
+        }
         const bool hit = result.source == Source::Hit;
         if (hit)
             ++stats_.hits;
@@ -57,7 +63,7 @@ const PhysicsShapeCache::Entry* PhysicsShapeCache::request(const ModelHandle& mo
         return nullptr;
 
     auto& entry = entries_[model.id];
-    if (!model.scene->collisionMesh)
+    if (!model.scene->collisionMesh && model.scene->cookedCollision.empty())
     {
         entry.error = "Model has no collision triangles";
         return &entry;
@@ -67,9 +73,11 @@ const PhysicsShapeCache::Entry* PhysicsShapeCache::request(const ModelHandle& mo
         initializeJolt();
         building_ = model.id;
         job_ = std::async(std::launch::async,
-                          [source = model.scene->collisionMesh, cache = cache_]
+                          [source = model.scene->collisionMesh, file = model.scene->cookedCollision,
+                           cache = cache_]
                           {
-                              return loadOrCookMesh(*source, cache);
+                              return file.empty() ? loadOrCookMesh(*source, cache)
+                                                  : loadCookedMesh(file);
                           });
     }
     catch (const std::exception& e)

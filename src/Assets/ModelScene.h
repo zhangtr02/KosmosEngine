@@ -4,6 +4,7 @@
 #include "Material.h"
 #include "Math/Aabb.h"
 #include <cstdint>
+#include <filesystem>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -71,6 +72,7 @@ struct CollisionMesh;
 struct ModelScene
 {
     std::shared_ptr<const CollisionMesh> collisionMesh;
+    std::filesystem::path cookedCollision;
     std::vector<std::string> materialVariants;
     std::vector<SceneNode> nodes; // Parents precede their children.
     std::vector<glm::mat4> restWorld;

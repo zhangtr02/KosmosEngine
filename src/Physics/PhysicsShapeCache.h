@@ -17,6 +17,7 @@ class PhysicsShapeCache
     {
         Hit,
         Built,
+        Cooked,
         NotStored
     };
 

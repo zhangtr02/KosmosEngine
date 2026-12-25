@@ -11,6 +11,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,6 +38,7 @@ class Editor
         None,
         NewProject,
         OpenProject,
+        CookContent,
         CloseProject,
         New,
         Open,
@@ -84,6 +86,8 @@ class Editor
     void destroyOverlay();
     float updateStyle();
     void chooseImportFile(FileAction action);
+    void beginCook();
+    void pollCook();
     void beginImport(FileAction action, const std::filesystem::path& source);
     void pollImport();
     void finishImport(NotificationType type, const char* title, const char* error = "");
@@ -129,6 +133,8 @@ class Editor
     OverlayTarget overlay_{};
     std::filesystem::path openingScene_;
     NotificationManager notifications_;
+    std::future<void> cookJob_;
+    NotificationId cookNotice_ = 0;
     NotificationId importNotice_ = 0;
     NotificationId colliderNotice_ = 0;
     std::filesystem::path scenePath_;

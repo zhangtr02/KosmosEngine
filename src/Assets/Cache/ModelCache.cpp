@@ -18,7 +18,6 @@ using Kind = AssetDependencies::Kind;
 // Bump for changes in importer behavior, including texture lookup rules.
 constexpr uint32_t importerVersion = 1;
 constexpr size_t maxManifestBytes = 4 << 20;
-constexpr size_t maxModelBytes = 1ull << 30;
 
 CacheKey::Hash hashFile(const fs::path& path, const ImportProgress& progress)
 {
@@ -98,7 +97,7 @@ ImportedModel loadOrImport(const DerivedDataCache& cache, const fs::path& source
         const auto manifest = cache.read(*key, maxManifestBytes);
         if (manifest && current(source.parent_path(), *manifest, progress))
         {
-            if (auto bytes = cache.read(modelKey(*key, *manifest), maxModelBytes))
+            if (auto bytes = cache.read(modelKey(*key, *manifest), ModelSerializer::maxBytes))
             {
                 auto model = ModelSerializer::decode(*bytes, source);
                 hit = true;
@@ -135,7 +134,7 @@ ImportedModel loadOrImport(const DerivedDataCache& cache, const fs::path& source
             progress(ImportStage::Reading);
         const auto bytes = ModelSerializer::encode(model, source);
         // Publish the small lookup record only after its payload is available.
-        if (bytes.size() <= maxModelBytes && manifest.size() <= maxManifestBytes &&
+        if (bytes.size() <= ModelSerializer::maxBytes && manifest.size() <= maxManifestBytes &&
             cache.write(modelKey(*key, manifest), bytes))
             cache.write(*key, manifest);
     }

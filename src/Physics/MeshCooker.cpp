@@ -1,5 +1,6 @@
 #include "MeshCooker.h"
 #include "Assets/CollisionMesh.h"
+#include "Assets/CookedFile.h"
 #include "JoltMesh.h"
 #include <Jolt/Core/StreamWrapper.h>
 #include <Jolt/Core/UnorderedMap.h>
@@ -13,6 +14,12 @@ namespace
 using Clock = std::chrono::steady_clock;
 using Shape = JPH::Shape;
 constexpr size_t maxShapeBytes = 512ull << 20;
+
+uint64_t shapeVersion()
+{
+    using JPH::uint64;
+    return JPH_VERSION_ID;
+}
 
 CacheKey meshKey(const CollisionMesh& mesh)
 {
@@ -28,25 +35,40 @@ CacheKey meshKey(const CollisionMesh& mesh)
              std::as_bytes(std::span(mesh.indices)), std::as_bytes(std::span(mesh.parts))}};
 }
 
+JPH::ShapeRefC deserialize(std::string data)
+{
+    std::istringstream input(std::move(data), std::ios::binary);
+    JPH::StreamInWrapper stream(input);
+    Shape::IDToShapeMap shapes;
+    Shape::IDToMaterialMap materials;
+    const auto shape = Shape::sRestoreWithChildren(stream, shapes, materials);
+    if (shape.IsValid() && shape.Get() && !stream.IsFailed() &&
+        shape.Get()->GetSubType() == JPH::EShapeSubType::Mesh && input.peek() == EOF)
+        return shape.Get();
+    throw std::runtime_error("Invalid cooked mesh shape");
+}
+
+std::string serialize(const Shape& shape)
+{
+    std::ostringstream output(std::ios::binary);
+    JPH::StreamOutWrapper stream(output);
+    Shape::ShapeToIDMap shapes;
+    Shape::MaterialToIDMap materials;
+    shape.SaveWithChildren(stream, shapes, materials);
+    if (stream.IsFailed() || output.view().size() > maxShapeBytes)
+        throw std::runtime_error("Cannot serialize mesh shape");
+    return std::move(output).str();
+}
+
 JPH::ShapeRefC restore(const DerivedDataCache& cache, const CacheKey& key)
 {
     try
     {
-        auto data = cache.read(key, maxShapeBytes);
-        if (!data || data->empty())
-            return {};
-        std::istringstream input(std::move(*data), std::ios::binary);
-        JPH::StreamInWrapper stream(input);
-        Shape::IDToShapeMap shapes;
-        Shape::IDToMaterialMap materials;
-        const auto shape = Shape::sRestoreWithChildren(stream, shapes, materials);
-        if (shape.IsValid() && shape.Get() && !stream.IsFailed() &&
-            shape.Get()->GetSubType() == JPH::EShapeSubType::Mesh && input.peek() == EOF)
-            return shape.Get();
+        if (auto data = cache.read(key, maxShapeBytes); data && !data->empty())
+            return deserialize(std::move(*data));
     }
     catch (const std::exception&)
     {
-        // A cache failure must never prevent a fresh cook.
     }
     return {};
 }
@@ -55,13 +77,7 @@ bool store(const DerivedDataCache& cache, const CacheKey& key, const Shape& shap
 {
     try
     {
-        std::ostringstream output(std::ios::binary);
-        JPH::StreamOutWrapper stream(output);
-        Shape::ShapeToIDMap shapes;
-        Shape::MaterialToIDMap materials;
-        shape.SaveWithChildren(stream, shapes, materials);
-        return !stream.IsFailed() && output.view().size() <= maxShapeBytes &&
-               cache.write(key, output.view());
+        return cache.write(key, serialize(shape));
     }
     catch (const std::exception&)
     {
@@ -128,5 +144,26 @@ PhysicsShapeCache::Entry loadOrCookMesh(const CollisionMesh& mesh, const Derived
     entry.triangles = stats.mNumTriangles;
     entry.bytes = stats.mSizeBytes;
     entry.totalSeconds = std::chrono::duration<double>(Clock::now() - start).count();
+    return entry;
+}
+
+std::string saveCookedMesh(const CollisionMesh& mesh, const DerivedDataCache& cache,
+                           const std::filesystem::path& directory)
+{
+    initializeJolt();
+    const auto entry = loadOrCookMesh(mesh, cache);
+    return CookedFile::write(directory, shapeVersion(), serialize(*entry.mesh->shape));
+}
+
+PhysicsShapeCache::Entry loadCookedMesh(const std::filesystem::path& file)
+{
+    auto physics = std::make_shared<PhysicsMesh>();
+    physics->shape = deserialize(CookedFile::read(file, shapeVersion(), maxShapeBytes));
+    const auto stats = physics->shape->GetStats();
+    PhysicsShapeCache::Entry entry;
+    entry.source = PhysicsShapeCache::Source::Cooked;
+    entry.mesh = std::move(physics);
+    entry.triangles = stats.mNumTriangles;
+    entry.bytes = stats.mSizeBytes;
     return entry;
 }

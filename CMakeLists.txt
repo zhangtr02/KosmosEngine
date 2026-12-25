@@ -29,6 +29,7 @@ target_compile_definitions(KosmosCore PUBLIC GLM_FORCE_RADIANS GLM_FORCE_DEPTH_Z
 target_link_libraries(KosmosCore PUBLIC glm::glm)
 
 add_library(KosmosProject STATIC
+    src/Project/AssetManifest.cpp src/Project/AssetManifest.h
     src/Project/Project.cpp src/Project/Project.h
 )
 target_link_libraries(KosmosProject PUBLIC KosmosCore PRIVATE nlohmann_json::nlohmann_json)
@@ -43,6 +44,7 @@ add_library(KosmosMath STATIC
 target_link_libraries(KosmosMath PUBLIC KosmosCore)
 
 add_library(KosmosAssets STATIC
+    src/Assets/CookedFile.cpp src/Assets/CookedFile.h
     src/Assets/AnimationClip.h
     src/Assets/Cache/CacheKey.cpp src/Assets/Cache/CacheKey.h
     src/Assets/Cache/DerivedDataCache.cpp src/Assets/Cache/DerivedDataCache.h
@@ -185,6 +187,14 @@ add_library(KosmosRuntime STATIC
 target_link_libraries(KosmosRuntime PUBLIC KosmosProject KosmosInput KosmosScene KosmosPhysics KosmosRenderer PRIVATE glfw)
 
 set(KOSMOS_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
+add_library(KosmosCooking STATIC
+    src/Assets/Cooking/AssetCooker.cpp src/Assets/Cooking/AssetCooker.h
+)
+target_link_libraries(KosmosCooking PUBLIC KosmosProject PRIVATE KosmosPhysics)
+
+add_executable(KosmosCooker src/Cooker/main.cpp)
+target_link_libraries(KosmosCooker PRIVATE KosmosCooking)
+
 add_executable(KosmosPlayer
     src/Player/main.cpp
     src/Player/Player.cpp src/Player/Player.h
@@ -194,6 +204,7 @@ target_link_libraries(KosmosPlayer PRIVATE KosmosRuntime glfw)
 add_executable(KosmosEditor
     src/Editor/Editor.cpp src/Editor/Editor.h
     src/Editor/EditorImport.cpp
+    src/Editor/EditorCooking.cpp
     src/Editor/EditorPlayMode.cpp
     src/Editor/PlayerProcess.cpp src/Editor/PlayerProcess.h
     src/Editor/EditorScene.cpp
@@ -214,13 +225,13 @@ add_executable(KosmosEditor
     src/Editor/Panels/PropertyWidgets.h
     src/Editor/Panels/ScenePanel.cpp
 )
-set_target_properties(KosmosEditor KosmosPlayer PROPERTIES
+set_target_properties(KosmosEditor KosmosPlayer KosmosCooker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${KOSMOS_BIN_DIR}")
-target_link_libraries(KosmosEditor PRIVATE KosmosRuntime glfw imgui::imgui)
+target_link_libraries(KosmosEditor PRIVATE KosmosRuntime KosmosCooking glfw imgui::imgui)
 if(WIN32)
-    target_link_libraries(KosmosEditor PRIVATE comdlg32)
+    target_link_libraries(KosmosEditor PRIVATE comdlg32 ole32 uuid)
 endif()
-foreach(TARGET IN ITEMS KosmosCore KosmosProject KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosPhysics KosmosRenderer KosmosRuntime KosmosEditor KosmosPlayer)
+foreach(TARGET IN ITEMS KosmosCore KosmosProject KosmosMath KosmosInput KosmosAssets KosmosAnimation KosmosScene KosmosPhysics KosmosRenderer KosmosRuntime KosmosEditor KosmosPlayer KosmosCooking KosmosCooker)
     set_property(TARGET ${TARGET} PROPERTY CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${TARGET} PRIVATE /W4 /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
@@ -245,6 +256,6 @@ add_custom_target(KosmosEditorResources
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/lucide/lucide.ttf" "${KOSMOS_BIN_DIR}/assets"
     VERBATIM)
 add_dependencies(KosmosEditorResources KosmosResources)
-add_dependencies(KosmosEditor KosmosEditorResources KosmosPlayer)
+add_dependencies(KosmosEditor KosmosEditorResources KosmosPlayer KosmosCooker)
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT KosmosEditor)

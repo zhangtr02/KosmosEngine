@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "AssetManifest.h"
 #include "Core/FileIO.h"
 #include "Core/ResourcePath.h"
 #include <algorithm>
@@ -70,6 +71,16 @@ Project Project::open(const fs::path& file)
     return project;
 }
 
+Project Project::openCooked(const fs::path& file)
+{
+    Project project;
+    project.file_ = fs::canonical(file);
+    project.manifest_ = std::make_shared<AssetManifest>(AssetManifest::load(project.file_));
+    project.name_ = project.manifest_->name;
+    project.mainScene_ = project.resolve(project.manifest_->mainScene, project.root());
+    return project;
+}
+
 Project Project::forScene(const fs::path& scene)
 {
     // Direct scene launches can recover the project from its Assets directory.
@@ -95,10 +106,15 @@ Project Project::forScene(const fs::path& scene)
     return {};
 }
 
-fs::path Project::assetsDirectory() const { return *this ? root() / "Assets" : fs::path{}; }
+fs::path Project::assetsDirectory() const
+{
+    return manifest_ ? root() : *this ? root() / "Assets" : fs::path{};
+}
 
 fs::path Project::cacheDirectory() const
 {
+    if (manifest_)
+        return {};
     if (*this)
         return root() / ".kosmos" / "Cache";
     return userCacheDirectory() / "KosmosEngine" / "DerivedDataCache";
@@ -114,6 +130,12 @@ void Project::save(const fs::path& mainScene) const
 std::vector<fs::path> Project::findScenes() const
 {
     std::vector<fs::path> scenes;
+    if (manifest_)
+    {
+        for (const auto& ref : manifest_->scenes)
+            scenes.push_back(resolve(ref, root()));
+        return scenes;
+    }
     if (!*this || !fs::is_directory(assetsDirectory()))
         return scenes;
 
@@ -134,7 +156,7 @@ std::vector<fs::path> Project::findScenes() const
 
 void Project::setMainScene(const fs::path& scene)
 {
-    if (!*this || fileExtension(scene) != ".kosmos" || !fs::is_regular_file(scene))
+    if (manifest_ || !*this || fileExtension(scene) != ".kosmos" || !fs::is_regular_file(scene))
         throw std::runtime_error("Select a saved scene in an open project");
     auto path = fs::canonical(scene);
     save(path);
@@ -152,6 +174,10 @@ fs::path Project::resolve(std::string_view ref, const fs::path& base) const
 {
     if (ref.empty() || ref.find('\0') != std::string_view::npos)
         throw std::runtime_error("Invalid resource path");
+    // A cooked launch can select only a scene listed in the manifest.
+    if (manifest_ && (!ref.starts_with(prefix) ||
+                      std::ranges::find(manifest_->scenes, ref) == manifest_->scenes.end()))
+        throw std::runtime_error("Unknown cooked scene: " + std::string(ref));
     if (!ref.starts_with(prefix))
         return (base / utf8Path(ref)).lexically_normal();
 

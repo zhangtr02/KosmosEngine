@@ -47,7 +47,7 @@ TextureCache::Result TextureCache::load(const TextureSource& source,
     {
         if (auto bytes =
                 cache_.read(key, TextureSerializer::maxPixelBytes + TextureSerializer::headerBytes))
-            return {TextureSerializer::decode(std::move(*bytes), settings.format, maxDimension),
+            return {TextureSerializer::decode(std::move(*bytes), maxDimension, settings.format),
                     Status::Hit};
     }
     catch (const std::exception& error)
