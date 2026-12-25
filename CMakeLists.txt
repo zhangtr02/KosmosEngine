@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 4.2)
 project(KosmosEngine LANGUAGES C CXX)
 
 find_package(Vulkan 1.3 REQUIRED)
+find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 find_package(basisu CONFIG REQUIRED)
 find_package(draco CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
@@ -156,6 +157,7 @@ add_library(KosmosRenderer STATIC
     src/Renderer/RenderView.cpp src/Renderer/RenderView.h
     src/Renderer/Resources/Descriptors.cpp
     src/Renderer/Resources/FrameResources.cpp src/Renderer/Resources/FrameResources.h
+    src/Renderer/Resources/GpuGeometryCache.cpp src/Renderer/Resources/GpuGeometryCache.h
     src/Renderer/Resources/GpuGeometry.cpp src/Renderer/Resources/GpuGeometry.h
     src/Renderer/Resources/GpuMaterials.cpp src/Renderer/Resources/GpuMaterials.h
     src/Renderer/Resources/GpuModel.h
@@ -166,13 +168,14 @@ add_library(KosmosRenderer STATIC
     src/Renderer/Resources/RenderTargets.cpp
     src/Renderer/ShaderTypes.h
     src/Renderer/Vulkan/TextureUploadBatch.cpp src/Renderer/Vulkan/TextureUploadBatch.h
+    src/Renderer/Vulkan/VulkanAllocator.cpp src/Renderer/Vulkan/VulkanAllocator.h
     src/Renderer/Vulkan/VulkanContext.cpp src/Renderer/Vulkan/VulkanContext.h
     src/Renderer/Vulkan/VulkanPipelines.cpp src/Renderer/Vulkan/VulkanPipelines.h
     src/Renderer/Vulkan/VulkanResources.cpp
     src/Renderer/Vulkan/VulkanSwapchain.cpp src/Renderer/Vulkan/VulkanSwapchain.h
 )
 target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE)
-target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVATE glfw)
+target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVATE glfw GPUOpen::VulkanMemoryAllocator)
 
 add_library(KosmosRuntime STATIC
     src/Runtime/Application.cpp src/Runtime/Application.h

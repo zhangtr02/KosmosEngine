@@ -29,7 +29,12 @@ void Renderer::uploadModel(ModelId id, ImportedModel& model, TextureLoader& text
     GpuModel replacement;
     try
     {
-        replacement.geometry.upload(context_, upload, model, progress);
+        replacement.geometry = geometry_.acquire(upload, model, progress);
+        // Primitives belong to this model even when the packed buffer was already resident.
+        if (replacement.geometry->instanceBase)
+            for (auto& primitive : model.primitives)
+                if (primitive.firstInstance)
+                    primitive.firstInstance += replacement.geometry->instanceBase;
         replacement.primitives = std::move(model.primitives);
         auto& materials = replacement.materials;
         materials.definitions = std::move(model.materials);

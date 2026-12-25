@@ -27,6 +27,5 @@ class TextureUploadBatch
     VkFence fence_;
     VkDeviceSize capacity_;
     VulkanBuffer staging_;
-    void* mapped_ = nullptr;
     VkDeviceSize used_ = 0;
 };

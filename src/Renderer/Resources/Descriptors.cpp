@@ -180,8 +180,8 @@ void Renderer::createModelDescriptors(GpuModel& model, const ModelScene& scene,
                                       const UploadCommands& upload)
 {
     const VkDescriptorBufferInfo buffer{frame_.scene.handle, 0, sizeof(GpuScene)};
-    const VkDescriptorBufferInfo geometry{model.geometry.data.handle ? model.geometry.data.handle
-                                                                     : frame_.emptyGeometry.handle,
+    const VkDescriptorBufferInfo geometry{model.geometry->data.handle ? model.geometry->data.handle
+                                                                      : frame_.emptyGeometry.handle,
                                           0, VK_WHOLE_SIZE};
     const auto lightingView = model.environment.view;
     const VkDescriptorBufferInfo irradiance{

@@ -26,7 +26,6 @@ struct DynamicBuffer
 {
     VulkanBuffer buffer;
     VkDeviceSize capacity{}; // Requested range, excluding Vulkan allocation padding.
-    bool mapped{};
 };
 
 // One frame in flight. Buffer growth and writes happen after the frame fence.
@@ -42,8 +41,7 @@ class FrameResources
     void uploadPose(std::span<const PreparedInstance> instances, size_t jointCount,
                     size_t morphCount, size_t materialCount);
 
-    void* map(FrameBinding binding, VkDeviceSize bytes, bool hasData = true);
-    void unmap(FrameBinding binding);
+    void* mappedData(FrameBinding binding, VkDeviceSize bytes, bool hasData = true);
     void ensureCommands(VkDeviceSize bytes);
     VkBuffer commands() const { return buffers_[size_t(FrameBinding::Commands)].buffer.handle; }
 
@@ -54,6 +52,5 @@ class FrameResources
   private:
     DynamicBuffer& ensure(FrameBinding binding, VkDeviceSize bytes);
     VulkanContext& context_;
-    void* sceneMapped_{};
     std::array<DynamicBuffer, size_t(FrameBinding::Count)> buffers_{};
 };

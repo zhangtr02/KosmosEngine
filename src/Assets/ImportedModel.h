@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Cache/CacheKey.h"
 #include "ModelScene.h"
 
 #include <algorithm>
@@ -124,6 +125,8 @@ struct XmpMetadata
 
 struct ImportedModel
 {
+    // Computed once after import, before any GPU-specific packing.
+    CacheKey::Hash geometryKey{};
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<TextureSource> textures;
@@ -137,6 +140,7 @@ struct ImportedModel
     ModelScene scene;
     Aabb bounds{};
 
+    void prepareGeometryKey();
     uint32_t addTexture(TextureSource texture);
     glm::vec3 restPosition(const MeshPrimitive& primitive, const Vertex& vertex) const;
     void includeJointBounds(const MeshPrimitive& primitive, const Vertex& vertex);

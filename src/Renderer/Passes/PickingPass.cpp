@@ -6,9 +6,8 @@ void Renderer::preparePicking(const RenderQueue& draws)
     if (!pipelines_.pickingPipelines.front())
         createPipeline(PipelineType::Picking);
     if (draws.pickPixel && !pickReadback_.handle)
-        pickReadback_ = context_.createBuffer(sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        pickReadback_ = context_.allocator.createBuffer(
+            sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferMemory::Readback);
 }
 
 void Renderer::recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView)
@@ -76,11 +75,7 @@ std::optional<uint32_t> Renderer::takePickResult()
     // The editor consumes the result before mutating the next frame's scene.
     checkVk(vkWaitForFences(context_.device, 1, &frameFence_, VK_TRUE, UINT64_MAX),
             "Wait for picking");
-    void* mapped;
-    checkVk(vkMapMemory(context_.device, pickReadback_.memory, 0, sizeof(uint32_t), 0, &mapped),
-            "Map picking result");
     uint32_t id;
-    std::memcpy(&id, mapped, sizeof(id));
-    vkUnmapMemory(context_.device, pickReadback_.memory);
+    std::memcpy(&id, pickReadback_.mapped, sizeof(id));
     return id;
 }

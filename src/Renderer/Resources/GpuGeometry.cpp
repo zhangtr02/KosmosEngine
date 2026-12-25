@@ -34,10 +34,7 @@ void GpuGeometry::upload(VulkanContext& context, const UploadCommands& upload, I
             {
                 std::memcpy(payload.data() + instanceOffset, model.instanceTransforms.data(),
                             instanceBytes);
-                for (auto& primitive : model.primitives)
-                    if (primitive.firstInstance)
-                        primitive.firstInstance +=
-                            static_cast<uint32_t>(instanceOffset / matrixSize);
+                instanceBase = static_cast<uint32_t>(instanceOffset / matrixSize);
             }
             data = context.uploadBuffer(payload.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                         upload);
@@ -56,7 +53,7 @@ void GpuGeometry::upload(VulkanContext& context, const UploadCommands& upload, I
 
 void GpuGeometry::destroy(VulkanContext& context)
 {
-    context.destroyBuffer(data);
-    context.destroyBuffer(indices);
-    context.destroyBuffer(vertices);
+    context.allocator.destroyBuffer(data);
+    context.allocator.destroyBuffer(indices);
+    context.allocator.destroyBuffer(vertices);
 }

@@ -26,6 +26,7 @@ void VulkanContext::initialize(GLFWwindow* window)
     createInstance();
     checkVk(glfwCreateWindowSurface(instance, window, nullptr, &surface), "Create surface");
     createDevice();
+    allocator.initialize(instance, physicalDevice, device, memoryBudget_);
 }
 
 void VulkanContext::createInstance()
@@ -151,6 +152,12 @@ void VulkanContext::createDevice()
         if (graphics == UINT32_MAX || present == UINT32_MAX || !formatCount || !modeCount)
             continue;
         physicalDevice = candidate;
+        memoryBudget_ = std::ranges::any_of(
+            extensions,
+            [](const auto& p)
+            {
+                return std::strcmp(p.extensionName, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) == 0;
+            });
         timestampBits = families[graphics].timestampValidBits;
         timestampPeriod = properties.limits.timestampPeriod;
         bcTextures = features.features.textureCompressionBC != VK_FALSE;
@@ -215,14 +222,15 @@ void VulkanContext::createDevice()
     enabled.multiDrawIndirect = maxIndirectDraws != 0;
     enabled.drawIndirectFirstInstance = maxIndirectDraws != 0;
     enabled.shaderSampledImageArrayDynamicIndexing = bindless;
-    const char* extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    const char* extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+                                VK_EXT_MEMORY_BUDGET_EXTENSION_NAME};
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     info.pNext = &features;
     info.pEnabledFeatures = &enabled;
     info.queueCreateInfoCount = static_cast<uint32_t>(queues.size());
     info.pQueueCreateInfos = queues.data();
-    info.enabledExtensionCount = 1;
-    info.ppEnabledExtensionNames = &extension;
+    info.enabledExtensionCount = memoryBudget_ ? 2 : 1;
+    info.ppEnabledExtensionNames = extensions;
     checkVk(vkCreateDevice(physicalDevice, &info, nullptr, &device), "Create logical device");
     vkGetDeviceQueue(device, graphicsFamily, 0, &graphicsQueue);
     vkGetDeviceQueue(device, presentFamily, 0, &presentQueue);
@@ -230,6 +238,7 @@ void VulkanContext::createDevice()
 
 VulkanContext::~VulkanContext()
 {
+    allocator.destroy();
     if (device)
         vkDestroyDevice(device, nullptr);
     if (surface)

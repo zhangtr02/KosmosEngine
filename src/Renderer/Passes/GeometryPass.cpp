@@ -16,7 +16,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipelines_.geometryLayout, 1, 1, &frame_.set, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
-    const GpuModel* boundModel = nullptr;
+    const GpuGeometry* boundGeometry = nullptr;
     VkDescriptorSet boundDescriptor{}, boundTable{};
     VkCullModeFlags boundCull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
     VkFrontFace boundWinding = VK_FRONT_FACE_MAX_ENUM;
@@ -62,13 +62,13 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         }
         // Cube projections omit the screen Y flip. A mirrored node also reverses winding.
         const bool clockwise = (shadowView >= 0) != renderable.mirrored;
-        if (&model != boundModel)
+        if (model.geometry.get() != boundGeometry)
         {
             const VkDeviceSize offset = 0;
-            vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &model.geometry.vertices.handle, &offset);
-            vkCmdBindIndexBuffer(commandBuffer_, model.geometry.indices.handle, 0,
+            vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &model.geometry->vertices.handle, &offset);
+            vkCmdBindIndexBuffer(commandBuffer_, model.geometry->indices.handle, 0,
                                  VK_INDEX_TYPE_UINT32);
-            boundModel = &model;
+            boundGeometry = model.geometry.get();
         }
         const VkCullModeFlags cull =
             renderable.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;

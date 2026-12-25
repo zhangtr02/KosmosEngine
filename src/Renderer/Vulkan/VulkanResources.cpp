@@ -10,46 +10,6 @@ UploadCommands::~UploadCommands()
     vkDestroyCommandPool(device, pool, nullptr);
 }
 
-uint32_t VulkanContext::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags properties)
-{
-    VkPhysicalDeviceMemoryProperties memory;
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memory);
-    for (uint32_t i = 0; i < memory.memoryTypeCount; ++i)
-        if ((typeBits & (1u << i)) &&
-            (memory.memoryTypes[i].propertyFlags & properties) == properties)
-            return i;
-    throw std::runtime_error("No compatible memory type");
-}
-
-VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
-                                         VkMemoryPropertyFlags properties)
-{
-    VulkanBuffer buffer;
-    try
-    {
-        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        info.size = size;
-        info.usage = usage;
-        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        checkVk(vkCreateBuffer(device, &info, nullptr, &buffer.handle), "Create buffer");
-        VkMemoryRequirements requirements;
-        vkGetBufferMemoryRequirements(device, buffer.handle, &requirements);
-        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        allocate.allocationSize = requirements.size;
-        allocate.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, properties);
-        checkVk(vkAllocateMemory(device, &allocate, nullptr, &buffer.memory),
-                "Allocate buffer memory");
-        checkVk(vkBindBufferMemory(device, buffer.handle, buffer.memory, 0), "Bind buffer memory");
-        buffer.bytes = allocate.allocationSize;
-    }
-    catch (...)
-    {
-        destroyBuffer(buffer);
-        throw;
-    }
-    return buffer;
-}
-
 VulkanBuffer VulkanContext::uploadBuffer(const void* data, VkDeviceSize size,
                                          VkBufferUsageFlags usage, const UploadCommands& upload)
 {
@@ -57,15 +17,11 @@ VulkanBuffer VulkanContext::uploadBuffer(const void* data, VkDeviceSize size,
     VulkanBuffer destination;
     try
     {
-        staging = createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        void* mapped = nullptr;
-        checkVk(vkMapMemory(device, staging.memory, 0, size, 0, &mapped), "Map staging memory");
-        std::memcpy(mapped, data, static_cast<size_t>(size));
-        vkUnmapMemory(device, staging.memory);
-        destination = createBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        staging =
+            allocator.createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, BufferMemory::Upload);
+        std::memcpy(staging.mapped, data, static_cast<size_t>(size));
+        destination = allocator.createBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                             BufferMemory::Device);
 
         beginUpload(upload.command);
         const VkBufferCopy region{0, 0, size};
@@ -93,19 +49,12 @@ VulkanBuffer VulkanContext::uploadBuffer(const void* data, VkDeviceSize size,
     }
     catch (...)
     {
-        destroyBuffer(staging);
-        destroyBuffer(destination);
+        allocator.destroyBuffer(staging);
+        allocator.destroyBuffer(destination);
         throw;
     }
-    destroyBuffer(staging);
+    allocator.destroyBuffer(staging);
     return destination;
-}
-
-void VulkanContext::destroyBuffer(VulkanBuffer& buffer)
-{
-    vkDestroyBuffer(device, buffer.handle, nullptr);
-    vkFreeMemory(device, buffer.memory, nullptr);
-    buffer = {};
 }
 
 void VulkanContext::beginUpload(VkCommandBuffer command)
@@ -142,7 +91,6 @@ VulkanImage VulkanContext::createImage(VkExtent2D extent, VkFormat format, VkIma
                                        uint32_t depth)
 {
     VulkanImage image;
-    image.format = format;
     try
     {
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -157,17 +105,7 @@ VulkanImage VulkanContext::createImage(VkExtent2D extent, VkFormat format, VkIma
         info.usage = usage;
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        checkVk(vkCreateImage(device, &info, nullptr, &image.handle), "Create image");
-        VkMemoryRequirements requirements;
-        vkGetImageMemoryRequirements(device, image.handle, &requirements);
-        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        allocate.allocationSize = requirements.size;
-        allocate.memoryTypeIndex =
-            findMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        checkVk(vkAllocateMemory(device, &allocate, nullptr, &image.memory),
-                "Allocate image memory");
-        checkVk(vkBindImageMemory(device, image.handle, image.memory, 0), "Bind image memory");
-        image.bytes = allocate.allocationSize;
+        image = allocator.createImage(info);
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image.handle;
         view.viewType = depth > 1    ? VK_IMAGE_VIEW_TYPE_3D
@@ -189,9 +127,7 @@ VulkanImage VulkanContext::createImage(VkExtent2D extent, VkFormat format, VkIma
 void VulkanContext::destroyImage(VulkanImage& image)
 {
     vkDestroyImageView(device, image.view, nullptr);
-    vkDestroyImage(device, image.handle, nullptr);
-    vkFreeMemory(device, image.memory, nullptr);
-    image = {};
+    allocator.destroyImage(image);
 }
 
 VulkanImage VulkanContext::uploadImage(const void* pixels, VkExtent2D extent, VkFormat format,

@@ -37,8 +37,7 @@ void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, Fram
         ++profile.models;
         profile.materials += model.materials.definitions.size();
         profile.materialSets += model.materials.descriptorCount();
-        profile.modelBufferBytes +=
-            model.geometry.bytes() + model.materials.parameters.bytes + model.irradiance.bytes;
+        profile.modelBufferBytes += model.materials.parameters.bytes + model.irradiance.bytes;
         profile.modelTextureBytes += model.environment.bytes;
     }
 
@@ -67,7 +66,7 @@ void GpuModelCache::clear()
 void GpuModelCache::destroy(GpuModel& model)
 {
     model.materials.destroy(context_, textures_);
-    model.geometry.destroy(context_);
+    geometry_.release(model.geometry);
     context_.destroyImage(model.environment);
-    context_.destroyBuffer(model.irradiance);
+    context_.allocator.destroyBuffer(model.irradiance);
 }

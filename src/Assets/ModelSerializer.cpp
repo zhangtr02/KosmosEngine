@@ -20,7 +20,7 @@ void serialize(Archive& ar, ImportedModel& m, const fs::path& source,
                ModelSerializer::Format format)
 {
     const auto directory = source.parent_path();
-    ar(m.bounds, m.morphDeltas, m.advancedUvs, m.instanceTransforms);
+    ar(m.geometryKey, m.bounds, m.morphDeltas, m.advancedUvs, m.instanceTransforms);
     ar.sequence(m.primitives,
                 [&](MeshPrimitive& p)
                 {
@@ -195,6 +195,7 @@ std::string ModelSerializer::encode(ImportedModel& model, const fs::path& source
                                     ModelSerializer::Format format)
 {
     std::string data;
+    model.prepareGeometryKey();
     BinaryWriter writer(data);
     serialize(writer, model, source, format);
     return data;

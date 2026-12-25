@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GpuGeometry.h"
+#include "GpuGeometryCache.h"
 #include "GpuMaterials.h"
 
 struct GpuModel
@@ -9,7 +9,7 @@ struct GpuModel
     GpuModel(const GpuModel&) = delete;
     GpuModel(GpuModel&&) = default;
 
-    GpuGeometry geometry;
+    GeometryHandle geometry;
     GpuMaterials materials;
     std::vector<MeshPrimitive> primitives;
     VulkanImage environment;

@@ -131,18 +131,9 @@ SceneLights prepareLights(GpuScene& scene, std::span<const LightInstance> instan
 
 VulkanBuffer Renderer::createIrradianceBuffer(const IrradianceSH& sh)
 {
-    auto buffer = context_.createBuffer(sizeof(sh), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    void* mapped = nullptr;
-    const auto result = vkMapMemory(context_.device, buffer.memory, 0, sizeof(sh), 0, &mapped);
-    if (result != VK_SUCCESS)
-    {
-        context_.destroyBuffer(buffer);
-        checkVk(result, "Map irradiance coefficients");
-    }
-    std::memcpy(mapped, &sh, sizeof(sh));
-    vkUnmapMemory(context_.device, buffer.memory);
+    auto buffer = context_.allocator.createBuffer(sizeof(sh), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                                  BufferMemory::Upload);
+    std::memcpy(buffer.mapped, &sh, sizeof(sh));
     return buffer;
 }
 

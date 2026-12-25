@@ -5,7 +5,7 @@
 namespace ModelSerializer
 {
 // Bump when the field order or a stored native layout changes.
-inline constexpr uint32_t version = 1;
+inline constexpr uint32_t version = 2;
 inline constexpr size_t maxBytes = 1ull << 30;
 enum class Format
 {

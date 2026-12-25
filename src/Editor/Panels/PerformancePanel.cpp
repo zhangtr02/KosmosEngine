@@ -70,11 +70,11 @@ void Editor::drawPerformancePanel()
         ImGui::TextDisabled("%s", label);
         value(std::to_string(n));
     };
-    const bool geometry = ImGui::TreeNodeEx("Geometry", flags);
+    const bool showGeometry = ImGui::TreeNodeEx("Geometry", flags);
     drawPropertyTooltip({"Geometry",
                          "Visibility counts camera draws. Mesh draws count submissions, "
                          "including one per indirect batch. Triangles include repeated passes."});
-    if (geometry)
+    if (showGeometry)
     {
         count("Visible", profile_.visible);
         count("Culled", profile_.culled);
@@ -95,6 +95,20 @@ void Editor::drawPerformancePanel()
             return std::format("{:.1f} KiB", bytes / 1024.0);
         return std::format("{:.1f} MiB", bytes / 1048576.0);
     };
+    const auto& memoryStats = profile_.memory;
+    const bool showMemory = ImGui::TreeNodeEx("Memory", flags);
+    drawPropertyTooltip({"Memory", "Allocated / reserved by VMA across all memory heaps."});
+    value(std::format("{} / {}", memory(memoryStats.used), memory(memoryStats.reserved)));
+    if (showMemory)
+    {
+        count("Allocations", memoryStats.allocations);
+        count("Blocks", memoryStats.blocks);
+        ImGui::TextDisabled("GPU Budget");
+        drawPropertyTooltip({"GPU Budget", "Driver estimate of device-local usage / budget."});
+        value(memoryStats.budget ? std::format("{} / {}", memory(memoryStats.deviceUsage),
+                                               memory(memoryStats.budget))
+                                 : "Unavailable");
+    }
     const bool assets = ImGui::TreeNodeEx("Assets", flags);
     drawPropertyTooltip({"Assets", "Model buffer and image allocations, shared by instances."});
     value(memory(profile_.modelBufferBytes + profile_.modelTextureBytes));
@@ -106,14 +120,18 @@ void Editor::drawPerformancePanel()
         value(memory(profile_.modelBufferBytes));
         ImGui::TextDisabled("Textures");
         value(memory(profile_.modelTextureBytes));
+        const auto& geometry = profile_.geometry;
+        ImGui::TextDisabled("Geometry");
+        drawPropertyTooltip({"Geometry", "Unique geometries / model references."});
+        value(std::format("{} / {}", geometry.count, geometry.references));
         const auto& images = profile_.materialTextures;
         ImGui::TextDisabled("Images");
         drawPropertyTooltip(
             {"Images", "Unique material images / model texture slots, including defaults."});
         value(std::format("{} / {}", images.images, images.references));
         ImGui::TextDisabled("Saved");
-        drawPropertyTooltip({"Saved", "GPU memory saved by sharing material images."});
-        value(memory(images.savedBytes));
+        drawPropertyTooltip({"Saved", "Buffer and image allocations avoided by sharing."});
+        value(memory(geometry.savedBytes + images.savedBytes));
         ImGui::TextDisabled("Sets");
         drawPropertyTooltip(
             {"Sets", "Unique descriptor sets / materials. Excludes bindless tables."});

@@ -87,7 +87,7 @@ void Renderer::resetSceneHistory()
 void Renderer::prepareTargets(VkRect2D& viewport, bool meterExposure)
 {
     updateExposure(meterExposure);
-    if (meterExposure && !exposureMapped_)
+    if (meterExposure && !exposureReadback_.mapped)
         createExposureMeter();
     viewport.offset.x = std::clamp(viewport.offset.x, 0, int32_t(swapchain_.extent.width - 1));
     viewport.offset.y = std::clamp(viewport.offset.y, 0, int32_t(swapchain_.extent.height - 1));
@@ -160,6 +160,8 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     collectCulling();
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
+    profile.geometry = geometry_.collectGarbage();
+    profile.modelBufferBytes = profile.geometry.bytes;
     profile.materialTextures = textures_.collectGarbage();
     profile.modelTextureBytes = profile.materialTextures.bytes;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
@@ -264,6 +266,7 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
         pickPending_ = draws.pickPixel.has_value();
     }
     profile.recordMs = (glfwGetTime() - recordStart) * 1000.0;
+    profile.memory = context_.allocator.stats();
     submitAndPresent(imageIndex, suboptimal, meterExposure);
     if (reflections_.current.attachment)
     {
@@ -332,6 +335,7 @@ void Renderer::destroy()
         vkDeviceWaitIdle(context_.device);
         profiler_.destroy(context_.device);
         models_.clear();
+        geometry_.collectGarbage();
         textures_.collectGarbage();
         pipelines_.destroy();
         vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
@@ -340,10 +344,8 @@ void Renderer::destroy()
         vkDestroyPipelineLayout(context_.device, culling_.layout, nullptr);
         vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
         frame_.destroy();
-        if (exposureMapped_)
-            vkUnmapMemory(context_.device, exposureReadback_.memory);
-        context_.destroyBuffer(exposureReadback_);
-        context_.destroyBuffer(pickReadback_);
+        context_.allocator.destroyBuffer(exposureReadback_);
+        context_.allocator.destroyBuffer(pickReadback_);
         samplers_.destroy();
         vkDestroySampler(context_.device, shadowSampler_, nullptr);
         for (auto view : shadowLayers_)
@@ -357,7 +359,7 @@ void Renderer::destroy()
         vkDestroySampler(context_.device, clampSampler_, nullptr);
         vkDestroySampler(context_.device, linearMipSampler_, nullptr);
         context_.destroyImage(environment_);
-        context_.destroyBuffer(irradiance_);
+        context_.allocator.destroyBuffer(irradiance_);
         context_.destroyImage(prefilteredEnvironment_);
         context_.destroyImage(prefilteredSheen_);
         context_.destroyImage(brdfLut_);

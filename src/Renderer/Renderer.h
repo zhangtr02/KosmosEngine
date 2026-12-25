@@ -162,7 +162,6 @@ class Renderer
     GpuCulling culling_;
     VkPipeline meteringPipeline_{};
     VulkanBuffer exposureReadback_;
-    void* exposureMapped_{};
     uint32_t cameraHistoryId_ = 0;
     Exposure exposure_;
     VulkanImage colorLut_;
@@ -177,7 +176,8 @@ class Renderer
     ReflectionHistory reflections_;
     VkDescriptorSet screenSet_{};
     GpuTextureCache textures_{context_};
-    GpuModelCache models_{context_, textures_};
+    GpuGeometryCache geometry_{context_};
+    GpuModelCache models_{context_, textures_, geometry_};
     SceneRenderSettings sceneDefaults_;
     VulkanImage environment_;
     VulkanBuffer irradiance_;

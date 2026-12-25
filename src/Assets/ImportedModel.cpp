@@ -23,6 +23,18 @@ bool Vertex::normalizeWeights()
     return true;
 }
 
+void ImportedModel::prepareGeometryKey()
+{
+    if (geometryKey != CacheKey::Hash{})
+        return;
+    // CacheKey preserves field boundaries. Material and node identity are model-local.
+    const CacheKey key(
+        "GeometryV1", {std::as_bytes(std::span(vertices)), std::as_bytes(std::span(indices)),
+                       std::as_bytes(std::span(morphDeltas)), std::as_bytes(std::span(advancedUvs)),
+                       std::as_bytes(std::span(instanceTransforms))});
+    geometryKey = key.hash;
+}
+
 uint32_t ImportedModel::addTexture(TextureSource texture)
 {
     const auto found = std::ranges::find(textures, texture);

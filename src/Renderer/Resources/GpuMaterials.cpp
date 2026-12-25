@@ -184,6 +184,6 @@ void GpuMaterials::createDescriptors(VulkanContext& context, GpuSamplerCache& sa
 void GpuMaterials::destroy(VulkanContext& context, GpuTextureCache& cache)
 {
     vkDestroyDescriptorPool(context.device, pool_, nullptr);
-    context.destroyBuffer(parameters);
+    context.allocator.destroyBuffer(parameters);
     cache.release(textures);
 }

@@ -16,13 +16,7 @@ TextureUploadBatch::~TextureUploadBatch()
     releaseStaging();
 }
 
-void TextureUploadBatch::releaseStaging()
-{
-    if (mapped_)
-        vkUnmapMemory(context_.device, staging_.memory);
-    mapped_ = nullptr;
-    context_.destroyBuffer(staging_);
-}
+void TextureUploadBatch::releaseStaging() { context_.allocator.destroyBuffer(staging_); }
 
 void TextureUploadBatch::flush()
 {
@@ -49,17 +43,15 @@ VkDeviceSize TextureUploadBatch::stage(const void* pixels, VkDeviceSize bytes)
         releaseStaging();
         capacity_ = bytes;
     }
-    if (!mapped_)
+    if (!staging_.mapped)
     {
-        staging_ = context_.createBuffer(capacity_, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        checkVk(vkMapMemory(context_.device, staging_.memory, 0, capacity_, 0, &mapped_),
-                "Map texture staging memory");
+        staging_ = context_.allocator.createBuffer(capacity_, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                                   BufferMemory::Upload);
     }
     if (!used_)
         context_.beginUpload(command_);
-    std::memcpy(static_cast<std::byte*>(mapped_) + offset, pixels, static_cast<size_t>(bytes));
+    std::memcpy(static_cast<std::byte*>(staging_.mapped) + offset, pixels,
+                static_cast<size_t>(bytes));
     used_ = offset + bytes;
     return offset;
 }

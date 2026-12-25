@@ -29,12 +29,8 @@ void Renderer::createExposureMeter()
 {
     meteringPipeline_ = context_.createComputePipeline(pipelines_.postprocessPipelineLayout,
                                                        "exposure_metering.compute.spv");
-    exposureReadback_ = context_.createBuffer(
-        exposureReadbackBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    checkVk(vkMapMemory(context_.device, exposureReadback_.memory, 0, exposureReadbackBytes, 0,
-                        &exposureMapped_),
-            "Map exposure readback");
+    exposureReadback_ = context_.allocator.createBuffer(
+        exposureReadbackBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferMemory::Readback);
     const VkDescriptorBufferInfo buffer{exposureReadback_.handle, 0, exposureReadbackBytes};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = postprocessSet_;
@@ -58,7 +54,7 @@ void Renderer::updateExposure(bool enabled)
 
     // The frame fence has completed. Finish the reduction without another GPU wait.
     std::array<glm::vec2, meteringGroups> partials;
-    std::memcpy(partials.data(), exposureMapped_, exposureReadbackBytes);
+    std::memcpy(partials.data(), exposureReadback_.mapped, exposureReadbackBytes);
     glm::dvec2 total(0.0);
     for (const auto& partial : partials)
         total += glm::dvec2(partial);

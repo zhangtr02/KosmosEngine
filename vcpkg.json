@@ -18,6 +18,7 @@
     "mikktspace",
     "nlohmann-json",
     "stb",
+    "vulkan-memory-allocator",
     "xxhash"
   ]
 }

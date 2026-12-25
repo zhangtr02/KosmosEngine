@@ -11,8 +11,8 @@ struct PreparedInstance;
 class GpuModelCache
 {
   public:
-    GpuModelCache(VulkanContext& context, GpuTextureCache& textures)
-        : context_(context), textures_(textures)
+    GpuModelCache(VulkanContext& context, GpuTextureCache& textures, GpuGeometryCache& geometry)
+        : context_(context), textures_(textures), geometry_(geometry)
     {
     }
     void insert(ModelId id, GpuModel&& model);
@@ -27,6 +27,7 @@ class GpuModelCache
   private:
     VulkanContext& context_;
     GpuTextureCache& textures_;
+    GpuGeometryCache& geometry_;
     std::mutex mutex_;
     std::map<ModelId, GpuModel> models_;
     std::map<ModelId, GpuModel> retired_;

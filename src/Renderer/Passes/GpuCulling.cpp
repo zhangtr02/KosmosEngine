@@ -27,8 +27,8 @@ void Renderer::prepareCulling(RenderQueue& draws, bool hasDepth)
     gpu.batchCount = 0;
 
     // Direct and indirect draws share a vertex shader, so binding 5 must always be valid.
-    auto* inputs = static_cast<GpuDraw*>(
-        frame_.map(FrameBinding::Draws, std::max(1u, gpu.count) * sizeof(GpuDraw), gpu.count != 0));
+    auto* inputs = static_cast<GpuDraw*>(frame_.mappedData(
+        FrameBinding::Draws, std::max(1u, gpu.count) * sizeof(GpuDraw), gpu.count != 0));
     if (!inputs)
         return;
 
@@ -71,19 +71,17 @@ void Renderer::prepareCulling(RenderQueue& draws, bool hasDepth)
                                      primitive.materialIndex,
                                      draw.instance->objectId};
     }
-    frame_.unmap(FrameBinding::Draws);
     gpu.batchCount = static_cast<uint32_t>(batches.size());
     if (gpu.batchCount)
     {
         auto* mapped = static_cast<CompactBatch*>(
-            frame_.map(FrameBinding::Batches, batches.size() * sizeof(CompactBatch)));
+            frame_.mappedData(FrameBinding::Batches, batches.size() * sizeof(CompactBatch)));
         std::ranges::copy(batches, mapped);
-        frame_.unmap(FrameBinding::Batches);
     }
     frame_.ensureCommands(slots * sizeof(VkDrawIndexedIndirectCommand));
     const uint32_t groups = (gpu.count + 63) / 64;
     auto* stats = static_cast<const glm::uvec2*>(
-        frame_.map(FrameBinding::Stats, groups * sizeof(glm::uvec2)));
+        frame_.mappedData(FrameBinding::Stats, groups * sizeof(glm::uvec2)));
     gpu.groups = {stats, groups};
     if (!gpu.pipeline)
     {
@@ -145,7 +143,6 @@ void Renderer::collectCulling()
         profile.culled += group.x;
         profile.triangles += group.y;
     }
-    frame_.unmap(FrameBinding::Stats);
     gpu.groups = {};
     gpu.count = 0;
 }

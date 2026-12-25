@@ -8,7 +8,7 @@
 
 class TextureLoader;
 
-// Models share immutable 2D images. Samplers and descriptors remain model-local.
+// Models share immutable 2D images. Sampler state and descriptors are managed separately.
 using TextureHandle = std::shared_ptr<const VulkanImage>;
 
 class GpuTextureCache
