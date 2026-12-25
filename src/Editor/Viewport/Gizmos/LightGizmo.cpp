@@ -1,6 +1,8 @@
-#include "Editor/Editor.h"
-#include "Editor/EditorWidgets.h"
-#include "Editor/Icons.h"
+#include "Editor/UI/Icons.h"
+#include "Editor/UI/Widgets.h"
+#include "Editor/Viewport/ViewportProjection.h"
+#include "Gizmos.h"
+#include "Scene/Scene.h"
 
 #include <cmath>
 #include <glm/gtc/constants.hpp>
@@ -13,7 +15,7 @@ constexpr ImU32 innerColor = IM_COL32(255, 207, 106, 72);
 
 ImVec2 point(glm::vec2 v) { return {v.x, v.y}; }
 
-void drawRange(ImDrawList& draw, const EditorViewport& view, const LightComponent& light,
+void drawRange(ImDrawList& draw, const ViewportProjection& view, const LightComponent& light,
                const glm::mat4& world, bool editingAngle)
 {
     // Work in camera space so a cone crossing the near plane keeps its visible edges.
@@ -81,20 +83,20 @@ void drawRange(ImDrawList& draw, const EditorViewport& view, const LightComponen
 }
 } // namespace
 
-Entity Editor::drawLightGizmos(const EditorViewport& view, bool acceptsInput,
-                               bool editingAngle) const
+Entity drawLightGizmos(const ViewportProjection& view, const Scene& scene, Entity selection,
+                       bool cursorMode, bool acceptsInput, bool editingAngle)
 {
     auto& draw = *ImGui::GetBackgroundDrawList();
     draw.PushClipRect(point(view.origin), point(view.origin + view.size), true);
     Entity hovered;
-    for (const auto& [entity, light] : scene_.components<LightComponent>())
+    for (const auto& [entity, light] : scene.components<LightComponent>())
     {
-        const auto world = scene_.transforms().world(entity);
-        const bool selected = entity == selected_;
+        const auto world = scene.transforms().world(entity);
+        const bool selected = entity == selection;
         if (selected)
         {
             drawRange(draw, view, light, world, editingAngle);
-            if (!gizmo_.cursorMode())
+            if (!cursorMode)
                 continue; // The transform handle already marks the pivot.
         }
         const auto pivot = view.project(glm::vec3(world[3]));

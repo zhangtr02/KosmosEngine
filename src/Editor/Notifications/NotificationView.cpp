@@ -1,6 +1,6 @@
 #include "NotificationView.h"
-#include "Editor/EditorWidgets.h"
-#include "Editor/Icons.h"
+#include "Editor/UI/Icons.h"
+#include "Editor/UI/Widgets.h"
 #include "NotificationManager.h"
 
 #include <algorithm>

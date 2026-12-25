@@ -1,5 +1,9 @@
 #include "Core/Physics/ColliderGeometry.h"
-#include "Editor/Editor.h"
+#include "Editor/Viewport/PhysicsDebug.h"
+#include "Editor/Viewport/ViewportProjection.h"
+#include "Gizmos.h"
+#include "Runtime/PlaySession.h"
+#include "Scene/Scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +20,7 @@ constexpr ImU32 yellow = IM_COL32(255, 227, 58, 255);
 constexpr ImU32 red = IM_COL32(255, 74, 73, 255);
 constexpr ImU32 cyan = IM_COL32(63, 249, 255, 255);
 
-void drawLine(const EditorViewport& view, glm::vec3 a, glm::vec3 b, ImU32 color)
+void drawLine(const ViewportProjection& view, glm::vec3 a, glm::vec3 b, ImU32 color)
 {
     a = glm::vec3(view.view * glm::vec4(a, 1));
     b = glm::vec3(view.view * glm::vec4(b, 1));
@@ -27,7 +31,7 @@ void drawLine(const EditorViewport& view, glm::vec3 a, glm::vec3 b, ImU32 color)
     ImGui::GetBackgroundDrawList()->AddLine({p.x, p.y}, {q.x, q.y}, color, view.uiScale);
 }
 
-void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
+void drawCollider(const ViewportProjection& view, const Scene& scene, Entity entity,
                   const glm::mat4& world, const ColliderComponent& collider, ImU32 color)
 {
     if (collider.shape == ColliderShape::Mesh)
@@ -102,7 +106,7 @@ void drawCollider(const EditorViewport& view, const Scene& scene, Entity entity,
     }
 }
 
-bool drawArrow(const EditorViewport& view, glm::vec3 start, glm::vec3 end, ImU32 color)
+bool drawArrow(const ViewportProjection& view, glm::vec3 start, glm::vec3 end, ImU32 color)
 {
     auto* draw = ImGui::GetBackgroundDrawList();
     auto a = glm::vec3(view.view * glm::vec4(start, 1));
@@ -123,7 +127,7 @@ bool drawArrow(const EditorViewport& view, glm::vec3 start, glm::vec3 end, ImU32
     return true;
 }
 
-void drawTrace(const EditorViewport& view, const PhysicsDebug::Trace& trace)
+void drawTrace(const ViewportProjection& view, const PhysicsDebug::Trace& trace)
 {
     auto* draw = ImGui::GetBackgroundDrawList();
     const auto end = trace.hit ? trace.hit->position : trace.ray.at(PhysicsDebug::range);
@@ -151,35 +155,32 @@ void drawTrace(const EditorViewport& view, const PhysicsDebug::Trace& trace)
 }
 } // namespace
 
-void Editor::drawColliderGizmo(const EditorViewport& view) const
+void drawColliderGizmo(const ViewportProjection& view, const Scene& scene, Entity selection)
 {
-    const auto* collider = scene_.tryGet<ColliderComponent>(selected_);
+    const auto* collider = scene.tryGet<ColliderComponent>(selection);
     if (!collider || !collider->enabled || collider->shape == ColliderShape::Mesh)
         return;
     auto* draw = ImGui::GetBackgroundDrawList();
     draw->PushClipRect({view.origin.x, view.origin.y},
                        {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
-    drawCollider(view, scene_, selected_, scene_.transforms().world(selected_), *collider,
+    drawCollider(view, scene, selection, scene.transforms().world(selection), *collider,
                  collider->isTrigger ? purple : green);
     draw->PopClipRect();
 }
 
-void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) const
+void drawPhysicsDebug(ViewportProjection view, const Scene& scene, const PlaySession* play,
+                      const PhysicsDebug& debug, bool captured)
 {
-    const auto& scene = play ? play->scene() : scene_;
     if (scene.components<ColliderComponent>().empty())
         return;
     auto* draw = ImGui::GetBackgroundDrawList();
-    if (play && input_.captured())
+    if (play && captured)
     {
         const auto center = view.origin + view.size * 0.5f;
         draw->AddCircle({center.x, center.y}, 4 * view.uiScale, IM_COL32_WHITE);
     }
-    const auto camera = play ? play->renderCamera() : activeView();
     const auto transforms = play ? play->renderTransforms() : RenderTransforms{scene.transforms()};
-    view.view = camera.view;
-    view.tanHalfFov = glm::tan(glm::radians(camera.settings.verticalFovDegrees * 0.5f));
-    view.nearPlane = camera.settings.nearPlane;
+
     draw->PushClipRect({view.origin.x, view.origin.y},
                        {view.origin.x + view.size.x, view.origin.y + view.size.y}, true);
     // Inspect the surface under the reticle, or the floor ahead when looking horizontally.
@@ -243,7 +244,7 @@ void Editor::drawPhysicsDebug(const PlaySession* play, EditorViewport view) cons
         }
         drawCollider(view, scene, entity, world, collider, color);
     }
-    if (const auto& trace = physicsDebug_.lastTrace(); play && trace)
+    if (const auto& trace = debug.lastTrace(); play && trace)
         drawTrace(view, *trace);
     draw->PopClipRect();
 }

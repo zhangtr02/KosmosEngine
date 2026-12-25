@@ -1,7 +1,10 @@
+#include "ScenePanel.h"
 #include "Core/FileIO.h"
-#include "Editor/Editor.h"
-#include "Editor/EditorWidgets.h"
-#include "Editor/Icons.h"
+#include "Editor/SceneEditing.h"
+#include "Editor/UI/Icons.h"
+#include "Editor/UI/Widgets.h"
+#include "Editor/Workspace.h"
+#include "Project/Project.h"
 #include "Runtime/Simulation/MotionSystem.h"
 #include <algorithm>
 #include <imgui.h>
@@ -51,17 +54,18 @@ bool sceneItem(const std::string& label, bool current, bool main)
 }
 } // namespace
 
-void Editor::drawSceneSelector()
+void ScenePanel::drawSceneSelector()
 {
-    const auto& project = engine_.project();
+    const auto& project = workspace_.project();
     if (!project)
         return;
 
-    auto preview = scenePath_.empty() ? "Untitled" : pathUtf8(scenePath_.stem());
-    if (dirty_)
+    auto preview =
+        workspace_.scenePath().empty() ? "Untitled" : pathUtf8(workspace_.scenePath().stem());
+    if (editing_.modified())
         preview += " *";
 
-    ImGui::BeginDisabled(assetLoader_.isLoading());
+    ImGui::BeginDisabled(workspace_.loading());
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::BeginCombo("##Scenes", preview.c_str(), ImGuiComboFlags_HeightLarge))
     {
@@ -91,22 +95,23 @@ void Editor::drawSceneSelector()
                 label = relative.has_parent_path() ? pathUtf8(relative.parent_path()) + "/" + label
                                                    : "./" + label;
             ImGui::PushID(id.c_str());
-            const bool current = path == scenePath_;
+            const bool current = path == workspace_.scenePath();
             if (sceneItem(label, current, path == project.mainScene()) && !current)
-                pendingFile_ = {FileAction::Open, path};
+                workspace_.request(FileAction::OpenScene, path);
             ImGui::SetItemTooltip("%s", id.c_str());
             ImGui::PopID();
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Set as Main Scene", nullptr, false,
-                            !scenePath_.empty() && scenePath_ != project.mainScene()))
-            setMainScene();
+                            !workspace_.scenePath().empty() &&
+                                workspace_.scenePath() != project.mainScene()))
+            workspace_.setMainScene();
         ImGui::EndCombo();
     }
     ImGui::EndDisabled();
 }
 
-void Editor::drawScenePanel(float aspect)
+Entity ScenePanel::draw(const Scene& scene, const CameraView& camera, bool readOnly)
 {
     bool create = false;
     if (ImGui::BeginMenuBar())
@@ -119,15 +124,17 @@ void Editor::drawScenePanel(float aspect)
     }
 
     drawSceneSelector();
+    Entity focus;
     if (ImGui::BeginChild("Hierarchy"))
-        drawHierarchy(aspect, create);
+        focus = drawHierarchy(scene, camera, readOnly, create);
     ImGui::EndChild();
+    return focus;
 }
 
-void Editor::drawHierarchy(float aspect, bool create)
+Entity ScenePanel::drawHierarchy(const Scene& scene, const CameraView& camera, bool readOnly,
+                                 bool create)
 {
-    const auto& scene = engine_.activeScene();
-    const bool readOnly = engine_.playSession() || !openingScene_.empty();
+    Entity focus;
     Entity entityToDelete;
     constexpr const char* payloadType = "SceneEntity";
     Entity droppedChild, dropParent;
@@ -139,8 +146,8 @@ void Editor::drawHierarchy(float aspect, bool create)
         if (payload->IsDataType(payloadType))
         {
             const auto child = *static_cast<const Entity*>(payload->Data);
-            if (!readOnly && scene_.transforms().canSetParent(child, parent) &&
-                scene_.transforms().parent(child) != parent &&
+            if (!readOnly && scene.transforms().canSetParent(child, parent) &&
+                scene.transforms().parent(child) != parent &&
                 ImGui::AcceptDragDropPayload(payloadType))
             {
                 droppedChild = child;
@@ -156,18 +163,19 @@ void Editor::drawHierarchy(float aspect, bool create)
         ImGui::PushID(static_cast<int>(entity.id));
         const auto start = ImGui::GetCursorScreenPos();
         const auto& name = scene.entities().name(entity);
-        if (ImGui::Selectable("##Entity", selected_ == entity,
+        if (ImGui::Selectable("##Entity", editing_.selected() == entity,
                               ImGuiSelectableFlags_AllowDoubleClick,
                               {0, ImGui::GetTextLineHeight()}))
         {
-            selected_ = entity;
+            editing_.select(entity);
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                focusEntity(entity, aspect);
+                focus = entity;
         }
         if (ImGui::IsItemVisible())
         {
             auto& draw = *ImGui::GetWindowDrawList();
-            const auto tint = ImGui::GetColorU32(ImGuiCol_Text, selected_ == entity ? 1.0f : 0.6f);
+            const auto tint =
+                ImGui::GetColorU32(ImGuiCol_Text, editing_.selected() == entity ? 1.0f : 0.6f);
             draw.AddText(start, tint, entityIcon(scene, entity));
             draw.AddText({start.x + ImGui::GetFrameHeight(), start.y},
                          ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
@@ -181,7 +189,7 @@ void Editor::drawHierarchy(float aspect, bool create)
         dropOn(entity);
         if (ImGui::BeginPopupContextItem())
         {
-            selected_ = entity;
+            editing_.select(entity);
             if (ImGui::MenuItem("Delete", "Del"))
                 entityToDelete = entity;
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
@@ -200,48 +208,44 @@ void Editor::drawHierarchy(float aspect, bool create)
     for (const auto root : scene.transforms().roots())
         drawRow(drawRow, root);
     if (readOnly)
-        return;
+        return {};
     // Keep a root drop target below the last row even when the list scrolls.
     auto space = ImGui::GetContentRegionAvail();
     space.x = std::max(space.x, 1.0f);
     space.y = std::max(space.y, ImGui::GetFrameHeight());
-    if (scene_.entities().empty())
+    if (scene.entities().empty())
         ImGui::GetWindowDrawList()->AddText(
             ImGui::GetCursorScreenPos(), ImGui::GetColorU32(ImGuiCol_TextDisabled), "Empty scene");
     if (ImGui::InvisibleButton("##SceneRoot", space))
-        selected_ = {};
+        editing_.select({});
     if (create)
         ImGui::OpenPopup("CreateObject");
     if (ImGui::BeginPopupContextItem("CreateObject"))
     {
         if (ImGui::MenuItem("Empty Object"))
-            createEntity("Empty");
+            editing_.createEntity("Empty");
         if (ImGui::MenuItem("Player"))
-            createPlayer();
+            editing_.createPlayer(camera);
         if (ImGui::MenuItem("Camera"))
-            createCamera();
+            editing_.createCamera(camera);
         if (ImGui::MenuItem("Point Light"))
-            createLight({});
+            editing_.createLight({}, camera);
         if (ImGui::MenuItem("Spot Light"))
-            createLight({LightComponent::Type::Spot});
+            editing_.createLight({LightComponent::Type::Spot}, camera);
         ImGui::EndPopup();
     }
     dropOn({});
     // Mutate the hierarchy only after the row traversal has released its iterators.
-    if (droppedChild && scene_.transforms().setParent(droppedChild, dropParent, true))
-    {
-        selected_ = droppedChild;
-        dirty_ = true;
-    }
-    if (selected_ && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
+
+    if (droppedChild)
+        editing_.reparent(droppedChild, dropParent);
+    if (editing_.selected() && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
         ImGui::IsKeyPressed(ImGuiKey_Delete, false))
-        entityToDelete = selected_;
+        entityToDelete = editing_.selected();
     if (entityToDelete)
     {
-        if (entityToDelete == previewCamera_)
-            previewCamera({});
-        scene_.destroy(entityToDelete);
-        selected_ = {};
-        dirty_ = true;
+        editing_.deleteEntity(entityToDelete);
+        return {};
     }
+    return focus;
 }

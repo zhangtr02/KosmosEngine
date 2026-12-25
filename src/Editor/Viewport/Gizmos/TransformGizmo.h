@@ -1,13 +1,13 @@
 #pragma once
 
-#include "Editor/EditorViewport.h"
+#include "Editor/Viewport/ViewportProjection.h"
 
 class TransformGizmo
 {
   public:
     void updateTool(bool acceptsInput, bool allowScale);
     void drawToolbar(bool allowScale);
-    void edit(const EditorViewport& view, bool acceptsInput, glm::vec3& position,
+    void edit(const ViewportProjection& view, bool acceptsInput, glm::vec3& position,
               glm::vec3& rotation, glm::vec3& scale);
     bool dragging() const { return drag_.has_value(); }
     bool cursorMode() const { return mode_ == Mode::Cursor; }
@@ -36,7 +36,7 @@ class TransformGizmo
         std::optional<glm::vec3> radialStart;
     };
 
-    void updateDrag(const EditorViewport& view, glm::vec2 mouse, glm::vec3& position,
+    void updateDrag(const ViewportProjection& view, glm::vec2 mouse, glm::vec3& position,
                     glm::vec3& rotation, glm::vec3& scale);
 
     Mode mode_ = Mode::Translate;

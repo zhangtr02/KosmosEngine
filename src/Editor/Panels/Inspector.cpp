@@ -1,6 +1,6 @@
-#include "Editor/Editor.h"
+#include "Inspector.h"
 
-#include "PropertyWidgets.h"
+#include "Editor/UI/PropertyWidgets.h"
 #include <algorithm>
 #include <cmath>
 #include <imgui.h>
@@ -8,9 +8,7 @@
 
 using namespace PropertyWidgets;
 
-namespace
-{
-bool drawCameraSettings(CameraSettings& settings, bool showPlanes)
+bool Inspector::drawCameraSettings(CameraSettings& settings, bool showPlanes)
 {
     const auto before = settings;
     auto& exposure = settings.exposure;
@@ -58,6 +56,8 @@ bool drawCameraSettings(CameraSettings& settings, bool showPlanes)
     return before != settings;
 }
 
+namespace
+{
 bool drawCameraController(Scene& scene, Entity camera)
 {
     auto* controller = scene.tryGet<CameraControllerComponent>(camera);
@@ -130,22 +130,22 @@ bool drawLightProperties(LightComponent& light, bool& editingAngle)
 }
 } // namespace
 
-void Editor::drawInspector(bool& editingLightAngle)
+void Inspector::draw(CameraSettings& camera, bool preview, bool& editingLightAngle)
 {
     if (!ImGui::BeginTabBar("Inspector", ImGuiTabBarFlags_FittingPolicyScroll))
         return;
     // A new selection reveals its properties. Keep the two scroll positions separate.
-    const bool changed = selected_ != inspected_;
-    const auto flags =
-        changed && selected_ ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+    const auto selected = editing_.selected();
+    const bool changed = selected != inspected_;
+    const auto flags = changed && selected ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
     if (ImGui::BeginTabItem("Details", nullptr, flags))
     {
         if (ImGui::BeginChild("Properties"))
         {
             if (changed)
                 ImGui::SetScrollY(0);
-            drawDetailsPanel(editingLightAngle);
-            inspected_ = selected_;
+            drawDetails(editingLightAngle);
+            inspected_ = selected;
         }
         ImGui::EndChild();
         ImGui::EndTabItem();
@@ -153,74 +153,71 @@ void Editor::drawInspector(bool& editingLightAngle)
     if (ImGui::BeginTabItem("Rendering"))
     {
         if (ImGui::BeginChild("RenderingSettings"))
-            drawRenderingSettings();
+            drawRenderingSettings(camera, preview);
         ImGui::EndChild();
         ImGui::EndTabItem();
     }
     ImGui::EndTabBar();
-    if (!selected_)
+    if (!selected)
         inspected_ = {};
 }
 
-void Editor::drawDetailsPanel(bool& editingLightAngle)
+void Inspector::drawDetails(bool& editingLightAngle)
 {
-    if (selected_)
-    {
-        const auto entity = selected_;
-        auto* model = scene_.tryGet<ModelComponent>(entity);
-        ImGui::TextWrapped("%s", scene_.entities().name(entity).c_str());
-        ImGui::SeparatorText("Transform");
-        auto local = scene_.transforms().local(entity);
-        const float radius = model ? model->asset().bounds.radius() : 1.0f;
-        const float moveStep = std::clamp(radius * 0.03f, 0.0001f, 0.2f);
-        drawNumber({{"Position", "Local XYZ in scene units."},
-                    0.0f,
-                    0.0f,
-                    moveStep,
-                    "%.5g",
-                    nullptr,
-                    ImGuiSliderFlags_NoRoundToFormat},
-                   local.position.x, 3);
-        drawNumber({{"Rotation", "Local XYZ angles in degrees."}, 0.0f, 0.0f, 0.5f, "%.1f"},
-                   local.rotation.x, 3);
-        if (canScaleSelection())
-            drawNumber(
-                {{"Scale", "Size multiplier along local axes."}, 0.001f, 1000.0f, 0.01f, "%.3f"},
-                local.scale.x, 3);
-        if (scene_.transforms().setLocal(selected_, local))
-            dirty_ = true;
-        if (auto* camera = scene_.tryGet<CameraComponent>(entity))
-        {
-            ImGui::PushID(static_cast<int>(entity.id));
-            ImGui::SeparatorText("Camera");
-            bool main = scene_.mainCamera() == entity;
-            drawPropertyCheckbox({"Main Camera", "Use this camera in Play Mode."}, main);
-            if (main != (scene_.mainCamera() == entity))
-            {
-                scene_.setMainCamera(main ? entity : Entity{});
-                dirty_ = true;
-            }
-            if (drawCameraSettings(camera->settings, true))
-                dirty_ = true;
-            if (!scene_.tryGet<CharacterControllerComponent>(scene_.transforms().parent(entity)) &&
-                drawCameraController(scene_, entity))
-                dirty_ = true;
-            ImGui::PopID();
-        }
-        if (model)
-            drawModelProperties(*model);
-        if (auto* light = scene_.tryGet<LightComponent>(entity);
-            light && drawLightProperties(*light, editingLightAngle))
-            dirty_ = true;
-        drawPhysicsProperties();
-    }
-    else
+    const auto entity = editing_.selected();
+    if (!entity)
     {
         ImGui::TextDisabled("No selection");
+        return;
     }
+    auto& scene = editing_.scene();
+    auto* model = scene.tryGet<ModelComponent>(entity);
+    ImGui::TextWrapped("%s", scene.entities().name(entity).c_str());
+    ImGui::SeparatorText("Transform");
+    auto local = scene.transforms().local(entity);
+    const float radius = model ? model->asset().bounds.radius() : 1.0f;
+    const float moveStep = std::clamp(radius * 0.03f, 0.0001f, 0.2f);
+    drawNumber({{"Position", "Local XYZ in scene units."},
+                0.0f,
+                0.0f,
+                moveStep,
+                "%.5g",
+                nullptr,
+                ImGuiSliderFlags_NoRoundToFormat},
+               local.position.x, 3);
+    drawNumber({{"Rotation", "Local XYZ angles in degrees."}, 0.0f, 0.0f, 0.5f, "%.1f"},
+               local.rotation.x, 3);
+    if (editing_.canScaleSelection())
+        drawNumber({{"Scale", "Size multiplier along local axes."}, 0.001f, 1000.0f, 0.01f, "%.3f"},
+                   local.scale.x, 3);
+    editing_.setTransform(entity, local);
+    if (auto* camera = scene.tryGet<CameraComponent>(entity))
+    {
+        ImGui::PushID(static_cast<int>(entity.id));
+        ImGui::SeparatorText("Camera");
+        bool main = scene.mainCamera() == entity;
+        drawPropertyCheckbox({"Main Camera", "Use this camera in Play Mode."}, main);
+        if (main != (scene.mainCamera() == entity))
+        {
+            scene.setMainCamera(main ? entity : Entity{});
+            editing_.markModified();
+        }
+        if (drawCameraSettings(camera->settings, true))
+            editing_.markModified();
+        if (!scene.tryGet<CharacterControllerComponent>(scene.transforms().parent(entity)) &&
+            drawCameraController(scene, entity))
+            editing_.markModified();
+        ImGui::PopID();
+    }
+    if (model)
+        drawModelProperties(*model);
+    if (auto* light = scene.tryGet<LightComponent>(entity);
+        light && drawLightProperties(*light, editingLightAngle))
+        editing_.markModified();
+    drawPhysicsProperties(scene, entity);
 }
 
-void Editor::drawModelProperties(ModelComponent& model)
+void Inspector::drawModelProperties(ModelComponent& model)
 {
     const auto oldVariant = model.materialVariant;
     const auto& variants = model.asset().scene->materialVariants;
@@ -244,12 +241,12 @@ void Editor::drawModelProperties(ModelComponent& model)
         }
     }
     if (oldVariant != model.materialVariant)
-        dirty_ = true;
+        editing_.markModified();
     if (auto* animator = model.animator())
         drawAnimationControls(*animator);
 }
 
-void Editor::drawAnimationControls(Animator& animator)
+void Inspector::drawAnimationControls(Animator& animator)
 {
     const auto& clips = animator.clips();
     ImGui::SeparatorText("Animation");
@@ -262,7 +259,7 @@ void Editor::drawAnimationControls(Animator& animator)
             if (ImGui::Selectable(clips[i].name.c_str(), animator.clipIndex() == i))
             {
                 animator.play(i);
-                dirty_ = true;
+                editing_.markModified();
             }
             ImGui::PopID();
         }
@@ -273,13 +270,13 @@ void Editor::drawAnimationControls(Animator& animator)
                                                 : Property{"Play", "Loop the clip."}))
     {
         animator.setPlaying(!animator.isPlaying());
-        dirty_ = true;
+        editing_.markModified();
     }
     ImGui::SameLine();
     if (drawPropertyButton({"Reset", "Stop and restore the rest pose."}))
     {
         animator.reset();
-        dirty_ = true;
+        editing_.markModified();
     }
     const auto duration = clips[animator.clipIndex()].duration;
     float time = animator.time();
@@ -289,124 +286,6 @@ void Editor::drawAnimationControls(Animator& animator)
             time))
     {
         animator.seek(time);
-        dirty_ = true;
+        editing_.markModified();
     }
-}
-
-void Editor::drawRenderingSettings()
-{
-    auto& settings = scene_.rendering;
-    const auto before = settings;
-    const bool showEditorCamera = !previewCamera_;
-    if (showEditorCamera)
-    {
-        ImGui::SeparatorText("Editor Camera");
-        if (drawCameraSettings(camera_.settings, false))
-            dirty_ = true;
-    }
-    ImGui::SeparatorText("White Balance");
-    // Commit once when editing ends so dragging does not rebuild the CPU LUT every frame.
-    int temperature = pendingTemperature_.value_or(
-        static_cast<int>(std::round(settings.whiteBalance.temperature * 100.0f)));
-    if (drawNumber(
-            {{"Temperature", "Cooler to warmer. Applies on release."}, -100, 100, 1.0f, "%+d"},
-            temperature))
-        pendingTemperature_ = temperature;
-    if (pendingTemperature_ && !ImGui::IsItemActive())
-    {
-        settings.whiteBalance.temperature = float(*pendingTemperature_) / 100.0f;
-        pendingTemperature_.reset();
-    }
-
-    ImGui::SeparatorText("Lighting");
-    float sunKlux = settings.sunIntensity / 1000.0f;
-    if (drawNumber({{"Sun", "Sun intensity. Only the strongest directional light is used."},
-                    0.0f,
-                    std::max(150.0f, renderer_.sceneDefaults().sunIntensity / 1000.0f),
-                    0.5f,
-                    "%.1f klx"},
-                   sunKlux))
-        settings.sunIntensity = sunKlux * 1000.0f;
-    float environmentKlux = settings.environmentIntensity / 1000.0f;
-    if (drawNumber({{"Environment", "Diffuse and specular IBL in kilolux."},
-                    0.0f,
-                    100.0f,
-                    0.25f,
-                    "%.2f klx"},
-                   environmentKlux))
-        settings.environmentIntensity = environmentKlux * 1000.0f;
-    drawNumber({{"IBL Rotation", "Rotate the environment and Sun around the Y axis."},
-                -360.0f,
-                360.0f,
-                0.5f,
-                "%.1f deg"},
-               settings.environmentRotationDegrees);
-    drawPropertyCheckbox({"Shadows", "Cast shadows from scene lights."}, settings.shadows);
-    if (settings.shadows)
-    {
-        ImGui::Indent();
-        drawNumber({{"Cascades", "Number of directional shadow maps."},
-                    1,
-                    SceneRenderSettings::maxShadowCascades,
-                    0.1f,
-                    "%d"},
-                   settings.shadowCascades);
-        drawNumber({{"Max Distance", "Directional shadow range. 0 for Auto."},
-                    0.0f,
-                    std::numeric_limits<float>::max(),
-                    0.1f,
-                    "%.2f",
-                    "Auto"},
-                   settings.shadowDistance);
-        ImGui::Unindent();
-    }
-
-    ImGui::SeparatorText("Effects");
-    auto& samples = renderer_.settings.msaaSamples;
-    const auto sampleLabel = [](uint32_t count)
-    {
-        return count == 4 ? "4x" : count == 2 ? "2x" : "Off";
-    };
-    ImGui::BeginDisabled(!renderer_.supportsMsaa(2) && !renderer_.supportsMsaa(4));
-    if (beginPropertyCombo({"MSAA", "Smooth geometry edges with multiple samples per pixel."},
-                           "##MSAA", sampleLabel(samples)))
-    {
-        for (uint32_t count : {1u, 2u, 4u})
-        {
-            if (!renderer_.supportsMsaa(count))
-                continue;
-            if (ImGui::Selectable(sampleLabel(count), count == samples))
-                samples = count;
-            if (count == samples)
-                ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::EndDisabled();
-    drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
-                         settings.ssao);
-    drawPropertyCheckbox({"SSR", "Reflect visible objects on smooth surfaces."}, settings.ssr);
-    drawPropertyCheckbox({"Bloom", "Glow around bright pixels."}, settings.bloom);
-
-    ImGui::Separator();
-    const bool gpuDriven = renderer_.supportsGpuDriven();
-    ImGui::BeginDisabled(!gpuDriven);
-    drawPropertyCheckbox({"GPU Driven", gpuDriven ? "Cull and batch rigid meshes on the GPU."
-                                                  : "Indirect drawing unavailable on this GPU."},
-                         renderer_.settings.gpuDriven);
-    ImGui::EndDisabled();
-    if (drawPropertyButton({"Reset Defaults##Rendering", "Restore scene rendering defaults."}))
-    {
-        settings = renderer_.sceneDefaults();
-        if (showEditorCamera)
-        {
-            const auto previous = camera_.settings;
-            camera_.settings.verticalFovDegrees = CameraSettings{}.verticalFovDegrees;
-            camera_.settings.exposure = {};
-            if (previous != camera_.settings)
-                dirty_ = true;
-        }
-    }
-    if (before != settings)
-        dirty_ = true;
 }

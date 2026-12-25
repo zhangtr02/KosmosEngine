@@ -1,41 +1,15 @@
-#include "Editor.h"
-#include "Editor/EditorWidgets.h"
-#include "Editor/Icons.h"
+#include "Editor/UI/Icons.h"
+#include "Editor/UI/Widgets.h"
+#include "Editor/Viewport/EditorViewport.h"
+#include "Editor/Viewport/PhysicsDebug.h"
+#include "Editor/Workspace.h"
+#include "PlayMode.h"
 
-#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <exception>
 #include <imgui.h>
 
-// Canceling a play request leaves the shared mesh cook running.
-void Editor::setPendingPlay(bool pending)
-{
-    if (pendingPlay_ == pending)
-        return;
-    pendingPlay_ = pending;
-    updateColliderNotification();
-}
-
-void Editor::updateColliderNotification()
-{
-    if (colliderNotice_)
-        notifications_.dismiss(colliderNotice_);
-    colliderNotice_ = 0;
-    if (physicsPreparation_.state == PhysicsPreparation::Failed)
-        colliderNotice_ = notifications_.show(NotificationType::Error, "Mesh collider failed",
-                                              physicsPreparation_.error);
-    else if (pendingPlay_)
-        colliderNotice_ =
-            notifications_.progress("Preparing physics", "Play will start when ready.",
-                                    [this]
-                                    {
-                                        setPendingPlay(false);
-                                    });
-    else if (physicsPreparation_.state == PhysicsPreparation::Building)
-        colliderNotice_ = notifications_.progress("Building mesh colliders");
-}
-
-void Editor::drawPlayModeMenu(bool enabled)
+void PlayMode::drawPlayModeMenu(bool enabled)
 {
     constexpr auto popup = "##PlayMode";
     if (EditorWidgets::iconButton(Icons::Dropdown, "Play Mode",
@@ -48,18 +22,19 @@ void Editor::drawPlayModeMenu(bool enabled)
     ImGui::SetNextWindowBgAlpha(1.0f);
     if (ImGui::BeginPopup(popup))
     {
-        if (ImGui::MenuItem("Play in Editor", nullptr, playMode_ == PlayMode::InEditor))
-            playMode_ = PlayMode::InEditor;
-        if (ImGui::MenuItem("Standalone Game", nullptr, playMode_ == PlayMode::Standalone))
-            playMode_ = PlayMode::Standalone;
+        if (ImGui::MenuItem("Play in Editor", nullptr, target_ == Target::InEditor))
+            target_ = Target::InEditor;
+        if (ImGui::MenuItem("Standalone Game", nullptr, target_ == Target::Standalone))
+            target_ = Target::Standalone;
         ImGui::EndPopup();
     }
 }
 
-void Editor::drawStandaloneLaunch(bool requested)
+void PlayMode::drawStandaloneLaunch(bool requested, Workspace& workspace,
+                                    const EditorCameraState& camera)
 {
     constexpr auto prompt = "Save before playing?";
-    if (requested && dirty_ && !scenePath_.empty())
+    if (requested && workspace.modified() && !workspace.scenePath().empty())
     {
         ImGui::OpenPopup(prompt);
         requested = false;
@@ -75,12 +50,13 @@ void Editor::drawStandaloneLaunch(bool requested)
     }
     if (!requested)
         return;
-    if ((scenePath_.empty() || dirty_) && !saveScene(false))
+    if ((workspace.scenePath().empty() || workspace.modified()) && !workspace.saveScene(camera))
         return;
-    playerProcess_.launch(scenePath_, engine_.project().file());
+    playerProcess_.launch(workspace.scenePath(), engine_.project().file());
 }
 
-void Editor::drawPlayControls()
+void PlayMode::drawToolbar(Workspace& workspace, EditorViewport& viewport, bool sceneLoaded,
+                           bool closing)
 {
     if (const auto code = playerProcess_.pollExitCode(); code && *code != 0)
         notifications_.show(NotificationType::Error, "Standalone Game failed",
@@ -88,12 +64,12 @@ void Editor::drawPlayControls()
 
     auto* play = engine_.playSession();
     const bool paused = play && play->paused();
-    const bool standalone = playMode_ == PlayMode::Standalone;
+    const bool standalone = target_ == Target::Standalone;
     const bool failed = physicsPreparation_.state == PhysicsPreparation::Failed;
-    const bool canChoose = !play && !assetLoader_.isLoading() && !pendingPlay_;
+    const bool canChoose = !play && !workspace.loading() && !pendingPlay_;
     const bool busy = standalone ? playerProcess_.running() : failed;
-    const bool ready = canChoose && pendingFile_.action == FileAction::None && !busy &&
-                       !sceneJustLoaded_ && !focusScene_ && !gizmo_.dragging() && !navigating() &&
+    const bool ready = canChoose && workspace.pending() == FileAction::None && !busy &&
+                       !sceneLoaded && !viewport.dragging() && !viewport.navigating() &&
                        !ImGui::GetIO().WantTextInput;
 
     // Keep the controls in the same place across mode changes.
@@ -124,7 +100,7 @@ void Editor::drawPlayControls()
     const bool start =
         ready && (clicked || shortcut) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
     if (start)
-        pickPress_.reset();
+        viewport.cancelInteraction();
     try
     {
         if (play)
@@ -137,27 +113,26 @@ void Editor::drawPlayControls()
                 play->step();
         }
         else if (standalone)
-            drawStandaloneLaunch(start);
+            drawStandaloneLaunch(start, workspace, viewport.cameraState());
         else if (pendingPlay_)
         {
-            if (stop || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-                glfwWindowShouldClose(window_) || pendingFile_.action != FileAction::None ||
-                assetLoader_.isLoading())
+            if (stop || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || closing ||
+                workspace.pending() != FileAction::None || workspace.loading())
                 setPendingPlay(false);
             // Let a click on the notification's Cancel button finish before starting.
             else if (physicsPreparation_.state == PhysicsPreparation::Ready &&
                      !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
                      !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
-                     !ImGui::IsAnyItemActive() && !gizmo_.dragging() && !navigating())
+                     !ImGui::IsAnyItemActive() && !viewport.dragging() && !viewport.navigating())
             {
                 setPendingPlay(false);
-                engine_.startPlay(activeView());
+                engine_.startPlay(viewport.activeView());
             }
         }
         else if (start && physicsPreparation_.state == PhysicsPreparation::Building)
             setPendingPlay(true);
         else if (start)
-            engine_.startPlay(activeView());
+            engine_.startPlay(viewport.activeView());
     }
     catch (const std::exception& error)
     {
@@ -166,48 +141,7 @@ void Editor::drawPlayControls()
     }
 }
 
-bool Editor::routePlayInput(const PlaySession& play, const Input& input,
-                            std::optional<glm::vec2> cursorUV, float aspect)
-{
-    const auto camera = play.scene().mainCamera();
-    const bool capture = play.needsMouseCapture();
-    if (play.paused() || !camera || !input_.focused() || ImGui::GetIO().WantCaptureKeyboard ||
-        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || input.isPressed(Key::Tab) ||
-        (input_.captured() && !capture))
-    {
-        physicsDebug_.cancel();
-        if (input_.captured())
-        {
-            input_.capture(false);
-            input_.reset();
-        }
-        return false;
-    }
-
-    if (input_.captured())
-        cursorUV = glm::vec2(0.5f);
-    if (cursorUV && input.isPressed(MouseButton::Left))
-    {
-        const bool ctrl = input.isDown(Key::LeftControl) || input.isDown(Key::RightControl);
-        if (physicsDebug_.enabled && ctrl)
-        {
-            const auto view = play.renderCamera();
-            const float tanHalfFov =
-                glm::tan(glm::radians(view.settings.verticalFovDegrees * 0.5f));
-            physicsDebug_.queuePush(Ray::fromViewport(view.view, *cursorUV, aspect, tanHalfFov));
-            return input_.captured();
-        }
-        if (capture && !input_.captured() && !ctrl)
-        {
-            input_.capture(true);
-            input_.reset();
-            return false;
-        }
-    }
-    return input_.captured() || (!capture && cursorUV.has_value());
-}
-
-void Editor::drawPlayDetails(const PlaySession& play)
+void PlayMode::drawDetails(const PlaySession& play, Entity selected)
 {
     const auto& scene = play.scene();
     ImGui::SeparatorText(play.paused() ? "Paused" : "Playing");
@@ -254,12 +188,12 @@ void Editor::drawPlayDetails(const PlaySession& play)
         }
     }
 
-    if (const auto* model = scene.tryGet<ModelComponent>(selected_); model && model->animator())
+    if (const auto* model = scene.tryGet<ModelComponent>(selected); model && model->animator())
     {
         const auto& animator = *model->animator();
         const auto& clip = animator.clips()[animator.clipIndex()];
         ImGui::SeparatorText("Animation");
-        ImGui::TextWrapped("%s", scene.entities().name(selected_).c_str());
+        ImGui::TextWrapped("%s", scene.entities().name(selected).c_str());
         ImGui::TextWrapped("%s", clip.name.c_str());
         ImGui::Text("%.3f / %.3f s", animator.time(), clip.duration);
     }

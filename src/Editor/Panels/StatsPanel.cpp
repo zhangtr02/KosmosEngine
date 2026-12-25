@@ -1,4 +1,5 @@
-#include "Editor/Editor.h"
+#include "StatsPanel.h"
+#include "Core/JobSystem.h"
 
 #include <algorithm>
 #include <format>
@@ -38,18 +39,18 @@ void detail(const char* label, const std::string& value)
 }
 } // namespace
 
-void Editor::drawStatsPanel()
+void StatsPanel::draw(const FrameProfile& frame, const JobSystem& jobSystem, float uiScale)
 {
     // Keep timing breakdowns and resource counts from the same completed frame.
     if (ImGui::GetTime() >= nextProfileUpdate_ || profile_.cpuMs() == 0.0)
     {
-        profile_ = renderer_.lastFrame();
+        profile_ = frame;
         nextProfileUpdate_ = ImGui::GetTime() + 0.25;
     }
     const auto& p = profile_;
-    const float width = ImGui::GetWindowWidth() / appliedScale_;
+    const float width = ImGui::GetWindowWidth() / uiScale;
     ImGui::PushFont(nullptr, std::clamp(width / 15.5f, 12.0f, 15.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * appliedScale_, 2 * appliedScale_));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * uiScale, 2 * uiScale));
     const auto time = [](double ms)
     {
         return std::format("{:.2f} ms", ms);
@@ -68,7 +69,7 @@ void Editor::drawStatsPanel()
         detail("  Draw Queue", time(p.queueMs));
         detail("Record", time(p.recordMs));
         detail("Submit", time(p.submitMs));
-        const auto jobs = engine_.jobs().stats();
+        const auto jobs = jobSystem.stats();
         detail("Workers", std::format("{} / {} busy", jobs.frame.active + jobs.background.active,
                                       jobs.workers));
         ImGui::EndTooltip();

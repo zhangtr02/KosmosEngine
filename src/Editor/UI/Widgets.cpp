@@ -1,4 +1,4 @@
-#include "EditorWidgets.h"
+#include "Widgets.h"
 
 namespace EditorWidgets
 {

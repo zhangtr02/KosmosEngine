@@ -1,6 +1,7 @@
 #include "Core/Physics/ColliderGeometry.h"
-#include "Editor/Editor.h"
-#include "PropertyWidgets.h"
+#include "Editor/UI/PropertyWidgets.h"
+#include "Inspector.h"
+#include "Physics/PhysicsShapeCache.h"
 
 #include <algorithm>
 #include <imgui.h>
@@ -175,9 +176,9 @@ void drawLayers(const Property& property, uint32_t& bits)
 }
 } // namespace
 
-void Editor::drawPhysicsProperties()
+void Inspector::drawPhysicsProperties(Scene& scene, Entity entity)
 {
-    auto* character = scene_.tryGet<CharacterControllerComponent>(selected_);
+    auto* character = scene.tryGet<CharacterControllerComponent>(entity);
     if (character &&
         ImGui::CollapsingHeader("Character Controller", ImGuiTreeNodeFlags_DefaultOpen))
     {
@@ -193,14 +194,14 @@ void Editor::drawPhysicsProperties()
             character->jumpHeight);
         drawNumber({{"Max Slope", "Steepest walkable surface."}, 0.0f, 89.0f, 0.5f, "%.1f deg"},
                    character->maxSlopeDegrees);
-        dirty_ |= before != *character;
+        editing_.markModified(before != *character);
     }
     if (!ImGui::CollapsingHeader("Physics"))
         return;
 
-    auto* body = scene_.tryGet<RigidBodyComponent>(selected_);
-    auto* collider = scene_.tryGet<ColliderComponent>(selected_);
-    const auto* model = scene_.tryGet<ModelComponent>(selected_);
+    auto* body = scene.tryGet<RigidBodyComponent>(entity);
+    auto* collider = scene.tryGet<ColliderComponent>(entity);
+    const auto* model = scene.tryGet<ModelComponent>(entity);
     constexpr const char* types[]{"Static", "Dynamic", "Kinematic"};
     const bool enabled = collider && collider->enabled;
     const auto previousType = body ? body->type : BodyType::Static;
@@ -215,7 +216,7 @@ void Editor::drawPhysicsProperties()
         if (ImGui::Selectable("None", !enabled) && enabled)
         {
             collider->enabled = false;
-            dirty_ = true;
+            editing_.markModified();
         }
         drawPropertyTooltip({"None", "Disable physics without clearing settings."});
         for (auto type : {BodyType::Static, BodyType::Dynamic, BodyType::Kinematic})
@@ -229,17 +230,17 @@ void Editor::drawPhysicsProperties()
                 continue;
             if (!collider)
             {
-                collider = &scene_.add<ColliderComponent>(selected_);
+                collider = &scene.add<ColliderComponent>(entity);
                 if (model)
                     fitCollider(*collider, model->asset().bounds);
             }
             collider->enabled = true;
             // A collider without a rigid body is already static.
             if (!body && type != BodyType::Static)
-                body = &scene_.add<RigidBodyComponent>(selected_);
+                body = &scene.add<RigidBodyComponent>(entity);
             if (body)
                 body->type = type;
-            dirty_ = true;
+            editing_.markModified();
         }
         ImGui::EndCombo();
     }
@@ -249,7 +250,7 @@ void Editor::drawPhysicsProperties()
     const auto type = body ? body->type : BodyType::Static;
     ImGui::BeginDisabled(!collider->enabled);
     if (type == BodyType::Kinematic && !character)
-        dirty_ |= drawMotion(scene_, selected_);
+        editing_.markModified(drawMotion(scene, entity));
     if (type == BodyType::Dynamic)
     {
         const auto previous = *body;
@@ -260,7 +261,7 @@ void Editor::drawPhysicsProperties()
             colliderField(*collider, "CCD",
                           "Sweep fast bodies to reduce tunneling through thin surfaces."),
             body->continuousCollision);
-        dirty_ |= previous != *body;
+        editing_.markModified(previous != *body);
     }
 
     const auto before = *collider;
@@ -268,7 +269,7 @@ void Editor::drawPhysicsProperties()
     drawShape(*collider, model, character != nullptr, type);
     if (collider->enabled && collider->shape == ColliderShape::Mesh && model)
     {
-        const auto* entry = engine_.physicsShapes().find(model->asset().id);
+        const auto* entry = shapes_.find(model->asset().id);
         if (entry && entry->mesh)
         {
             ImGui::Text("Triangles  %zu", entry->triangles);
@@ -288,7 +289,7 @@ void Editor::drawPhysicsProperties()
         else
             ImGui::TextDisabled("Building...");
     }
-    if (collider->enabled && !worldCollider(*collider, scene_.transforms().world(selected_)))
+    if (collider->enabled && !worldCollider(*collider, scene.transforms().world(entity)))
         ImGui::TextWrapped("Colliders require nonzero scale and no shear.");
 
     const char* triggerReason = nullptr;
@@ -324,5 +325,5 @@ void Editor::drawPhysicsProperties()
                    collider->material.restitution);
     }
     ImGui::EndDisabled();
-    dirty_ |= before != *collider;
+    editing_.markModified(before != *collider);
 }

@@ -1,16 +1,20 @@
-#include "Editor.h"
+#include "EditorViewport.h"
+#include "Editor/SceneEditing.h"
+#include "Editor/UI/EditorLayout.h"
+#include "Gizmos/Gizmos.h"
+#include "PhysicsDebug.h"
+#include "Runtime/PlaySession.h"
 #include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
 #include <cmath>
 #include <glm/matrix.hpp>
 #include <imgui.h>
-#include <imgui_impl_vulkan.h>
 #include <limits>
 
 namespace
 {
-bool beginViewportOverlay(const EditorViewport& view, const char* name, bool right)
+bool beginViewportOverlay(const ViewportProjection& view, const char* name, bool right)
 {
     const float margin = 8.0f * view.uiScale;
     const float x = right ? view.origin.x + view.size.x - margin : view.origin.x + margin;
@@ -26,12 +30,161 @@ bool beginViewportOverlay(const EditorViewport& view, const char* name, bool rig
 }
 } // namespace
 
-CameraView Editor::activeView() const
+ViewportArea::ViewportArea(const PanelRect& rect, const Input& input, bool loading,
+                           float scaleFactor)
+    : uiScale(scaleFactor), opening(loading)
+{
+    const auto& io = ImGui::GetIO();
+    const auto& [viewStart, viewSize] = rect;
+    origin = {viewStart.x, viewStart.y};
+    size = {viewSize.x, viewSize.y};
+    const ImVec2 viewEnd(viewStart.x + viewSize.x, viewStart.y + viewSize.y);
+    const auto scale = io.DisplayFramebufferScale;
+    pixels = VkRect2D{{int32_t(viewStart.x * scale.x), int32_t(viewStart.y * scale.y)},
+                      {uint32_t(std::max(viewSize.x * scale.x, 1.0f)),
+                       uint32_t(std::max(viewSize.y * scale.y, 1.0f))}};
+    aspect = float(pixels.extent.width) / float(pixels.extent.height);
+    const bool hovered =
+        !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
+
+    if (hovered)
+        cursorUV = (input.mousePosition() - origin) / size;
+}
+
+EditorViewport::EditorViewport(SceneEditing& editing, GlfwInput& input)
+    : editing_(editing), scene_(editing.scene()), input_(input)
+{
+}
+
+void EditorViewport::reset(const EditorCameraState& state)
+{
+    cancelInteraction();
+    previewCamera_ = {};
+    camera_.restore(state);
+    focusScene_ = !state.pose && !scene_.components<ModelComponent>().empty();
+}
+
+void EditorViewport::cancelInteraction()
+{
+    stopNavigation();
+    gizmo_.endDrag();
+    pickPress_.reset();
+    pickPixel_.reset();
+}
+
+void EditorViewport::validatePreview()
+{
+    if (previewCamera_ && !scene_.tryGet<CameraComponent>(previewCamera_))
+        previewCamera({});
+}
+
+void EditorViewport::update(const Input& input, float deltaTime, const ViewportArea& area,
+                            bool enabled, std::optional<uint32_t> pickResult)
+{
+    opening_ = area.opening;
+    const auto& io = ImGui::GetIO();
+    const float aspect = area.aspect;
+    const auto viewSize = area.size;
+    const bool hovered = area.cursorUV.has_value();
+    if (focusScene_)
+    {
+        camera_.frameScene(scene_, aspect);
+        focusScene_ = false;
+    }
+    const float tanHalfFov = glm::tan(glm::radians(camera_.settings.verticalFovDegrees * 0.5f));
+    const bool wasNavigating = navigating();
+    if (enabled)
+        updateNavigation(input, deltaTime, viewSize.y, hovered);
+    gizmoInput_ = enabled && !previewCamera_ && hovered && !wasNavigating && !navigating() &&
+                  !io.AppFocusLost;
+    previousSelection_ = editing_.selected();
+
+    pickPixel_.reset();
+    if (enabled)
+        pickPixel_ = updatePicking(gizmoInput_, area.pixels, pickResult);
+    view_ = {glm::mat4(1.0f), area.origin, viewSize, aspect, tanHalfFov, camera_.settings.nearPlane,
+             area.uiScale};
+}
+
+void EditorViewport::drawTools(bool emptyAssets)
+{
+    const auto& io = ImGui::GetIO();
+    const auto& view = view_;
+    const auto viewStart = view.origin;
+    const auto viewSize = view.size;
+    const auto selected = editing_.selected();
+    if (selected && gizmoInput_ && !gizmo_.dragging() && !io.WantCaptureKeyboard &&
+        io.KeyMods == ImGuiMod_None && ImGui::IsKeyPressed(ImGuiKey_F, false))
+        focusEntity(selected, view.aspect);
+
+    view_.view = camera_.view();
+    if (!previewCamera_ && scene_.components<ModelComponent>().empty() && !selected)
+    {
+        const char* hint = emptyAssets ? "Import a model in Assets" : "Add a model from Assets";
+        const auto size = ImGui::CalcTextSize(hint);
+        if (size.x < viewSize.x)
+            ImGui::GetBackgroundDrawList()->AddText({viewStart.x + (viewSize.x - size.x) * 0.5f,
+                                                     viewStart.y + (viewSize.y - size.y) * 0.5f},
+                                                    ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                                    hint);
+    }
+    if (selected != previousSelection_)
+        gizmo_.endDrag();
+    drawCameraPreview(view);
+    if (!previewCamera_)
+    {
+        gizmo_.updateTool(gizmoInput_, editing_.canScaleSelection());
+        drawViewportTools(view);
+    }
+    if (selected && !previewCamera_)
+    {
+        auto& transforms = scene_.transforms();
+        // Work in parent space so edits write directly to the local transform.
+        auto parentView = view;
+        parentView.view *= transforms.world(transforms.parent(selected));
+        auto local = transforms.local(selected);
+        gizmo_.edit(parentView, gizmoInput_, local.position, local.rotation, local.scale);
+        editing_.setTransform(selected, local);
+    }
+    if (gizmoInput_ && !gizmo_.dragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        pickPress_ = glm::vec2(io.MousePos.x, io.MousePos.y);
+}
+
+void EditorViewport::drawGizmos(const PlaySession* play, const PhysicsDebug& debug,
+                                bool editingAngle)
+{
+    if (debug.enabled)
+    {
+        const auto camera = play ? play->renderCamera() : activeView();
+        auto projection = view_;
+        projection.view = camera.view;
+        projection.tanHalfFov = glm::tan(glm::radians(camera.settings.verticalFovDegrees * 0.5f));
+        projection.nearPlane = camera.settings.nearPlane;
+        drawPhysicsDebug(projection, play ? play->scene() : scene_, play, debug, input_.captured());
+    }
+    if (play || previewCamera_)
+        return;
+    const auto selected = editing_.selected();
+    if (!debug.enabled)
+        drawColliderGizmo(view_, scene_, selected);
+    const bool allowGizmo = gizmoInput_ && !gizmo_.dragging();
+    const auto light =
+        drawLightGizmos(view_, scene_, selected, gizmo_.cursorMode(), allowGizmo, editingAngle);
+    const auto camera = drawCameraGizmos(view_, scene_, selected, gizmo_.cursorMode(), allowGizmo);
+    if ((camera || light) && pickPixel_)
+    {
+        // Consume the icon click before requesting a GPU readback.
+        editing_.select(camera ? camera : light);
+        pickPixel_.reset();
+    }
+}
+
+CameraView EditorViewport::activeView() const
 {
     return previewCamera_ ? CameraSystem::getView(scene_, previewCamera_) : camera_.cameraView();
 }
 
-void Editor::previewCamera(Entity entity)
+void EditorViewport::previewCamera(Entity entity)
 {
     if (entity == previewCamera_)
         return;
@@ -41,12 +194,13 @@ void Editor::previewCamera(Entity entity)
     gizmo_.endDrag();
 }
 
-void Editor::drawCameraPreview(const EditorViewport& view)
+void EditorViewport::drawCameraPreview(const ViewportProjection& view)
 {
-    const bool isCamera = scene_.tryGet<CameraComponent>(selected_) != nullptr;
+    const auto selected = editing_.selected();
+    const bool isCamera = scene_.tryGet<CameraComponent>(selected) != nullptr;
     // While previewing, follow a new camera selection. Leaving cameras ends the preview.
-    if (previewCamera_ && previewCamera_ != selected_)
-        previewCamera(isCamera ? selected_ : Entity{});
+    if (previewCamera_ && previewCamera_ != selected)
+        previewCamera(isCamera ? selected : Entity{});
     if (!isCamera)
         return;
 
@@ -55,7 +209,7 @@ void Editor::drawCameraPreview(const EditorViewport& view)
         bool preview = bool(previewCamera_);
         ImGui::BeginDisabled(navigating() || gizmo_.dragging());
         if (ImGui::Checkbox("Preview", &preview))
-            previewCamera(preview ? selected_ : Entity{});
+            previewCamera(preview ? selected : Entity{});
         ImGui::EndDisabled();
         ImGui::SetItemTooltip("Right-drag to look, WASD/QE to move. Esc exits preview.");
         if (previewCamera_)
@@ -67,41 +221,34 @@ void Editor::drawCameraPreview(const EditorViewport& view)
     ImGui::End();
 }
 
-void Editor::drawViewportTools(const EditorViewport& view)
+void EditorViewport::drawViewportTools(const ViewportProjection& view)
 {
     const float padding = 3.0f * view.uiScale;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padding, padding});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {view.uiScale, 0});
     if (beginViewportOverlay(view, "##TransformTools", false))
     {
-        ImGui::BeginDisabled(!openingScene_.empty() || navigating() || gizmo_.dragging());
-        gizmo_.drawToolbar(canScaleSelection());
+        ImGui::BeginDisabled(opening_ || navigating() || gizmo_.dragging());
+        gizmo_.drawToolbar(editing_.canScaleSelection());
         ImGui::EndDisabled();
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
 }
 
-bool Editor::canScaleSelection() const
-{
-    return !scene_.tryGet<CameraComponent>(selected_) || scene_.tryGet<ModelComponent>(selected_) ||
-           scene_.tryGet<LightComponent>(selected_) ||
-           !scene_.transforms().children(selected_).empty();
-}
-
-void Editor::stopNavigation()
+void EditorViewport::stopNavigation()
 {
     navigation_ = Navigation::Idle;
     flight_.stop();
     input_.capture(false);
 }
 
-void Editor::updateNavigation(const Input& input, float deltaTime, float viewportHeight,
-                              bool hovered)
+void EditorViewport::updateNavigation(const Input& input, float deltaTime, float viewportHeight,
+                                      bool hovered)
 {
     const auto& io = ImGui::GetIO();
     if (!input_.focused() || io.WantTextInput || (!hovered && !navigating()) || gizmo_.dragging() ||
-        !openingScene_.empty() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
+        opening_ || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
         (previewCamera_ && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
     {
         stopNavigation();
@@ -172,10 +319,10 @@ void Editor::updateNavigation(const Input& input, float deltaTime, float viewpor
         return;
     }
     if (motion.apply(scene_, previewCamera_, camera))
-        dirty_ = true;
+        editing_.markModified();
 }
 
-float Editor::navigationDistance(glm::vec3 position) const
+float EditorViewport::navigationDistance(glm::vec3 position) const
 {
     float distance = std::numeric_limits<float>::infinity();
     for (const auto& [entity, model] : scene_.components<ModelComponent>())
@@ -192,7 +339,7 @@ float Editor::navigationDistance(glm::vec3 position) const
     return std::isfinite(distance) ? std::max(distance, 0.0001f) : 2.0f;
 }
 
-void Editor::focusEntity(Entity entity, float aspect)
+void EditorViewport::focusEntity(Entity entity, float aspect)
 {
     previewCamera({});
     const auto& transforms = scene_.transforms();
@@ -201,7 +348,7 @@ void Editor::focusEntity(Entity entity, float aspect)
     if (!model)
     {
         camera_.frameModel(glm::vec3(world[3]), 1.0f, aspect);
-        selected_ = entity;
+        editing_.select(entity);
         return;
     }
     const auto& bounds = model->bounds();
@@ -212,17 +359,18 @@ void Editor::focusEntity(Entity entity, float aspect)
     const float radius =
         useWorldBounds ? bounds.transformed(world).radius() : bounds.scaled(local.scale).radius();
     camera_.frameModel(center, std::max(radius, 0.00001f), aspect);
-    selected_ = entity;
+    editing_.select(entity);
 }
 
-std::optional<VkOffset2D> Editor::updatePicking(bool gizmoInput, VkRect2D viewport)
+std::optional<VkOffset2D> EditorViewport::updatePicking(bool gizmoInput, VkRect2D viewport,
+                                                        std::optional<uint32_t> id)
 {
     const auto& io = ImGui::GetIO();
     const auto scale = io.DisplayFramebufferScale;
-    if (const auto id = renderer_.takePickResult(); id && !previewCamera_)
+    if (id && !previewCamera_)
     {
         const Entity hit{*id};
-        selected_ = scene_.entities().isAlive(hit) ? hit : Entity{};
+        editing_.select(scene_.entities().isAlive(hit) ? hit : Entity{});
     }
     std::optional<VkOffset2D> pickPixel;
     const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
@@ -235,7 +383,7 @@ std::optional<VkOffset2D> Editor::updatePicking(bool gizmoInput, VkRect2D viewpo
         if (previewCamera_)
             previewCamera({});
         else
-            selected_ = {};
+            editing_.select({});
         pickPress_.reset();
     }
     if (pickPress_)
@@ -249,22 +397,4 @@ std::optional<VkOffset2D> Editor::updatePicking(bool gizmoInput, VkRect2D viewpo
             pickPress_.reset();
     }
     return pickPixel;
-}
-
-void Editor::renderScene(VkRect2D viewport, std::optional<VkOffset2D> pickPixel)
-{
-    const auto overlay = [&](VkCommandBuffer command)
-    {
-        const auto target = renderer_.overlayTarget();
-        if (target.format == overlay_.format && target.imageCount == overlay_.imageCount)
-        {
-            auto queueLock = renderer_.lockQueues();
-            ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command);
-        }
-    };
-    if (engine_.playSession())
-        engine_.renderMainCamera(viewport, overlay);
-    else
-        engine_.render(activeView(), viewport, previewCamera_ ? Entity{} : selected_, overlay,
-                       pickPixel);
 }

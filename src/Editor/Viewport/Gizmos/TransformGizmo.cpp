@@ -1,6 +1,6 @@
 #include "TransformGizmo.h"
-#include "Editor/EditorWidgets.h"
-#include "Editor/Icons.h"
+#include "Editor/UI/Icons.h"
+#include "Editor/UI/Widgets.h"
 
 #include <algorithm>
 #include <array>
@@ -44,8 +44,8 @@ std::optional<glm::vec3> onRing(const Ray& ray, glm::vec3 pivot, glm::vec3 axis)
 }
 } // namespace
 
-void TransformGizmo::updateDrag(const EditorViewport& view, glm::vec2 mouse, glm::vec3& position,
-                                glm::vec3& rotation, glm::vec3& scale)
+void TransformGizmo::updateDrag(const ViewportProjection& view, glm::vec2 mouse,
+                                glm::vec3& position, glm::vec3& rotation, glm::vec3& scale)
 {
     const auto& drag = *drag_;
     if (mouse == drag.mouse)
@@ -143,7 +143,7 @@ void TransformGizmo::drawToolbar(bool allowScale)
     tool(Mode::Scale, Icons::Scale, "Scale (R)", allowScale);
 }
 
-void TransformGizmo::edit(const EditorViewport& view, bool acceptsInput, glm::vec3& position,
+void TransformGizmo::edit(const ViewportProjection& view, bool acceptsInput, glm::vec3& position,
                           glm::vec3& rotation, glm::vec3& scale)
 {
     const auto& io = ImGui::GetIO();

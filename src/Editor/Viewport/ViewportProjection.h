@@ -8,7 +8,7 @@
 #include <glm/vec3.hpp>
 #include <optional>
 
-struct EditorViewport
+struct ViewportProjection
 {
     glm::mat4 view;
     glm::vec2 origin;

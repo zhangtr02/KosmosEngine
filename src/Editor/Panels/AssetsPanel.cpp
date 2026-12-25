@@ -1,6 +1,9 @@
-#include "Editor/Editor.h"
+#include "AssetsPanel.h"
+#include "Assets/AssetManager.h"
+#include "Editor/SceneEditing.h"
+#include "Editor/Workspace.h"
 
-#include "PropertyWidgets.h"
+#include "Editor/UI/PropertyWidgets.h"
 #include <algorithm>
 #include <cctype>
 #include <imgui.h>
@@ -8,29 +11,26 @@
 
 using namespace PropertyWidgets;
 
-void Editor::drawAssetsPanel(float aspect)
+Entity AssetsPanel::draw(Workspace& workspace, SceneEditing& editing)
 {
+    Entity focus;
     const auto& style = ImGui::GetStyle();
     const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    ImGui::BeginDisabled(assetLoader_.isLoading());
+    ImGui::BeginDisabled(workspace.loading());
     if (ImGui::Button("Import"))
-        chooseImportFile(FileAction::Import);
+        workspace.request(FileAction::ImportModel);
     ImGui::EndDisabled();
     const float addWidth = ImGui::CalcTextSize("Add to Scene").x + style.FramePadding.x * 2.0f;
     if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + addWidth)
         ImGui::SameLine();
-    const auto* selected = assets_.find(selectedAsset_);
+    const auto* selected = assets_.find(selection_.asset);
     ImGui::BeginDisabled(!selected);
     if (ImGui::Button("Add to Scene"))
     {
-        const bool firstModel = scene_.components<ModelComponent>().empty();
-        if (createEntity(selected->name,
-                         [&](Entity entity)
-                         {
-                             scene_.add<ModelComponent>(entity, selected->handle);
-                         }) &&
-            firstModel)
-            focusEntity(selected_, aspect);
+        const bool first = editing.scene().components<ModelComponent>().empty();
+        const auto entity = editing.addModel(*selected);
+        if (first)
+            focus = entity;
     }
     ImGui::EndDisabled();
     constexpr Property unloadUnused{"Unload Unused", "Unload assets unused by the current scene."};
@@ -38,7 +38,7 @@ void Editor::drawAssetsPanel(float aspect)
         ImGui::CalcTextSize(unloadUnused.label).x + style.FramePadding.x * 2.0f;
     if (rightEdge - ImGui::GetItemRectMax().x > style.ItemSpacing.x + unloadWidth)
         ImGui::SameLine();
-    ImGui::BeginDisabled(assetLoader_.isLoading() || assets_.models().empty());
+    ImGui::BeginDisabled(workspace.loading() || assets_.models().empty());
     if (drawPropertyButton(unloadUnused))
     {
         const auto count = assets_.unloadUnused();
@@ -47,8 +47,8 @@ void Editor::drawAssetsPanel(float aspect)
                                 std::to_string(count) + (count == 1 ? " model" : " models"));
         else
             notifications_.show(NotificationType::Info, "No unused assets");
-        if (!assets_.find(selectedAsset_))
-            selectedAsset_ = {};
+        if (!assets_.find(selection_.asset))
+            selection_.asset = {};
     }
     ImGui::EndDisabled();
     const float filterWidth = ImGui::CalcTextSize("Search").x + style.FramePadding.x * 3.0f;
@@ -74,14 +74,14 @@ void Editor::drawAssetsPanel(float aspect)
         any = true;
         const auto id = asset.id();
         ImGui::PushID(static_cast<int>(id.value));
-        if (ImGui::Selectable(asset.name.c_str(), selectedAsset_ == id))
-            selectedAsset_ = id;
+        if (ImGui::Selectable(asset.name.c_str(), selection_.asset == id))
+            selection_.asset = id;
         if (ImGui::BeginPopupContextItem())
         {
             if (asset.xmp && ImGui::MenuItem("Show Metadata"))
                 metadataToShow = id;
             const bool inUse = asset.isInUse();
-            if (ImGui::MenuItem("Unload", nullptr, false, !inUse && !assetLoader_.isLoading()))
+            if (ImGui::MenuItem("Unload", nullptr, false, !inUse && !workspace.loading()))
                 unload = id;
             if (inUse && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Used by the scene.");
@@ -95,8 +95,8 @@ void Editor::drawAssetsPanel(float aspect)
         ImGui::TextDisabled("No matching assets");
     ImGui::EndChild();
 
-    if (unload && assets_.unload(*unload) && selectedAsset_ == *unload)
-        selectedAsset_ = {};
+    if (unload && assets_.unload(*unload) && selection_.asset == *unload)
+        selection_.asset = {};
     if (metadataToShow)
     {
         metadataAsset_ = *metadataToShow;
@@ -114,7 +114,7 @@ void Editor::drawAssetsPanel(float aspect)
         {
             ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
-            return;
+            return focus;
         }
         const auto& metadata = *asset->xmp;
         ImGui::TextUnformatted(asset->name.c_str());
@@ -135,4 +135,5 @@ void Editor::drawAssetsPanel(float aspect)
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+    return focus;
 }

@@ -1,6 +1,8 @@
-#include "Editor/Editor.h"
-#include "Editor/EditorWidgets.h"
-#include "Editor/Icons.h"
+#include "Editor/UI/Icons.h"
+#include "Editor/UI/Widgets.h"
+#include "Editor/Viewport/ViewportProjection.h"
+#include "Gizmos.h"
+#include "Scene/Scene.h"
 #include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
@@ -11,7 +13,7 @@ namespace
 {
 ImVec2 point(glm::vec2 v) { return {v.x, v.y}; }
 
-void drawFrustum(ImDrawList& draw, const EditorViewport& view, const CameraView& camera)
+void drawFrustum(ImDrawList& draw, const ViewportProjection& view, const CameraView& camera)
 {
     const glm::vec3 eye(view.view * glm::vec4(camera.position, 1));
     if (-eye.z <= view.nearPlane)
@@ -41,21 +43,22 @@ void drawFrustum(ImDrawList& draw, const EditorViewport& view, const CameraView&
 }
 } // namespace
 
-Entity Editor::drawCameraGizmos(const EditorViewport& view, bool acceptsInput) const
+Entity drawCameraGizmos(const ViewportProjection& view, const Scene& scene, Entity selection,
+                        bool cursorMode, bool acceptsInput)
 {
     auto& draw = *ImGui::GetBackgroundDrawList();
     draw.PushClipRect(point(view.origin), point(view.origin + view.size), true);
     Entity hovered;
-    for (const auto& [entity, camera] : scene_.components<CameraComponent>())
+    for (const auto& [entity, camera] : scene.components<CameraComponent>())
     {
-        const auto center = view.project(glm::vec3(scene_.transforms().world(entity)[3]));
+        const auto center = view.project(glm::vec3(scene.transforms().world(entity)[3]));
         if (!center)
             continue;
-        const bool selected = entity == selected_;
+        const bool selected = entity == selection;
         if (selected)
         {
-            drawFrustum(draw, view, CameraSystem::getView(scene_, entity));
-            if (!gizmo_.cursorMode())
+            drawFrustum(draw, view, CameraSystem::getView(scene, entity));
+            if (!cursorMode)
                 continue;
         }
         if (EditorWidgets::drawMarker(draw, point(*center), Icons::Camera, selected, acceptsInput))

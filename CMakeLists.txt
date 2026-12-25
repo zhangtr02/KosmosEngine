@@ -222,27 +222,37 @@ target_link_libraries(KosmosPlayer PRIVATE KosmosRuntime glfw)
 
 add_executable(KosmosEditor
     src/Editor/Editor.cpp src/Editor/Editor.h
-    src/Editor/EditorImport.cpp
-    src/Editor/EditorCooking.cpp
-    src/Editor/EditorPlayMode.cpp
-    src/Editor/PlayerProcess.cpp src/Editor/PlayerProcess.h
-    src/Editor/EditorScene.cpp
-    src/Editor/EditorViewport.cpp src/Editor/EditorViewport.h
-    src/Editor/EditorWidgets.cpp src/Editor/EditorWidgets.h src/Editor/Icons.h
-    src/Editor/PhysicsDebug.cpp src/Editor/PhysicsDebug.h
+    src/Editor/FileDialogs.cpp src/Editor/FileDialogs.h
+    src/Editor/MenuBar.cpp
+    src/Editor/SceneEditing.cpp src/Editor/SceneEditing.h
+    src/Editor/Selection.h
+    src/Editor/Workspace.cpp src/Editor/Workspace.h
+    src/Editor/main.cpp
     src/Editor/Notifications/NotificationManager.cpp src/Editor/Notifications/NotificationManager.h
     src/Editor/Notifications/NotificationView.cpp src/Editor/Notifications/NotificationView.h
-    src/Editor/Gizmos/CameraGizmo.cpp
-    src/Editor/Gizmos/ColliderGizmo.cpp
-    src/Editor/Gizmos/LightGizmo.cpp
-    src/Editor/Gizmos/TransformGizmo.cpp src/Editor/Gizmos/TransformGizmo.h
-    src/Editor/main.cpp
-    src/Editor/Panels/AssetsPanel.cpp
-    src/Editor/Panels/DetailsPanel.cpp
-    src/Editor/Panels/StatsPanel.cpp
+    src/Editor/Panels/AssetsPanel.cpp src/Editor/Panels/AssetsPanel.h
+    src/Editor/Panels/Inspector.cpp src/Editor/Panels/Inspector.h
     src/Editor/Panels/PhysicsProperties.cpp
-    src/Editor/Panels/PropertyWidgets.h
-    src/Editor/Panels/ScenePanel.cpp
+    src/Editor/Panels/RenderingPanel.cpp
+    src/Editor/Panels/ScenePanel.cpp src/Editor/Panels/ScenePanel.h
+    src/Editor/Panels/StatsPanel.cpp src/Editor/Panels/StatsPanel.h
+    src/Editor/Play/PlayMode.cpp src/Editor/Play/PlayMode.h
+    src/Editor/Play/PlayToolbar.cpp
+    src/Editor/Play/PlayerProcess.cpp src/Editor/Play/PlayerProcess.h
+    src/Editor/UI/EditorLayout.cpp src/Editor/UI/EditorLayout.h
+    src/Editor/UI/EditorStyle.cpp
+    src/Editor/UI/Icons.h
+    src/Editor/UI/ImGuiBackend.cpp src/Editor/UI/ImGuiBackend.h
+    src/Editor/UI/PropertyWidgets.h
+    src/Editor/UI/Widgets.cpp src/Editor/UI/Widgets.h
+    src/Editor/Viewport/EditorViewport.cpp src/Editor/Viewport/EditorViewport.h
+    src/Editor/Viewport/PhysicsDebug.cpp src/Editor/Viewport/PhysicsDebug.h
+    src/Editor/Viewport/ViewportProjection.h
+    src/Editor/Viewport/Gizmos/CameraGizmo.cpp
+    src/Editor/Viewport/Gizmos/ColliderGizmo.cpp
+    src/Editor/Viewport/Gizmos/Gizmos.h
+    src/Editor/Viewport/Gizmos/LightGizmo.cpp
+    src/Editor/Viewport/Gizmos/TransformGizmo.cpp src/Editor/Viewport/Gizmos/TransformGizmo.h
 )
 set_target_properties(KosmosEditor KosmosPlayer KosmosCooker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${KOSMOS_BIN_DIR}")
