@@ -64,7 +64,7 @@ std::vector<TextureBuildSettings> textureSettings(std::span<const TextureSource>
 }
 
 TextureData buildTexture(const TextureSource& source, const TextureBuildSettings& settings,
-                         uint32_t maxDimension)
+                         uint32_t maxDimension, JobSystem& jobs)
 {
     if (settings.format == TextureFormat::Rgba8)
         return decodeTexture(source, maxDimension);
@@ -75,7 +75,7 @@ TextureData buildTexture(const TextureSource& source, const TextureBuildSettings
             transcodeBasis({image.data.get(), image.size}, settings.format, maxDimension);
         if (texture.format != TextureFormat::Rgba8)
             return texture;
-        return compressTexture(texture, settings);
+        return compressTexture(texture, settings, jobs);
     }
-    return compressTexture(decodeTexture(source, maxDimension), settings);
+    return compressTexture(decodeTexture(source, maxDimension), settings, jobs);
 }

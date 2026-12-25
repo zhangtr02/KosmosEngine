@@ -5,6 +5,8 @@
 #include <array>
 #include <mutex>
 
+class JobSystem;
+
 class TextureCache
 {
   public:
@@ -23,7 +25,7 @@ class TextureCache
 
     explicit TextureCache(const std::filesystem::path& directory) : cache_(directory) {}
     Result load(const TextureSource& source, const TextureBuildSettings& settings,
-                uint32_t maxDimension) const;
+                uint32_t maxDimension, JobSystem& jobs) const;
 
   private:
     DerivedDataCache cache_;

@@ -4,6 +4,8 @@
 #include <functional>
 #include <span>
 
+class JobSystem;
+
 class TextureLoader
 {
   public:
@@ -13,7 +15,10 @@ class TextureLoader
     };
     using Consumer = std::function<void(size_t index, const TextureData& texture)>;
 
-    explicit TextureLoader(const std::filesystem::path& directory) : cache_(directory) {}
+    TextureLoader(const std::filesystem::path& directory, JobSystem& jobs)
+        : jobs_(jobs), cache_(directory)
+    {
+    }
     // Optional preparation runs concurrently on decoder threads. Consumption is always
     // on the calling thread in source order, including empty fallback slots.
     void load(std::span<const TextureSource> sources, std::span<const Material> materials,
@@ -22,6 +27,7 @@ class TextureLoader
     const Stats& stats() const { return stats_; }
 
   private:
+    JobSystem& jobs_;
     TextureCache cache_;
     Stats stats_;
 };

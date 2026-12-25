@@ -1,5 +1,6 @@
 #include "Assets/Cooking/AssetCooker.h"
 #include "Core/FileIO.h"
+#include "Core/JobSystem.h"
 #include "Project/Project.h"
 #include <iostream>
 
@@ -22,7 +23,8 @@ int main(int argc, char** argv)
         const auto project = Project::open(argv[1]);
         const auto scene =
             argc == 6 ? project.resolve(pathUtf8(argv[5]), project.root()) : fs::path{};
-        cookProject(project, argv[3], scene);
+        JobSystem jobs;
+        cookProject(project, argv[3], jobs, scene);
         return EXIT_SUCCESS;
     }
     catch (const std::exception& e)

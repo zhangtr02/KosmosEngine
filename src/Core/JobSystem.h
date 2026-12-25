@@ -35,6 +35,13 @@ class JobSystem
         return schedule(std::forward<F>(function), false);
     }
 
+    // Reserve an idle worker, even from inside a job. An invalid future means no
+    // capacity was available and the callable was not run.
+    template <class F> auto trySubmit(F&& function)
+    {
+        return schedule(std::forward<F>(function), true);
+    }
+
     // Synchronous. The caller participates and all [begin, end) ranges finish before return.
     void parallelFor(size_t count, size_t grain, const std::function<void(size_t, size_t)>& range);
 
@@ -48,7 +55,7 @@ class JobSystem
         {
             (*task)();
         };
-        if (currentPool_ == this)
+        if (!idleOnly && currentPool_ == this)
             run();
         else if (!enqueue(std::move(run), idleOnly))
             return std::future<Result>{};
@@ -66,6 +73,7 @@ class JobSystem
     std::deque<Task> queue_;
     size_t active_ = 0;
     size_t completed_ = 0;
+    bool stopping_ = false;
     // Joined first, while the queue and synchronization objects are still alive.
     std::vector<std::jthread> workers_;
 };

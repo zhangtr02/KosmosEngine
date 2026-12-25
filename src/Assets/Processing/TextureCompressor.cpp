@@ -1,4 +1,5 @@
 #include "TextureCompressor.h"
+#include "Core/JobSystem.h"
 #include "TextureProcessor.h"
 #include <algorithm>
 #include <array>
@@ -6,7 +7,6 @@
 #include <basisu/transcoder/basisu_transcoder.h>
 #include <bit>
 #include <cmath>
-#include <execution>
 #include <numeric>
 #include <stdexcept>
 
@@ -14,13 +14,13 @@ namespace
 {
 void initializeBasis()
 {
-    // The encoder initializes the transcoder too. Both workers share these tables.
+    // The encoder initializes the transcoder too. All workers share these tables.
     static const bool ready = basisu::basisu_encoder_init();
     if (!ready)
         throw std::runtime_error("Unable to initialize Basis Universal");
 }
 
-void encodeLevel(const basisu::image& image, TextureFormat format, uint8_t* out)
+void encodeLevel(const basisu::image& image, TextureFormat format, uint8_t* out, JobSystem& jobs)
 {
     const auto stride = size_t(image.get_block_width(4)) * (format == TextureFormat::Bc4 ? 8 : 16);
     const auto encodeRow = [&](uint32_t row)
@@ -57,15 +57,18 @@ void encodeLevel(const basisu::image& image, TextureFormat format, uint8_t* out)
         }
         return true;
     };
-    // The two loader workers may both be busy with large images. Share the
-    // standard parallel algorithm pool across images, and serialize small mips.
-    std::vector<uint32_t> rows(image.get_block_height(4));
-    std::iota(rows.begin(), rows.end(), 0u);
-    const bool ok = image.get_total_pixels() >= 256 * 256
-                        ? std::all_of(std::execution::par, rows.begin(), rows.end(), encodeRow)
-                        : std::all_of(rows.begin(), rows.end(), encodeRow);
-    if (!ok)
-        throw std::runtime_error("BC7 encoding failed");
+    // Each block row writes a disjoint part of this mip. Smaller mips stay local.
+    const auto encodeRows = [&](size_t begin, size_t end)
+    {
+        for (size_t row = begin; row < end; ++row)
+            if (!encodeRow(static_cast<uint32_t>(row)))
+                throw std::runtime_error("BC7 encoding failed");
+    };
+    const auto rows = image.get_block_height(4);
+    if (image.get_total_pixels() >= 256 * 256)
+        jobs.parallelFor(rows, 8, encodeRows);
+    else
+        encodeRows(0, rows);
 }
 
 // Keep the fraction of texels passing the material cutoff close to the base mip.
@@ -94,7 +97,8 @@ void preserveCoverage(basisu::image& image, float cutoff, float coverage)
 }
 } // namespace
 
-TextureData compressTexture(const TextureData& rgba, const TextureBuildSettings& settings)
+TextureData compressTexture(const TextureData& rgba, const TextureBuildSettings& settings,
+                            JobSystem& jobs)
 {
     initializeBasis();
     const auto levels = static_cast<uint32_t>(std::bit_width(std::max(rgba.width, rgba.height)));
@@ -123,7 +127,7 @@ TextureData compressTexture(const TextureData& rgba, const TextureBuildSettings&
             preserveCoverage(next, settings.alphaCutoff, coverage);
             mip = std::move(next);
         }
-        encodeLevel(mip, settings.format, bytes.get() + result.mipOffsets[i]);
+        encodeLevel(mip, settings.format, bytes.get() + result.mipOffsets[i], jobs);
     }
     result.data = {bytes, bytes.get()};
     return result;

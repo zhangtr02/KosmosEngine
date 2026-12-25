@@ -69,7 +69,7 @@ void AssetLoader::start(fs::path source, Project project, bool openingScene)
             report(ImportStage::Reading);
             const auto directory = project.cacheDirectory();
             ModelCache cache(directory);
-            TextureLoader textures(directory);
+            TextureLoader textures(directory, jobs_);
             const auto loadSource = [&](const fs::path& file)
             {
                 const auto path = fs::canonical(file);

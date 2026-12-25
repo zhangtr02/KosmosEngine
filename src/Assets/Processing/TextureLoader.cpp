@@ -1,13 +1,10 @@
 #include "TextureLoader.h"
 #include "Assets/CookedFile.h"
 #include "Assets/TextureSerializer.h"
+#include "Core/JobSystem.h"
 #include <algorithm>
 #include <array>
-#include <condition_variable>
-#include <exception>
-#include <mutex>
-#include <optional>
-#include <thread>
+#include <future>
 
 void TextureLoader::load(std::span<const TextureSource> sources,
                          std::span<const Material> materials, bool supportsBC,
@@ -26,7 +23,7 @@ void TextureLoader::load(std::span<const TextureSource> sources,
     const auto read = [&](size_t index)
     {
         if (!cooked)
-            return cache_.load(sources[index], settings[index], maxDimension);
+            return cache_.load(sources[index], settings[index], maxDimension, jobs_);
         const auto& source = sources[index];
         TextureData texture;
         if (source.hasImage())
@@ -71,73 +68,46 @@ void TextureLoader::load(std::span<const TextureSource> sources,
             progress(ImportStage::UploadingTextures);
     };
 
-    if (std::ranges::count_if(sources, &TextureSource::hasImage) < 2)
+    // With only two workers, prefetch would leave one decoding while the other
+    // waits. Decode locally so both can share the expensive block compression.
+    const bool prefetch =
+        jobs_.stats().workers > 2 && std::ranges::count_if(sources, &TextureSource::hasImage) >= 2;
+
+    // Limit decoded images in flight. Only the caller consumes them, in source order.
+    std::array<std::future<TextureCache::Result>, 4> pending;
+    size_t next = 0;
+    try
     {
         for (size_t i = 0; i < sources.size(); ++i)
         {
             report();
-            deliver(i, decode(i));
-        }
-        return;
-    }
-
-    // A slot is reserved from the start of decoding until the caller has
-    // consumed its pixels. Later textures can finish first without reordering.
-    std::array<std::optional<TextureCache::Result>, 4> slots;
-    size_t next = 0, consumed = 0;
-    std::mutex mutex;
-    std::condition_variable_any changed;
-    std::exception_ptr failure;
-    const auto worker = [&](std::stop_token stop)
-    {
-        try
-        {
-            while (!stop.stop_requested())
+            while (prefetch && next < sources.size() && next - i < pending.size())
             {
-                std::unique_lock lock(mutex);
-                changed.wait(lock, stop,
-                             [&]
-                             {
-                                 return failure || next == sources.size() ||
-                                        next - consumed < slots.size();
-                             });
-                if (stop.stop_requested() || failure || next == sources.size())
-                    return;
-                const size_t index = next++;
-                lock.unlock();
-                auto texture = decode(index);
-                lock.lock();
-                slots[index % slots.size()] = std::move(texture);
-                changed.notify_all();
+                auto job = jobs_.trySubmit(
+                    [&, index = next]
+                    {
+                        return decode(index);
+                    });
+                if (!job.valid())
+                    break;
+                pending[next % pending.size()] = std::move(job);
+                ++next;
             }
-        }
-        catch (...)
-        {
-            std::lock_guard lock(mutex);
-            failure = std::current_exception();
-            changed.notify_all();
-        }
-    };
 
-    // jthread also stops and joins on cancellation or an upload error.
-    std::jthread first(worker), second(worker);
-    for (size_t i = 0; i < sources.size(); ++i)
+            // With no idle worker and no outstanding job, decode on the caller.
+            auto& slot = pending[i % pending.size()];
+            auto result = slot.valid() ? slot.get() : decode(next++);
+            report();
+            deliver(i, result);
+        }
+    }
+    catch (...)
     {
-        report();
-        std::unique_lock lock(mutex);
-        auto& slot = slots[i % slots.size()];
-        changed.wait(lock,
-                     [&]
-                     {
-                         return failure || slot.has_value();
-                     });
-        if (failure)
-            std::rethrow_exception(failure);
-        lock.unlock();
-        deliver(i, *slot);
-        slot.reset();
-        lock.lock();
-        ++consumed;
-        changed.notify_all();
+        // Futures do not join on destruction. Finish users of the borrowed sources
+        // and callbacks before propagating cancellation, decode or upload errors.
+        for (auto& job : pending)
+            if (job.valid())
+                job.wait();
+        throw;
     }
 }

@@ -58,10 +58,11 @@ void Editor::beginCook()
         if (directory.empty())
             return;
         // Only saved assets cross the worker boundary. Nothing references the live scene.
-        cookJob_ = engine_.jobs().submit(
-            [project = engine_.project(), directory]
+        auto& jobs = engine_.jobs();
+        cookJob_ = jobs.submit(
+            [project = engine_.project(), directory, &jobs]
             {
-                cookProject(project, directory);
+                cookProject(project, directory, jobs);
             });
         cookNotice_ = notifications_.progress("Cooking content", pathUtf8(directory));
     }

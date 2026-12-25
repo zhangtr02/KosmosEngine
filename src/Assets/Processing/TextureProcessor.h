@@ -2,6 +2,7 @@
 #include "Assets/TextureData.h"
 #include <span>
 
+class JobSystem;
 struct TextureSource;
 struct Material;
 
@@ -26,4 +27,4 @@ std::vector<TextureBuildSettings> textureSettings(std::span<const TextureSource>
                                                   bool supportsBC);
 
 TextureData buildTexture(const TextureSource& source, const TextureBuildSettings& settings,
-                         uint32_t maxDimension);
+                         uint32_t maxDimension, JobSystem& jobs);

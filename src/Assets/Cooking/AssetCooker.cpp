@@ -107,7 +107,8 @@ void cookTextures(ImportedModel& model, TextureLoader& textures, const fs::path&
             }
 }
 
-void build(const Project& project, const fs::path& output, const fs::path& selected)
+void build(const Project& project, const fs::path& output, JobSystem& jobs,
+           const fs::path& selected)
 {
     AssetManifest manifest;
     manifest.name = project.name();
@@ -118,7 +119,7 @@ void build(const Project& project, const fs::path& output, const fs::path& selec
 
     const auto directory = project.cacheDirectory();
     ModelCache cache(directory);
-    TextureLoader textures(directory);
+    TextureLoader textures(directory, jobs);
     for (auto& [ref, dependency] : models)
     {
         std::clog << "Cooking " << ref << '\n';
@@ -156,7 +157,8 @@ void build(const Project& project, const fs::path& output, const fs::path& selec
 }
 } // namespace
 
-void cookProject(const Project& project, const fs::path& output, const fs::path& selected)
+void cookProject(const Project& project, const fs::path& output, JobSystem& jobs,
+                 const fs::path& selected)
 {
     if (!project || project.manifest() || output.empty())
         throw std::runtime_error("A source project and output directory are required");
@@ -171,7 +173,7 @@ void cookProject(const Project& project, const fs::path& output, const fs::path&
         throw std::runtime_error("Cannot create staging directory");
     try
     {
-        build(project, staging, selected);
+        build(project, staging, jobs, selected);
         if (!fs::exists(destination))
             fs::rename(staging, destination);
         else

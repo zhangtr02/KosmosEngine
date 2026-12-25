@@ -24,6 +24,11 @@ JobSystem::JobSystem(size_t workerCount) : workerCount_(std::max<size_t>(1, work
 
 JobSystem::~JobSystem()
 {
+    {
+        std::lock_guard lock(mutex_);
+        // Jobs still draining the queue must not wait on workers that have exited.
+        stopping_ = true;
+    }
     for (auto& worker : workers_)
         worker.request_stop();
 }
@@ -38,8 +43,9 @@ bool JobSystem::enqueue(Task task, bool idleOnly)
 {
     {
         std::lock_guard lock(mutex_);
-        // A frame waiting on a parallel loop must not queue behind a long asset import.
-        if (idleOnly && active_ + queue_.size() >= workerCount_)
+        // Reserve capacity under the queue lock. A worker waiting for a helper
+        // must never depend on freeing its own slot to run that helper.
+        if (idleOnly && (stopping_ || active_ + queue_.size() >= workerCount_))
             return false;
         queue_.push_back(std::move(task));
     }
@@ -80,7 +86,7 @@ void JobSystem::parallelFor(size_t count, size_t grain,
         throw std::invalid_argument("Job grain must be positive");
     if (!count)
         return;
-    if (count <= grain || currentPool_ == this)
+    if (count <= grain)
     {
         range(0, count);
         return;
@@ -88,30 +94,40 @@ void JobSystem::parallelFor(size_t count, size_t grain,
 
     const size_t blocks = 1 + (count - 1) / grain;
     std::atomic<size_t> next{0};
-    const auto run = [&]
+    const auto runBlock = [&]
     {
-        for (;;)
+        const size_t block = next.fetch_add(1, std::memory_order_relaxed);
+        if (block >= blocks)
+            return false;
+        const size_t begin = block * grain;
+        range(begin, begin + std::min(grain, count - begin));
+        return true;
+    };
+    const auto assist = [&]
+    {
+        while (runBlock())
         {
-            const size_t block = next.fetch_add(1, std::memory_order_relaxed);
-            if (block >= blocks)
-                return;
-            const size_t begin = block * grain;
-            range(begin, begin + std::min(grain, count - begin));
         }
     };
-    const size_t helpers = std::min(workerCount_, blocks - 1);
+
+    const size_t available = workerCount_ - (currentPool_ == this ? 1 : 0);
+    const size_t helpers = std::min(available, blocks - 1);
     std::vector<std::future<void>> results;
     results.reserve(helpers);
     try
     {
-        for (size_t i = 0; i < helpers; ++i)
+        // A concurrent loop may release workers partway through this one. Only
+        // the caller recruits helpers, and it always does useful work between attempts.
+        do
         {
-            auto result = schedule(run, true);
-            if (!result.valid())
-                break;
-            results.push_back(std::move(result));
-        }
-        run();
+            while (results.size() < helpers && next.load(std::memory_order_relaxed) < blocks - 1)
+            {
+                auto result = trySubmit(assist);
+                if (!result.valid())
+                    break;
+                results.push_back(std::move(result));
+            }
+        } while (runBlock());
     }
     catch (...)
     {

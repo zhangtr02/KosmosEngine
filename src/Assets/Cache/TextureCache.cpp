@@ -27,8 +27,8 @@ CacheKey textureKey(const TextureSource& source, const TextureBuildSettings& set
 } // namespace
 
 TextureCache::Result TextureCache::load(const TextureSource& source,
-                                        const TextureBuildSettings& settings,
-                                        uint32_t maxDimension) const
+                                        const TextureBuildSettings& settings, uint32_t maxDimension,
+                                        JobSystem& jobs) const
 {
     if (!source.hasImage())
         return {{}, Status::Bypass};
@@ -55,7 +55,7 @@ TextureCache::Result TextureCache::load(const TextureSource& source,
         std::clog << "Texture cache read skipped: " << error.what() << '\n';
     }
 
-    auto texture = buildTexture(snapshot, settings, maxDimension);
+    auto texture = buildTexture(snapshot, settings, maxDimension, jobs);
     if (texture.bytes > TextureSerializer::maxPixelBytes)
         return {std::move(texture), Status::Bypass};
     try
