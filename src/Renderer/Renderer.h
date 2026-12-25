@@ -8,7 +8,9 @@
 #include "Renderer/Lighting/Shadow.h"
 #include "Renderer/PostProcess/Exposure.h"
 #include "Renderer/Profiling/FrameProfiler.h"
+#include "Renderer/Resources/FrameResources.h"
 #include "Renderer/Resources/GpuModelCache.h"
+#include "Renderer/Resources/GpuSamplerCache.h"
 #include "Renderer/Vulkan/VulkanContext.h"
 #include "Renderer/Vulkan/VulkanPipelines.h"
 #include "Renderer/Vulkan/VulkanSwapchain.h"
@@ -71,8 +73,6 @@ class Renderer
     {
         VkPipelineLayout layout{};
         VkPipeline pipeline{}, compactPipeline{};
-        VulkanBuffer inputs, commands, stats, batches;
-        VkDeviceSize inputBytes{}, commandBytes{}, statsBytes{}, batchBytes{};
         uint32_t batchCount{};
         std::span<const glm::uvec2> groups;
         uint32_t count{};
@@ -97,9 +97,6 @@ class Renderer
     void createDescriptors();
     void writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
                            VkSampler sampler);
-    VkSampler materialSampler(GpuModel& model, const TextureSampler& state);
-    void createMaterialTable(GpuModel& model, const ModelScene& scene,
-                             const UploadCommands& upload);
     void createModelDescriptors(GpuModel& model, const ModelScene& scene,
                                 const UploadCommands& upload);
     void createShadowResources();
@@ -109,17 +106,9 @@ class Renderer
     void destroyRenderTargets();
     void createSwapchain();
     void destroy();
-    void ensureStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
-                             uint32_t binding, VkMemoryPropertyFlags memory,
-                             VkBufferUsageFlags extraUsage = 0);
-    void* mapStorageBuffer(VulkanBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes,
-                           uint32_t binding, bool hasData);
     void prepareCulling(RenderQueue& draws, bool hasDepth);
     void recordCulling(const glm::mat4& viewProjection);
     void collectCulling();
-    void uploadLights(std::span<const GpuLight> lights);
-    void uploadPose(std::span<const PreparedInstance> instances, size_t jointCount,
-                    size_t morphCount, size_t materialCount);
     std::vector<PreparedInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareTargets(VkRect2D& viewport, bool meterExposure);
     void prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances,
@@ -198,27 +187,14 @@ class Renderer
     VkSampler environmentSampler_{};
     VkSampler clampSampler_{};
     VkSampler linearMipSampler_{};
-    VkSampler sampler_{};
+    GpuSamplerCache samplers_{context_};
     VkDescriptorPool descriptorPool_{};
-    VkDescriptorSet frameSet_{};
+    FrameResources frame_{context_};
     std::array<VkDescriptorSet, 2> transmissionSets_{};
     VkDescriptorSet postprocessSet_{};
     VkCommandPool commandPool_{};
     VkCommandBuffer commandBuffer_{};
-    VulkanBuffer sceneBuffer_;
     LightClusters clusters_;
-    VulkanBuffer lightBuffer_;
-    VkDeviceSize lightBufferSize_{};
-    VulkanBuffer clusterBuffer_;
-    VkDeviceSize clusterBufferSize_{};
-    VulkanBuffer jointBuffer_;
-    VkDeviceSize jointBufferSize_{};
-    VulkanBuffer emptyGeometryBuffer_;
-    VulkanBuffer morphWeightBuffer_;
-    VkDeviceSize morphWeightBufferSize_{};
-    VulkanBuffer materialBuffer_;
-    VkDeviceSize materialBufferSize_{};
-    void* sceneMapped_{};
     VkSemaphore acquired_{};
     VkFence frameFence_{};
     FrameProfiler profiler_;

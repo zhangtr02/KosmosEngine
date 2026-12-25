@@ -14,7 +14,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                                         ? &pipelines_.bindlessSurfacePipelines
                                         : nullptr;
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            pipelines_.geometryLayout, 1, 1, &frameSet_, 0, nullptr);
+                            pipelines_.geometryLayout, 1, 1, &frame_.set, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
     const GpuModel* boundModel = nullptr;
     VkDescriptorSet boundDescriptor{}, boundTable{};
@@ -32,7 +32,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         const auto& primitive = *renderable.primitive;
         const auto& source = *instance.source;
         const auto& model = *instance.gpu;
-        const auto& material = model.materials[primitive.materialIndex];
+        const auto& material = model.materials.definitions[primitive.materialIndex];
         const auto& values = instance.materials[primitive.materialIndex];
         const auto materialIndex = values.gpuIndex ? instance.materialOffset + values.gpuIndex : 0;
         const bool skinned = primitive.skin != noSkin;
@@ -44,9 +44,9 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         if (bindless)
         {
             pipeline = (*bindlessPipelines)[topology];
-            if (model.materialTable != boundTable)
+            if (model.materials.table != boundTable)
             {
-                boundTable = model.materialTable;
+                boundTable = model.materials.table;
                 vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                         pipelines_.geometryLayout, 4, 1, &boundTable, 0, nullptr);
             }
@@ -65,8 +65,9 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         if (&model != boundModel)
         {
             const VkDeviceSize offset = 0;
-            vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &model.vertices.handle, &offset);
-            vkCmdBindIndexBuffer(commandBuffer_, model.indices.handle, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &model.geometry.vertices.handle, &offset);
+            vkCmdBindIndexBuffer(commandBuffer_, model.geometry.indices.handle, 0,
+                                 VK_INDEX_TYPE_UINT32);
             boundModel = &model;
         }
         const VkCullModeFlags cull =
@@ -76,7 +77,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             vkCmdSetCullMode(commandBuffer_, cull);
             boundCull = cull;
         }
-        const auto descriptor = model.sets[primitive.materialIndex];
+        const auto descriptor = model.materials.descriptor(primitive.materialIndex);
         if (descriptor != boundDescriptor)
         {
             vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -105,11 +106,11 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                 (!primitive.hasNormals ? noNormalsFlag : 0) |
                 (values.animatedUv ? animatedUvFlag : 0) |
                 (model.environment.view ? authoredIblFlag : 0) |
-                (model.textures[material.textures[NormalSlot].image]->format ==
+                (model.materials.textures[material.textures[NormalSlot].image]->format ==
                          VK_FORMAT_BC5_UNORM_BLOCK
                      ? bc5NormalFlag
                      : 0) |
-                (model.textures[material.textures[ClearcoatNormalSlot].image]->format ==
+                (model.materials.textures[material.textures[ClearcoatNormalSlot].image]->format ==
                          VK_FORMAT_BC5_UNORM_BLOCK
                      ? bc5CoatNormalFlag
                      : 0) |
@@ -140,7 +141,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                 type == PipelineType::Mesh ? item.forwardCompact : item.depthCompact;
             if (compact)
             {
-                const auto buffer = culling_.commands.handle;
+                const auto buffer = frame_.commands();
                 vkCmdDrawIndexedIndirectCount(commandBuffer_, buffer, (compact + 1) * stride,
                                               buffer, compact * stride, count, stride);
                 ++profiler_.current.meshDraws;
@@ -150,7 +151,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                 for (uint32_t offset = 0; offset < count;)
                 {
                     const auto size = std::min(count - offset, context_.maxIndirectDraws);
-                    vkCmdDrawIndexedIndirect(commandBuffer_, culling_.commands.handle,
+                    vkCmdDrawIndexedIndirect(commandBuffer_, frame_.commands(),
                                              (item.firstCommand + offset) * stride, size, stride);
                     ++profiler_.current.meshDraws;
                     offset += size;

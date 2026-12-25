@@ -4,7 +4,6 @@
 #include "ShaderTypes.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
-#include <cstring>
 #include <glm/matrix.hpp>
 
 Renderer::Renderer(GLFWwindow* window) : window_(window)
@@ -129,7 +128,7 @@ std::vector<PreparedInstance> Renderer::prepareInstances(std::span<const ModelIn
         morphCount += weights.size();
         materialCount += scene.gpuMaterialCount;
     }
-    uploadPose(preparedInstances, jointCount, morphCount, materialCount);
+    frame_.uploadPose(preparedInstances, jointCount, morphCount, materialCount);
     models_.prepareInstances(preparedInstances, profiler_.current);
     return preparedInstances;
 }
@@ -204,7 +203,7 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     profile.localLights = scene.renderOptions.x;
     profile.clusters = scene.clusterGrid.x * scene.clusterGrid.y * scene.clusterGrid.z;
     profile.maxLightsPerCluster = clusters_.maxLights();
-    uploadLights(lights.local);
+    frame_.uploadLights(lights.local, clusters_.records());
     const bool bloom = scene.lighting.w > 0.0f;
     double recordStart;
     {
@@ -255,7 +254,9 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
         if (bloom && !pipelines_.bloomFilter.pipeline)
             createPipeline(PipelineType::Bloom);
         // The frame fence has completed; no GPU submission is reading this coherent memory.
-        std::memcpy(sceneMapped_, &scene, sizeof(scene));
+        frame_.uploadScene(scene);
+        profile.frameBufferBytes = frame_.bytes();
+        profile.materialSamplers = samplers_.size();
         recordStart = glfwGetTime();
         profile.prepareMs = (recordStart - prepareStart) * 1000.0 - profile.acquireMs;
         recordFrame(imageIndex, draws, viewport, bloom, meterExposure, scene, shadowUpdates,
@@ -338,27 +339,12 @@ void Renderer::destroy()
         vkDestroyPipeline(context_.device, culling_.compactPipeline, nullptr);
         vkDestroyPipelineLayout(context_.device, culling_.layout, nullptr);
         vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
-        if (sceneMapped_)
-            vkUnmapMemory(context_.device, sceneBuffer_.memory);
-        sceneMapped_ = nullptr;
-        context_.destroyBuffer(sceneBuffer_);
+        frame_.destroy();
         if (exposureMapped_)
             vkUnmapMemory(context_.device, exposureReadback_.memory);
         context_.destroyBuffer(exposureReadback_);
         context_.destroyBuffer(pickReadback_);
-        context_.destroyBuffer(lightBuffer_);
-        context_.destroyBuffer(clusterBuffer_);
-        context_.destroyBuffer(jointBuffer_);
-        context_.destroyBuffer(morphWeightBuffer_);
-        context_.destroyBuffer(materialBuffer_);
-        if (!culling_.groups.empty())
-            vkUnmapMemory(context_.device, culling_.stats.memory);
-        context_.destroyBuffer(culling_.stats);
-        context_.destroyBuffer(culling_.inputs);
-        context_.destroyBuffer(culling_.commands);
-        context_.destroyBuffer(culling_.batches);
-        context_.destroyBuffer(emptyGeometryBuffer_);
-        vkDestroySampler(context_.device, sampler_, nullptr);
+        samplers_.destroy();
         vkDestroySampler(context_.device, shadowSampler_, nullptr);
         for (auto view : shadowLayers_)
             vkDestroyImageView(context_.device, view, nullptr);

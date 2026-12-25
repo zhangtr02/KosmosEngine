@@ -1,31 +1,12 @@
 #pragma once
 
-#include "Assets/ImportedModel.h"
 #include "Assets/ModelHandle.h"
-#include "GpuTextureCache.h"
+#include "GpuModel.h"
 #include <map>
 #include <span>
 
 struct FrameProfile;
 struct PreparedInstance;
-
-struct GpuModel
-{
-    VulkanBuffer vertices;
-    VulkanBuffer indices;
-    VulkanBuffer geometryData;
-    VulkanImage environment;
-    VulkanBuffer irradiance;
-    std::vector<TextureHandle> textures;
-    std::vector<std::pair<TextureSampler, VkSampler>> samplers;
-    std::vector<Material> materials;
-    std::vector<MeshPrimitive> primitives;
-    VkDescriptorPool pool{};
-    std::vector<VkDescriptorSet> sets;
-    VulkanBuffer standardMaterials;
-    VkDescriptorSet materialTable{};
-    std::vector<uint8_t> indexedMaterials;
-};
 
 class GpuModelCache
 {

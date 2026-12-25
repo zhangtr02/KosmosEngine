@@ -35,9 +35,10 @@ void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, Fram
     for (const auto& [id, model] : models_)
     {
         ++profile.models;
-        profile.modelBufferBytes += model.vertices.bytes + model.indices.bytes +
-                                    model.geometryData.bytes + model.standardMaterials.bytes +
-                                    model.irradiance.bytes;
+        profile.materials += model.materials.definitions.size();
+        profile.materialSets += model.materials.descriptorCount();
+        profile.modelBufferBytes +=
+            model.geometry.bytes() + model.materials.parameters.bytes + model.irradiance.bytes;
         profile.modelTextureBytes += model.environment.bytes;
     }
 
@@ -50,8 +51,8 @@ void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, Fram
         const auto& model = it->second;
         instance.gpu = &model;
         instance.primitives = model.primitives;
-        instance.definitions = model.materials;
-        instance.indexedMaterials = model.indexedMaterials;
+        instance.definitions = model.materials.definitions;
+        instance.indexedMaterials = model.materials.indexed;
     }
 }
 
@@ -65,14 +66,8 @@ void GpuModelCache::clear()
 
 void GpuModelCache::destroy(GpuModel& model)
 {
-    vkDestroyDescriptorPool(context_.device, model.pool, nullptr);
-    context_.destroyBuffer(model.standardMaterials);
+    model.materials.destroy(context_, textures_);
+    model.geometry.destroy(context_);
     context_.destroyImage(model.environment);
     context_.destroyBuffer(model.irradiance);
-    for (const auto& entry : model.samplers)
-        vkDestroySampler(context_.device, entry.second, nullptr);
-    textures_.release(model.textures);
-    context_.destroyBuffer(model.indices);
-    context_.destroyBuffer(model.vertices);
-    context_.destroyBuffer(model.geometryData);
 }

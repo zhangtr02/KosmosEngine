@@ -155,7 +155,11 @@ add_library(KosmosRenderer STATIC
     src/Renderer/RendererSettings.h
     src/Renderer/RenderView.cpp src/Renderer/RenderView.h
     src/Renderer/Resources/Descriptors.cpp
-    src/Renderer/Resources/FrameUploads.cpp
+    src/Renderer/Resources/FrameResources.cpp src/Renderer/Resources/FrameResources.h
+    src/Renderer/Resources/GpuGeometry.cpp src/Renderer/Resources/GpuGeometry.h
+    src/Renderer/Resources/GpuMaterials.cpp src/Renderer/Resources/GpuMaterials.h
+    src/Renderer/Resources/GpuModel.h
+    src/Renderer/Resources/GpuSamplerCache.cpp src/Renderer/Resources/GpuSamplerCache.h
     src/Renderer/Resources/GpuModelCache.cpp src/Renderer/Resources/GpuModelCache.h
     src/Renderer/Resources/GpuTextureCache.cpp src/Renderer/Resources/GpuTextureCache.h
     src/Renderer/Resources/ModelUpload.cpp

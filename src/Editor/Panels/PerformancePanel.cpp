@@ -114,6 +114,13 @@ void Editor::drawPerformancePanel()
         ImGui::TextDisabled("Saved");
         drawPropertyTooltip({"Saved", "GPU memory saved by sharing material images."});
         value(memory(images.savedBytes));
+        ImGui::TextDisabled("Sets");
+        drawPropertyTooltip(
+            {"Sets", "Unique descriptor sets / materials. Excludes bindless tables."});
+        value(std::format("{} / {}", profile_.materialSets, profile_.materials));
+        count("Samplers", profile_.materialSamplers);
+        drawPropertyTooltip(
+            {"Samplers", "Material samplers shared for the lifetime of the renderer."});
         const auto& [models, textures] = assetLoader_.lastLoad();
         if (models.hits + models.misses)
         {
@@ -144,6 +151,9 @@ void Editor::drawPerformancePanel()
             row("Cook (ms)", cache.buildSeconds * 1000);
         }
     }
+    ImGui::TextDisabled("Frame Buffers");
+    drawPropertyTooltip({"Frame Buffers", "Reusable scene, pose, lighting and culling buffers."});
+    value(memory(profile_.frameBufferBytes));
     const bool textures =
         ImGui::TreeNodeEx(width < 220 ? "Targets###Targets" : "Render Targets###Targets", flags);
     drawPropertyTooltip(

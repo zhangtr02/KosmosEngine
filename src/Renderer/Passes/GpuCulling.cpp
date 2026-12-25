@@ -27,8 +27,8 @@ void Renderer::prepareCulling(RenderQueue& draws, bool hasDepth)
     gpu.batchCount = 0;
 
     // Direct and indirect draws share a vertex shader, so binding 5 must always be valid.
-    auto* inputs = static_cast<GpuDraw*>(mapStorageBuffer(
-        gpu.inputs, gpu.inputBytes, std::max(1u, gpu.count) * sizeof(GpuDraw), 5, gpu.count != 0));
+    auto* inputs = static_cast<GpuDraw*>(
+        frame_.map(FrameBinding::Draws, std::max(1u, gpu.count) * sizeof(GpuDraw), gpu.count != 0));
     if (!inputs)
         return;
 
@@ -71,21 +71,19 @@ void Renderer::prepareCulling(RenderQueue& draws, bool hasDepth)
                                      primitive.materialIndex,
                                      draw.instance->objectId};
     }
-    vkUnmapMemory(context_.device, gpu.inputs.memory);
+    frame_.unmap(FrameBinding::Draws);
     gpu.batchCount = static_cast<uint32_t>(batches.size());
     if (gpu.batchCount)
     {
-        auto* mapped = static_cast<CompactBatch*>(mapStorageBuffer(
-            gpu.batches, gpu.batchBytes, batches.size() * sizeof(CompactBatch), 8, true));
+        auto* mapped = static_cast<CompactBatch*>(
+            frame_.map(FrameBinding::Batches, batches.size() * sizeof(CompactBatch)));
         std::ranges::copy(batches, mapped);
-        vkUnmapMemory(context_.device, gpu.batches.memory);
+        frame_.unmap(FrameBinding::Batches);
     }
-    ensureStorageBuffer(gpu.commands, gpu.commandBytes,
-                        slots * sizeof(VkDrawIndexedIndirectCommand), 6,
-                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+    frame_.ensureCommands(slots * sizeof(VkDrawIndexedIndirectCommand));
     const uint32_t groups = (gpu.count + 63) / 64;
     auto* stats = static_cast<const glm::uvec2*>(
-        mapStorageBuffer(gpu.stats, gpu.statsBytes, groups * sizeof(glm::uvec2), 7, true));
+        frame_.map(FrameBinding::Stats, groups * sizeof(glm::uvec2)));
     gpu.groups = {stats, groups};
     if (!gpu.pipeline)
     {
@@ -109,7 +107,7 @@ void Renderer::recordCulling(const glm::mat4& viewProjection)
     const CullParams params{viewProjection, gpu.count};
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, gpu.pipeline);
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, gpu.layout, 0, 1,
-                            &frameSet_, 0, nullptr);
+                            &frame_.set, 0, nullptr);
     vkCmdPushConstants(commandBuffer_, gpu.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params),
                        &params);
     vkCmdDispatch(commandBuffer_, static_cast<uint32_t>(gpu.groups.size()), 1, 1);
@@ -147,7 +145,7 @@ void Renderer::collectCulling()
         profile.culled += group.x;
         profile.triangles += group.y;
     }
-    vkUnmapMemory(context_.device, gpu.stats.memory);
+    frame_.unmap(FrameBinding::Stats);
     gpu.groups = {};
     gpu.count = 0;
 }
