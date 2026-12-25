@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 thread_local JobSystem* JobSystem::currentPool_ = nullptr;
+thread_local JobSystem::Priority JobSystem::currentPriority_ = Priority::Frame;
 
 size_t JobSystem::defaultWorkerCount()
 {
@@ -11,8 +12,16 @@ size_t JobSystem::defaultWorkerCount()
     return threads > 2 ? std::min(threads - 2, 12u) : 1;
 }
 
-JobSystem::JobSystem(size_t workerCount) : workerCount_(std::max<size_t>(1, workerCount))
+JobSystem::JobSystem(size_t workerCount) : JobSystem(Config{workerCount}) {}
+
+JobSystem::JobSystem(Config config)
+    : workerCount_(config.workers ? config.workers : defaultWorkerCount()),
+      backgroundLimit_(config.backgroundLimit ? std::min(config.backgroundLimit, workerCount_)
+                                              : std::max<size_t>(1, workerCount_ / 3)),
+      frameLimit_(config.frameLimit ? std::min(config.frameLimit, workerCount_)
+                                    : std::clamp<size_t>(workerCount_ - backgroundLimit_, 1, 8))
 {
+    setMode(config.mode);
     workers_.reserve(workerCount_);
     for (size_t i = 0; i < workerCount_; ++i)
         workers_.emplace_back(
@@ -33,24 +42,60 @@ JobSystem::~JobSystem()
         worker.request_stop();
 }
 
-JobSystem::Stats JobSystem::stats() const
-{
-    std::lock_guard lock(mutex_);
-    return {workerCount_, queue_.size(), active_, completed_};
-}
-
-bool JobSystem::enqueue(Task task, bool idleOnly)
+void JobSystem::setMode(Mode mode)
 {
     {
         std::lock_guard lock(mutex_);
-        // Reserve capacity under the queue lock. A worker waiting for a helper
-        // must never depend on freeing its own slot to run that helper.
-        if (idleOnly && (stopping_ || active_ + queue_.size() >= workerCount_))
-            return false;
-        queue_.push_back(std::move(task));
+        frame_.limit = mode == Mode::Interactive ? frameLimit_ : workerCount_;
+        background_.limit = mode == Mode::Interactive ? backgroundLimit_ : workerCount_;
+    }
+    ready_.notify_all();
+}
+
+JobSystem::Stats JobSystem::stats() const
+{
+    std::lock_guard lock(mutex_);
+    return {workerCount_, completed_, frame_.stats(), background_.stats()};
+}
+
+size_t JobSystem::workerLimit() const
+{
+    std::lock_guard lock(mutex_);
+    return priority() == Priority::Frame ? frame_.limit : background_.limit;
+}
+
+bool JobSystem::enqueue(Priority priority, Task task, bool idleOnly)
+{
+    {
+        std::lock_guard lock(mutex_);
+        auto& queue = priority == Priority::Frame ? frame_ : background_;
+        if (idleOnly)
+        {
+            // Don't let a new helper jump ahead of a pending job of equal or higher priority.
+            if (stopping_ || !queue.pending.empty() || queue.reserved() >= queue.limit ||
+                frame_.reserved() + background_.reserved() >= workerCount_ ||
+                (priority == Priority::Background && !frame_.pending.empty() &&
+                 frame_.reserved() < frame_.limit))
+                return false;
+            queue.helpers.push_back(std::move(task));
+        }
+        else
+            queue.pending.push_back(std::move(task));
     }
     ready_.notify_one();
     return true;
+}
+
+// Under mutex_. A parent may already be waiting for a reserved helper. Even a
+// mode change must not let ordinary work take its slot or strand it behind a limit.
+JobSystem::Queue* JobSystem::nextQueue()
+{
+    const bool free = frame_.reserved() + background_.reserved() < workerCount_;
+    for (auto* queue : {&frame_, &background_})
+        if (!queue->helpers.empty() ||
+            (free && queue->active < queue->limit && !queue->pending.empty()))
+            return queue;
+    return nullptr;
 }
 
 void JobSystem::runWorker(std::stop_token stop)
@@ -59,22 +104,25 @@ void JobSystem::runWorker(std::stop_token stop)
     for (;;)
     {
         Task task;
+        Queue* queue;
         {
             std::unique_lock lock(mutex_);
             ready_.wait(lock, stop,
                         [this]
                         {
-                            return !queue_.empty();
+                            return nextQueue() != nullptr;
                         });
-            if (queue_.empty())
-                return; // Shutdown drains all previously submitted jobs.
-            task = std::move(queue_.front());
-            queue_.pop_front();
-            ++active_;
+            queue = nextQueue();
+            if (!queue)
+                return; // Shutdown drains previously submitted work.
+            auto& tasks = queue->helpers.empty() ? queue->pending : queue->helpers;
+            task = std::move(tasks.front());
+            tasks.pop_front();
+            ++queue->active;
         }
         task();
         std::lock_guard lock(mutex_);
-        --active_;
+        --queue->active;
         ++completed_;
     }
 }
@@ -110,7 +158,7 @@ void JobSystem::parallelFor(size_t count, size_t grain,
         }
     };
 
-    const size_t available = workerCount_ - (currentPool_ == this ? 1 : 0);
+    const size_t available = workerLimit() - (currentPool_ == this ? 1 : 0);
     const size_t helpers = std::min(available, blocks - 1);
     std::vector<std::future<void>> results;
     results.reserve(helpers);

@@ -13,6 +13,7 @@ Player::Player(GLFWwindow* window, Engine& engine, const std::filesystem::path& 
     : window_(window), engine_(engine), input_(window),
       title_("Kosmos Player - " + pathUtf8(path.filename()))
 {
+    engine_.jobs().setMode(JobSystem::Mode::Throughput);
     engine_.assetLoader().openScene(path, std::move(project));
 }
 
@@ -42,6 +43,7 @@ bool Player::prepareScene(float aspect)
     const auto& scene = engine_.scene();
     if (!scene.mainCamera() && !fallback_.pose && !scene.components<ModelComponent>().empty())
         camera.frameScene(scene, aspect);
+    engine_.jobs().setMode(JobSystem::Mode::Interactive);
     engine_.startPlay(camera.cameraView());
     input_.reset();
     input_.capture(engine_.playSession()->needsMouseCapture());

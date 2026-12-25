@@ -26,7 +26,10 @@ struct PhysicsPreparation
 class Engine
 {
   public:
-    explicit Engine(GLFWwindow* window, size_t workerCount = JobSystem::defaultWorkerCount());
+    explicit Engine(GLFWwindow* window, JobSystem::Config jobConfig = {});
+    Engine(GLFWwindow* window, size_t workerCount) : Engine(window, JobSystem::Config{workerCount})
+    {
+    }
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 

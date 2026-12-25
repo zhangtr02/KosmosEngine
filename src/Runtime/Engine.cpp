@@ -4,8 +4,8 @@
 #include <GLFW/glfw3.h>
 #include <utility>
 
-Engine::Engine(GLFWwindow* window, size_t workerCount)
-    : jobs_(workerCount), renderer_(window, jobs_), shapes_(jobs_),
+Engine::Engine(GLFWwindow* window, JobSystem::Config jobConfig)
+    : jobs_(jobConfig), renderer_(window, jobs_), shapes_(jobs_),
       assets_(
           [this](ModelId id)
           {

@@ -79,12 +79,13 @@ const PhysicsShapeCache::Entry* PhysicsShapeCache::request(const ModelHandle& mo
     {
         initializeJolt();
         building_ = model.id;
-        job_ = jobs_.submit(
-            [source = model.scene->collisionMesh, file = model.scene->cookedCollision,
-             cache = cache_]
-            {
-                return file.empty() ? loadOrCookMesh(*source, cache) : loadCookedMesh(file);
-            });
+        job_ = jobs_.submit(JobSystem::Priority::Background,
+                            [source = model.scene->collisionMesh,
+                             file = model.scene->cookedCollision, cache = cache_]
+                            {
+                                return file.empty() ? loadOrCookMesh(*source, cache)
+                                                    : loadCookedMesh(file);
+                            });
     }
     catch (const std::exception& e)
     {

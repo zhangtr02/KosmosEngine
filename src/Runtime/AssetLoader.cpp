@@ -122,7 +122,7 @@ void AssetLoader::start(fs::path source, Project project, bool openingScene)
         }
         return result;
     };
-    job_ = jobs_.submit(std::move(load));
+    job_ = jobs_.submit(JobSystem::Priority::Background, std::move(load));
 }
 
 std::optional<AssetLoader::Result> AssetLoader::poll()

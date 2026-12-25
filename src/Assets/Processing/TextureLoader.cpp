@@ -71,7 +71,7 @@ void TextureLoader::load(std::span<const TextureSource> sources,
     // With only two workers, prefetch would leave one decoding while the other
     // waits. Decode locally so both can share the expensive block compression.
     const bool prefetch =
-        jobs_.stats().workers > 2 && std::ranges::count_if(sources, &TextureSource::hasImage) >= 2;
+        jobs_.workerLimit() > 2 && std::ranges::count_if(sources, &TextureSource::hasImage) >= 2;
 
     // Limit decoded images in flight. Only the caller consumes them, in source order.
     std::array<std::future<TextureCache::Result>, 4> pending;

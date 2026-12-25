@@ -23,7 +23,7 @@ int main(int argc, char** argv)
         const auto project = Project::open(argv[1]);
         const auto scene =
             argc == 6 ? project.resolve(pathUtf8(argv[5]), project.root()) : fs::path{};
-        JobSystem jobs;
+        JobSystem jobs(JobSystem::Config{.mode = JobSystem::Mode::Throughput});
         cookProject(project, argv[3], jobs, scene);
         return EXIT_SUCCESS;
     }

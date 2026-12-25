@@ -68,6 +68,9 @@ void Editor::drawStatsPanel()
         detail("  Draw Queue", time(p.queueMs));
         detail("Record", time(p.recordMs));
         detail("Submit", time(p.submitMs));
+        const auto jobs = engine_.jobs().stats();
+        detail("Workers", std::format("{} / {} busy", jobs.frame.active + jobs.background.active,
+                                      jobs.workers));
         ImGui::EndTooltip();
     }
     stat("GPU", p.passCount ? time(p.gpuMs) : "N/A");
