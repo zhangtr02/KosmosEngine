@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Renderer/RenderView.h"
+#include "Renderer/Scene/RenderView.h"
 #include "Renderer/ShaderTypes.h"
 #include <span>
 #include <vector>

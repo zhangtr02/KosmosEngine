@@ -1,6 +1,6 @@
 #include "GpuModel.h"
 #include "Renderer/Profiling/FrameProfiler.h"
-#include "Renderer/RenderQueue.h"
+#include "Renderer/Scene/RenderQueue.h"
 
 void GpuModelCache::insert(ModelId id, GpuModel&& model)
 {

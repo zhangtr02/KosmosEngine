@@ -1,4 +1,4 @@
-#include "GpuSamplerCache.h"
+#include "GpuSampler.h"
 #include <algorithm>
 
 void GpuSamplerCache::initialize() { defaultSampler_ = create({}); }

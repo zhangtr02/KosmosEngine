@@ -1,6 +1,5 @@
-#include "CollisionMeshBuilder.h"
-#include "Assets/CollisionMesh.h"
-#include "Assets/ImportedModel.h"
+#include "CollisionMesh.h"
+#include "ImportedModel.h"
 
 std::shared_ptr<const CollisionMesh> buildCollisionMesh(const ImportedModel& model)
 {

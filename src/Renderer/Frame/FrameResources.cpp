@@ -1,5 +1,5 @@
 #include "FrameResources.h"
-#include "Renderer/RenderQueue.h"
+#include "Renderer/Scene/RenderQueue.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
 #include <cmath>

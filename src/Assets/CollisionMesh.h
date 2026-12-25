@@ -3,7 +3,10 @@
 #include <cstdint>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <memory>
 #include <vector>
+
+struct ImportedModel;
 
 // Compact rest geometry. Instanced primitives share their index range until cooking.
 struct CollisionMesh
@@ -18,3 +21,5 @@ struct CollisionMesh
     std::vector<uint32_t> indices;
     std::vector<Part> parts;
 };
+
+std::shared_ptr<const CollisionMesh> buildCollisionMesh(const ImportedModel& model);

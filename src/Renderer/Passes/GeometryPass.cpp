@@ -1,9 +1,12 @@
-#include "Renderer/Renderer.h"
+#include "GeometryPass.h"
+#include "Renderer/Frame/FrameContext.h"
+#include "Renderer/RendererSettings.h"
+#include "Renderer/Resources/GpuModel.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
 
-void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type, int shadowView,
-                              VkPipeline opaqueDepth)
+void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, int shadowView,
+                          VkPipeline opaqueDepth) const
 {
     if (draws.empty())
         return;
@@ -13,8 +16,8 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                                     : type == PipelineType::Surface
                                         ? &pipelines_.bindlessSurfacePipelines
                                         : nullptr;
-    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            pipelines_.geometryLayout, 1, 1, &frame_.set, 0, nullptr);
+    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            pipelines_.geometryLayout, 1, 1, &frame_.resources.set, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
     const GpuGeometry* boundGeometry = nullptr;
     VkDescriptorSet boundDescriptor{}, boundTable{};
@@ -47,7 +50,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             if (model.materials.table != boundTable)
             {
                 boundTable = model.materials.table;
-                vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                         pipelines_.geometryLayout, 4, 1, &boundTable, 0, nullptr);
             }
         }
@@ -57,7 +60,7 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                            : pipelines_.standardPipelines[topology];
         if (pipeline != boundPipeline)
         {
-            vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             boundPipeline = pipeline;
         }
         // Cube projections omit the screen Y flip. A mirrored node also reverses winding.
@@ -65,8 +68,8 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         if (model.geometry.get() != boundGeometry)
         {
             const VkDeviceSize offset = 0;
-            vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &model.geometry->vertices.handle, &offset);
-            vkCmdBindIndexBuffer(commandBuffer_, model.geometry->indices.handle, 0,
+            vkCmdBindVertexBuffers(frame_.command, 0, 1, &model.geometry->vertices.handle, &offset);
+            vkCmdBindIndexBuffer(frame_.command, model.geometry->indices.handle, 0,
                                  VK_INDEX_TYPE_UINT32);
             boundGeometry = model.geometry.get();
         }
@@ -74,13 +77,13 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             renderable.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
         if (cull != boundCull)
         {
-            vkCmdSetCullMode(commandBuffer_, cull);
+            vkCmdSetCullMode(frame_.command, cull);
             boundCull = cull;
         }
         const auto descriptor = model.materials.descriptor(primitive.materialIndex);
         if (descriptor != boundDescriptor)
         {
-            vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                     pipelines_.geometryLayout, 0, 1, &descriptor, 0, nullptr);
             boundDescriptor = descriptor;
         }
@@ -92,9 +95,9 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
             renderable.transform,
             values.baseColorFactor,
             glm::vec4(values.normalScale, values.metallicFactor, values.roughnessFactor,
-                      settings.ambientOcclusion ? values.occlusionStrength : 0.0f),
+                      settings_.ambientOcclusion ? values.occlusionStrength : 0.0f),
             values.emissiveFactor * values.emissiveStrength *
-                (settings.emissive ? settings.emissiveStrength : 0.0f),
+                (settings_.emissive ? settings_.emissiveStrength : 0.0f),
             skinned ? instance.jointOffset + primitive.skin : 0,
             alphaCutoff,
             type == PipelineType::Picking ? static_cast<int32_t>(instance.objectId) : shadowView,
@@ -121,17 +124,17 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         if (bindless)
         {
             // Only the editor multipliers are shared by the whole material batch.
-            constants.materialParams.w = settings.ambientOcclusion ? 1.0f : 0.0f;
+            constants.materialParams.w = settings_.ambientOcclusion ? 1.0f : 0.0f;
             constants.emissiveFactor =
-                glm::vec3(settings.emissive ? settings.emissiveStrength : 0.0f);
+                glm::vec3(settings_.emissive ? settings_.emissiveStrength : 0.0f);
         }
-        vkCmdPushConstants(commandBuffer_, pipelines_.geometryLayout,
+        vkCmdPushConstants(frame_.command, pipelines_.geometryLayout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(constants), &constants);
         const auto winding = clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
         if (winding != boundWinding)
         {
-            vkCmdSetFrontFace(commandBuffer_, winding);
+            vkCmdSetFrontFace(frame_.command, winding);
             boundWinding = winding;
         }
         if (indirect)
@@ -141,19 +144,19 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                 type == PipelineType::Mesh ? item.forwardCompact : item.depthCompact;
             if (compact)
             {
-                const auto buffer = frame_.commands();
-                vkCmdDrawIndexedIndirectCount(commandBuffer_, buffer, (compact + 1) * stride,
+                const auto buffer = frame_.resources.commands();
+                vkCmdDrawIndexedIndirectCount(frame_.command, buffer, (compact + 1) * stride,
                                               buffer, compact * stride, count, stride);
-                ++profiler_.current.meshDraws;
+                ++frame_.profiler.current.meshDraws;
             }
             else
             {
                 for (uint32_t offset = 0; offset < count;)
                 {
                     const auto size = std::min(count - offset, context_.maxIndirectDraws);
-                    vkCmdDrawIndexedIndirect(commandBuffer_, frame_.commands(),
+                    vkCmdDrawIndexedIndirect(frame_.command, frame_.resources.commands(),
                                              (item.firstCommand + offset) * stride, size, stride);
-                    ++profiler_.current.meshDraws;
+                    ++frame_.profiler.current.meshDraws;
                     offset += size;
                 }
             }
@@ -161,58 +164,13 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
         }
         else
         {
-            ++profiler_.current.meshDraws;
-            vkCmdDrawIndexed(commandBuffer_, primitive.indexCount, primitive.instanceCount,
+            ++frame_.profiler.current.meshDraws;
+            vkCmdDrawIndexed(frame_.command, primitive.indexCount, primitive.instanceCount,
                              primitive.firstIndex, primitive.vertexOffset, primitive.firstInstance);
             if (primitive.topology == PrimitiveTopology::Triangles)
-                profiler_.current.triangles +=
+                frame_.profiler.current.triangles +=
                     uint64_t(primitive.indexCount / 3) * primitive.instanceCount;
             draws = draws.subspan(1);
         }
     }
-}
-
-void Renderer::recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer,
-                           VkImageView cameraDepth, VkImageView surface)
-{
-    const bool camera = type == DepthPass::Camera;
-    const bool sun = type == DepthPass::Directional;
-    const bool point = type == DepthPass::Point, spot = type == DepthPass::Spot;
-    const auto extent = camera ? halfExtent_ : (point || spot) ? pointShadowExtent : shadowExtent;
-    VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    depth.clearValue.depthStencil = {camera ? 0.0f : 1.0f, 0};
-    VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    rendering.renderArea.extent = extent;
-    rendering.layerCount = 1;
-    rendering.pDepthAttachment = &depth;
-    VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    if (surface)
-    {
-        color.imageView = surface;
-        color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        rendering.colorAttachmentCount = 1;
-        rendering.pColorAttachments = &color;
-    }
-    const VkViewport viewport{0.0f, 0.0f, float(extent.width), float(extent.height), 0.0f, 1.0f};
-    const VkRect2D scissor{{0, 0}, extent};
-    vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
-    vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
-    vkCmdSetDepthCompareOp(commandBuffer_, camera ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS);
-    depth.imageView = camera  ? cameraDepth
-                      : spot  ? spotShadowMap_.view
-                      : point ? pointShadowFaces_[layer]
-                              : shadowLayers_[layer];
-    const int depthView = camera  ? cameraDepthView
-                          : spot  ? spotShadowView
-                          : point ? int(layer)
-                                  : -1 - int(layer);
-    vkCmdBeginRendering(commandBuffer_, &rendering);
-    recordGeometry(draws, surface ? PipelineType::Surface : PipelineType::Depth, depthView,
-                   sun ? pipelines_.opaqueSunDepth : VK_NULL_HANDLE);
-    vkCmdEndRendering(commandBuffer_);
 }

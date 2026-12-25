@@ -1,16 +1,92 @@
-#include "Renderer/Renderer.h"
-#include "Renderer/ShaderTypes.h"
+#include "RenderPipeline.h"
+#include <algorithm>
 
-void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect2D region,
-                           bool bloom, bool meterExposure, const GpuScene& scene,
-                           const ShadowUpdates& shadows,
-                           const std::function<void(VkCommandBuffer)>& overlay)
+void RenderPipeline::initialize(const WhiteBalance& balance)
 {
-    checkVk(vkResetCommandBuffer(commandBuffer_, 0), "Reset command buffer");
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    checkVk(vkBeginCommandBuffer(commandBuffer_, &begin), "Begin command buffer");
+    createShadowResources();
+    // Allocate small persistent buffers after the large lighting images to limit fragmentation.
+    frame_.resources.initialize();
+    createDescriptors();
+    updateColorLut(balance);
+}
 
+void RenderPipeline::swapchainChanged(VkFormat previous)
+{
+    destroyRenderTargets();
+    if (!pipelines_.postprocessPipeline || previous != swapchain_.format)
+    {
+        vkDestroyPipeline(context_.device, pipelines_.postprocessPipeline, nullptr);
+        pipelines_.postprocessPipeline = VK_NULL_HANDLE;
+        createPipeline(PipelineType::Postprocess);
+    }
+}
+
+void RenderPipeline::prepareTargets(VkRect2D& viewport, bool meterExposure,
+                                    const WhiteBalance& balance)
+{
+    updateColorLut(balance);
+    updateExposure(meterExposure);
+    if (meterExposure && !exposureReadback_.mapped)
+        createExposureMeter();
+    viewport.offset.x = std::clamp(viewport.offset.x, 0, int32_t(swapchain_.extent.width - 1));
+    viewport.offset.y = std::clamp(viewport.offset.y, 0, int32_t(swapchain_.extent.height - 1));
+    viewport.extent.width = std::clamp(viewport.extent.width, 1u,
+                                       swapchain_.extent.width - uint32_t(viewport.offset.x));
+    viewport.extent.height = std::clamp(viewport.extent.height, 1u,
+                                        swapchain_.extent.height - uint32_t(viewport.offset.y));
+    const auto samples = supportsMsaa(settings_.msaaSamples)
+                             ? static_cast<VkSampleCountFlagBits>(settings_.msaaSamples)
+                             : VK_SAMPLE_COUNT_1_BIT;
+    if (samples != sceneSamples_ || viewport.extent.width != sceneExtent_.width ||
+        viewport.extent.height != sceneExtent_.height)
+        configureRenderTargets(viewport.extent, samples);
+}
+
+void RenderPipeline::prepare(PreparedFrame& prepared)
+{
+    auto& draws = prepared.draws;
+    const auto& scene = prepared.scene;
+    const bool ssao = scene.renderOptions.w != 0;
+    const bool ssr = scene.ssrParams.z > 0.0f;
+    if (draws.hasBindless)
+    {
+        if (!pipelines_.bindlessPipelines.front())
+            createPipeline(PipelineType::Bindless);
+        if (ssr && !pipelines_.bindlessSurfacePipelines.front())
+            createPipeline(PipelineType::BindlessSurface);
+    }
+    if ((!prepared.shadows.empty() || (ssao && !ssr)) && !pipelines_.depthPipelines.front())
+        createPipeline(PipelineType::Depth);
+    if (ssao && !pipelines_.ssaoFilter.pipeline)
+        createPipeline(PipelineType::Ssao);
+    if (ssr && !pipelines_.ssrPipeline)
+    {
+        createPipeline(PipelineType::Surface);
+        createPipeline(PipelineType::HiZ);
+        createPipeline(PipelineType::Ssr);
+    }
+
+    if (context_.supportsGpuDriven())
+        culling_.prepare(context_, frame_.resources, pipelines_.frameLayout, draws, ssao || ssr);
+    if (draws.needsPicking() && !pipelines_.pickingPipelines.front())
+        createPipeline(PipelineType::Picking);
+    picking_.prepare(context_.allocator, draws);
+    if (scene.lighting.w > 0 && !pipelines_.bloomFilter.pipeline)
+        createPipeline(PipelineType::Bloom);
+    frame_.resources.uploadScene(scene);
+    auto& profile = frame_.profiler.current;
+    profile.frameBufferBytes = frame_.resources.bytes();
+    profile.materialSamplers = samplers_.size();
+}
+
+void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
+                            const std::function<void(VkCommandBuffer)>& overlay)
+{
+    const auto& scene = prepared.scene;
+    const auto& draws = prepared.draws;
+    const auto& shadows = prepared.shadows;
+    const bool bloom = scene.lighting.w > 0;
+    const uint32_t imageIndex = frame_.imageIndex;
     using Usage = FrameGraph::Usage;
     FrameGraph graph(texturePool_);
 
@@ -40,12 +116,13 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     addShadows(shadows.localIsSpot ? "Spot shadows" : "Point shadows", shadows.local);
 
     // Buffer dependencies are synchronized inside the pass. The graph tracks images.
-    if (culling_.count)
+    if (culling_.active())
         graph
             .addPass("Culling",
                      [&]
                      {
-                         recordCulling(scene.viewProjection);
+                         culling_.record(frame_.command, frame_.resources.set,
+                                         scene.viewProjection);
                      })
             .sideEffect();
 
@@ -82,8 +159,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
 
     // MSAA resolve, transmission mip generation and resuming with LOAD stay inside Forward.
     constexpr auto readableColor = sampledColor | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    auto current = reflections_.current.image;
-    current.view = reflections_.current.attachment;
+    const auto current = history_.currentColor();
     const auto hdr = current.handle
                          ? graph.importTexture("HDR", current, Usage::Discard)
                          : graph.createTexture("HDR", {sceneExtent_, hdrFormat, readableColor});
@@ -123,13 +199,14 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
             .addPass("Picking",
                      [&, pickDepth]
                      {
-                         recordPicking(draws, graph.image(ids).view, graph.image(pickDepth).view);
+                         picking_.record(frame_.command, geometry_, sceneExtent_, draws,
+                                         graph.image(ids).view, graph.image(pickDepth).view);
                      })
             .write(ids)
             .write(pickDepth, Usage::DepthAttachment);
     }
 
-    if (meterExposure)
+    if (prepared.meterExposure)
         graph
             .addPass("Metering",
                      [&]
@@ -142,7 +219,7 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
     FrameGraph::Texture glow;
     if (bloom)
         glow = addFilter(graph, "Bloom", pipelines_.bloomFilter, hdr, hdrFormat, clampSampler_,
-                         {0, 0, settings.bloomThreshold, 1});
+                         {0, 0, settings_.bloomThreshold, 1});
 
     const auto output =
         graph.importTexture("Swapchain", {swapchain_.images[imageIndex]}, Usage::Discard);
@@ -162,28 +239,56 @@ void Renderer::recordFrame(uint32_t imageIndex, const RenderQueue& draws, VkRect
             .addPass("Readback",
                      [&]
                      {
-                         recordPickCopy(graph.image(ids).handle,
-                                        {draws.pickPixel->x, draws.pickPixel->y});
+                         picking_.readback(frame_.command, graph.image(ids).handle,
+                                           {draws.pickPixel->x, draws.pickPixel->y});
                      })
             .read(ids, Usage::TransferSource)
             .sideEffect();
 
     graph.present(output);
     graph.compile();
-    profiler_.current.textures = texturePool_.stats();
+    frame_.profiler.current.textures = texturePool_.stats();
 
     // Metering and postprocessing share a set. Resolve all its views before either binds it.
     writeSampledImage(postprocessSet_, 0, graph.image(hdr).view, clampSampler_);
     writeSampledImage(postprocessSet_, 2, graph.image(bloom ? glow : hdr).view, clampSampler_);
     writeSampledImage(postprocessSet_, 3, graph.image(ids).view, VK_NULL_HANDLE);
     // Vulkan requires valid bindings even when the corresponding effect is disabled.
-    const auto fallback = brdfLut_.view;
+    const auto fallback = environment_.brdfLut.view;
     writeSampledImage(screenSet_, 0, ssao ? graph.image(ao).view : fallback, clampSampler_);
     writeSampledImage(screenSet_, 1, ssr ? graph.image(cameraDepth).view : fallback,
                       shadowSampler_);
     writeSampledImage(screenSet_, 2, ssr ? graph.image(surface).view : fallback, clampSampler_);
     writeSampledImage(screenSet_, 3, ssr ? graph.image(reflection).view : fallback, clampSampler_);
 
-    graph.execute(commandBuffer_, profiler_);
-    checkVk(vkEndCommandBuffer(commandBuffer_), "End command buffer");
+    graph.execute(frame_.command, frame_.profiler);
+}
+
+void RenderPipeline::destroy()
+{
+    pipelines_.destroy();
+    culling_.destroy(context_.device);
+    picking_.destroy(context_.allocator);
+    vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
+    vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
+    context_.allocator.destroyBuffer(exposureReadback_);
+    samplers_.destroy();
+    vkDestroySampler(context_.device, shadowSampler_, nullptr);
+    for (auto view : shadowLayers_)
+        vkDestroyImageView(context_.device, view, nullptr);
+    context_.destroyImage(shadowMap_);
+    for (auto view : pointShadowFaces_)
+        vkDestroyImageView(context_.device, view, nullptr);
+    context_.destroyImage(pointShadowMap_);
+    context_.destroyImage(spotShadowMap_);
+
+    vkDestroySampler(context_.device, clampSampler_, nullptr);
+    vkDestroySampler(context_.device, linearMipSampler_, nullptr);
+    context_.destroyImage(colorLut_);
+    destroyRenderTargets();
+}
+
+void RenderPipeline::createPipeline(PipelineType type)
+{
+    pipelines_.create(type, swapchain_.format, depthFormat_, sceneSamples_);
 }

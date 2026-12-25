@@ -1,6 +1,6 @@
-#include "GpuTextureCache.h"
+#include "GpuTexture.h"
 #include "Assets/Processing/TextureLoader.h"
-#include "Renderer/Vulkan/TextureUploadBatch.h"
+#include "Renderer/Vulkan/VulkanTextureUpload.h"
 #include <algorithm>
 #include <bit>
 

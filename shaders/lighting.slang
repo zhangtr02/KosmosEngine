@@ -2,7 +2,7 @@
 
 #include "brdf.slang"
 #include "material.slang"
-#include "screenSpace.slang"
+#include "screen_space.slang"
 
 [[vk::binding(1, 3)]] Sampler2D cameraDepth;
 [[vk::binding(2, 3)]] Sampler2D normalRoughness;

@@ -1,16 +1,19 @@
-#include "Renderer/Renderer.h"
+#include "PickingPass.h"
+#include "GeometryPass.h"
+#include "Renderer/Frame/FrameContext.h"
 #include <cstring>
+#include <utility>
 
-void Renderer::preparePicking(const RenderQueue& draws)
+void PickingPass::prepare(VulkanAllocator& allocator, const RenderQueue& draws)
 {
-    if (!pipelines_.pickingPipelines.front())
-        createPipeline(PipelineType::Picking);
-    if (draws.pickPixel && !pickReadback_.handle)
-        pickReadback_ = context_.allocator.createBuffer(
-            sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferMemory::Readback);
+    reset();
+    if (draws.pickPixel && !readback_.handle)
+        readback_ = allocator.createBuffer(sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                           BufferMemory::Readback);
 }
 
-void Renderer::recordPicking(const RenderQueue& draws, VkImageView idsView, VkImageView depthView)
+void PickingPass::record(VkCommandBuffer command, const GeometryPass& geometry, VkExtent2D extent,
+                         const RenderQueue& draws, VkImageView idsView, VkImageView depthView) const
 {
     // Single-sample visibility, independent of the scene's MSAA and depth buffer.
     VkRenderingAttachmentInfo ids{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -25,37 +28,37 @@ void Renderer::recordPicking(const RenderQueue& draws, VkImageView idsView, VkIm
     depth.clearValue.depthStencil.depth = 0.0f;
     depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    rendering.renderArea.extent = sceneExtent_;
+    rendering.renderArea.extent = extent;
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &ids;
     rendering.pDepthAttachment = &depth;
-    const VkViewport viewport{0, 0, float(sceneExtent_.width), float(sceneExtent_.height), 0, 1};
-    vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
+    const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
+    vkCmdSetViewport(command, 0, 1, &viewport);
     // Without an outline only the clicked pixel needs rasterization.
     if (!draws.selectedId && draws.pickPixel)
     {
         rendering.renderArea = {{draws.pickPixel->x, draws.pickPixel->y}, {1, 1}};
     }
-    vkCmdSetScissor(commandBuffer_, 0, 1, &rendering.renderArea);
-    vkCmdBeginRendering(commandBuffer_, &rendering);
-    recordGeometry(draws.opaque, PipelineType::Picking);
-    recordGeometry(draws.transmissive, PipelineType::Picking);
-    recordGeometry(draws.blended, PipelineType::Picking);
-    vkCmdEndRendering(commandBuffer_);
+    vkCmdSetScissor(command, 0, 1, &rendering.renderArea);
+    vkCmdBeginRendering(command, &rendering);
+    geometry.record(draws.opaque, PipelineType::Picking);
+    geometry.record(draws.transmissive, PipelineType::Picking);
+    geometry.record(draws.blended, PipelineType::Picking);
+    vkCmdEndRendering(command);
 }
 
-void Renderer::recordPickCopy(VkImage ids, VkOffset2D pixel)
+void PickingPass::readback(VkCommandBuffer command, VkImage ids, VkOffset2D pixel)
 {
     VkBufferImageCopy copy{};
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.imageOffset = {pixel.x, pixel.y, 0};
     copy.imageExtent = {1, 1, 1};
-    vkCmdCopyImageToBuffer(commandBuffer_, ids, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           pickReadback_.handle, 1, &copy);
+    vkCmdCopyImageToBuffer(command, ids, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.handle, 1,
+                           &copy);
 
     VkBufferMemoryBarrier2 buffer{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
-    buffer.buffer = pickReadback_.handle;
+    buffer.buffer = readback_.handle;
     buffer.size = sizeof(uint32_t);
     buffer.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     buffer.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -65,17 +68,17 @@ void Renderer::recordPickCopy(VkImage ids, VkOffset2D pixel)
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.bufferMemoryBarrierCount = 1;
     dependency.pBufferMemoryBarriers = &buffer;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    vkCmdPipelineBarrier2(command, &dependency);
+    pending_ = true;
 }
 
-std::optional<uint32_t> Renderer::takePickResult()
+std::optional<uint32_t> PickingPass::takeResult(const FrameContext& frame)
 {
-    if (!std::exchange(pickPending_, false))
+    if (!std::exchange(pending_, false))
         return {};
     // The editor consumes the result before mutating the next frame's scene.
-    checkVk(vkWaitForFences(context_.device, 1, &frameFence_, VK_TRUE, UINT64_MAX),
-            "Wait for picking");
+    frame.wait();
     uint32_t id;
-    std::memcpy(&id, pickReadback_.mapped, sizeof(id));
+    std::memcpy(&id, readback_.mapped, sizeof(id));
     return id;
 }

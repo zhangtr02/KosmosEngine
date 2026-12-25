@@ -1,8 +1,25 @@
-#include "TextureUploadBatch.h"
 #include "VulkanContext.h"
+#include "VulkanTextureUpload.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
+
+UploadCommands::UploadCommands(const VulkanContext& context) : UploadCommands(context.device)
+{
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags =
+        VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    poolInfo.queueFamilyIndex = context.graphicsFamily;
+    checkVk(vkCreateCommandPool(device, &poolInfo, nullptr, &pool), "Create model upload pool");
+    VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    allocate.commandPool = pool;
+    allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocate.commandBufferCount = 1;
+    checkVk(vkAllocateCommandBuffers(device, &allocate, &command),
+            "Allocate model upload commands");
+    const VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    checkVk(vkCreateFence(device, &fenceInfo, nullptr, &fence), "Create model upload fence");
+}
 
 UploadCommands::~UploadCommands()
 {

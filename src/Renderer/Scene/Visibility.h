@@ -3,7 +3,6 @@
 #include "Assets/ImportedModel.h"
 #include "Math/Plane.h"
 #include "RenderScene.h"
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -63,35 +62,7 @@ struct Renderable
     bool castsShadow() const { return !blend && !transmission; }
 };
 
-struct DrawItem
-{
-    const Renderable* renderable;
-    float viewDepth{};
-    // Only batch heads need counts. A single indirect draw still has count 1.
-    uint32_t forwardCount{}, depthCount{};
-    uint32_t firstCommand{};
-    // Nonzero offsets point to a GPU count followed by the packed commands.
-    uint32_t forwardCompact{}, depthCompact{};
-};
-
-struct RenderQueue
-{
-    uint32_t culled = 0;
-    uint32_t commandCount = 0;
-    bool hasBindless = false;
-    std::vector<DrawItem> opaque;
-    std::vector<DrawItem> transmissive;
-    std::vector<DrawItem> blended;
-    bool needsTransmissionBackground = false;
-    uint32_t selectedId = 0;
-    std::optional<glm::ivec2> pickPixel;
-
-    bool needsPicking() const { return selectedId != 0 || pickPixel.has_value(); }
-    void batchOpaque(bool surface);
-};
-
 // Keep both the instances and renderables alive through command recording.
 std::vector<Renderable> prepareRenderables(std::span<const PreparedInstance> instances,
                                            const glm::mat4& clip, uint32_t gpuLimit,
                                            JobSystem& jobs);
-RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm::mat4& view);

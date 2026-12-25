@@ -1,8 +1,57 @@
 #include "Engine.h"
-#include "RenderSceneBuilder.h"
+#include "Renderer/Scene/RenderScene.h"
 #include "Scene/Systems/CameraSystem.h"
+#include "TransformInterpolation.h"
 #include <GLFW/glfw3.h>
 #include <utility>
+
+namespace
+{
+PunctualLight lightParameters(const LightComponent& light)
+{
+    const bool spot = light.type == LightComponent::Type::Spot;
+    return {.node = noParentNode,
+            .type = spot ? PunctualLightType::Spot : PunctualLightType::Point,
+            .color = light.color,
+            .intensity = light.intensity,
+            .range = light.range,
+            .coneCosines =
+                spot ? glm::cos(glm::radians(glm::vec2(light.innerAngle, light.outerAngle)))
+                     : glm::vec2(0.0f),
+            .castsShadows = light.castsShadows};
+}
+
+RenderScene collectRenderScene(const Scene& scene, const RenderTransforms& transforms,
+                               Entity selected)
+{
+    RenderScene result;
+    const auto& models = scene.components<ModelComponent>();
+    const auto& lights = scene.components<LightComponent>();
+    result.models.reserve(models.size());
+    result.lights.reserve(lights.size());
+    // Merge in entity order so imported and independent lights retain their original priority.
+    auto light = lights.begin();
+    const auto appendLight = [&]
+    {
+        result.lights.push_back({lightParameters(light->second), transforms.world(light->first)});
+        ++light;
+    };
+    for (const auto& [entity, model] : models)
+    {
+        while (light != lights.end() && light->first < entity)
+            appendLight();
+        const auto& instance =
+            result.models.emplace_back(model.asset(), entity.id, transforms.world(entity),
+                                       entity == selected, model.pose(), model.materialVariant);
+        for (const auto& source : model.asset().scene->lights)
+            if (instance.nodeVisible(source.node))
+                result.lights.push_back({source, instance.nodeTransform(source.node)});
+    }
+    while (light != lights.end())
+        appendLight();
+    return result;
+}
+} // namespace
 
 Engine::Engine(GLFWwindow* window, JobSystem::Config jobConfig)
     : jobs_(jobConfig), renderer_(window, jobs_), shapes_(jobs_),
@@ -101,8 +150,8 @@ void Engine::render(const CameraView& camera, VkRect2D viewport, Entity selected
     const auto transforms =
         play_ ? play_->renderTransforms() : RenderTransforms{scene.transforms()};
     const double start = glfwGetTime();
-    const auto input = buildRenderScene(scene, transforms, selected);
+    const auto renderScene = collectRenderScene(scene, transforms, selected);
     sceneUpdate_.timings.extractionMs = (glfwGetTime() - start) * 1000.0;
-    renderer_.draw(input, scene.rendering, camera, viewport, overlay, pickPixel,
+    renderer_.draw(renderScene, scene.rendering, camera, viewport, overlay, pickPixel,
                    std::exchange(sceneUpdate_.timings, {}));
 }

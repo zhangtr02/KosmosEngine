@@ -1,4 +1,7 @@
-#include "Renderer/Renderer.h"
+#include "GpuCulling.h"
+#include "Renderer/Frame/FrameResources.h"
+#include "Renderer/Profiling/FrameProfiler.h"
+#include "Renderer/Scene/RenderQueue.h"
 #include "Renderer/ShaderTypes.h"
 
 #include <algorithm>
@@ -20,26 +23,26 @@ struct CompactBatch
 static_assert(sizeof(CompactBatch) == 12);
 } // namespace
 
-void Renderer::prepareCulling(RenderQueue& draws, bool hasDepth)
+void GpuCulling::prepare(VulkanContext& context, FrameResources& resources,
+                         VkDescriptorSetLayout frameLayout, RenderQueue& draws, bool hasDepth)
 {
-    auto& gpu = culling_;
-    gpu.count = draws.commandCount;
-    gpu.batchCount = 0;
+    count_ = draws.commandCount;
+    batchCount_ = 0;
 
     // Direct and indirect draws share a vertex shader, so binding 5 must always be valid.
-    auto* inputs = static_cast<GpuDraw*>(frame_.mappedData(
-        FrameBinding::Draws, std::max(1u, gpu.count) * sizeof(GpuDraw), gpu.count != 0));
+    auto* inputs = static_cast<GpuDraw*>(resources.mappedData(
+        FrameBinding::Draws, std::max(1u, count_) * sizeof(GpuDraw), count_ != 0));
     if (!inputs)
         return;
 
     // Prefix of the buffer holds the original commands. Append disjoint output
     // ranges so different Forward and Depth boundaries cannot overwrite each other.
-    uint32_t slots = gpu.count;
+    uint32_t slots = count_;
     std::vector<CompactBatch> batches;
     const auto compact = [&](uint32_t first, uint32_t count) -> uint32_t
     {
-        if (count < minBatchSize || count > context_.maxIndirectDraws ||
-            batches.size() >= context_.maxCompactBatches)
+        if (count < minBatchSize || count > context.maxIndirectDraws ||
+            batches.size() >= context.maxCompactBatches)
             return 0;
         const auto output = slots;
         slots += 1 + count; // Count stored in the first word of the header slot.
@@ -71,44 +74,43 @@ void Renderer::prepareCulling(RenderQueue& draws, bool hasDepth)
                                      primitive.materialIndex,
                                      draw.instance->objectId};
     }
-    gpu.batchCount = static_cast<uint32_t>(batches.size());
-    if (gpu.batchCount)
+    batchCount_ = static_cast<uint32_t>(batches.size());
+    if (batchCount_)
     {
         auto* mapped = static_cast<CompactBatch*>(
-            frame_.mappedData(FrameBinding::Batches, batches.size() * sizeof(CompactBatch)));
+            resources.mappedData(FrameBinding::Batches, batches.size() * sizeof(CompactBatch)));
         std::ranges::copy(batches, mapped);
     }
-    frame_.ensureCommands(slots * sizeof(VkDrawIndexedIndirectCommand));
-    const uint32_t groups = (gpu.count + 63) / 64;
+    resources.ensureCommands(slots * sizeof(VkDrawIndexedIndirectCommand));
+    const uint32_t groups = (count_ + 63) / 64;
     auto* stats = static_cast<const glm::uvec2*>(
-        frame_.mappedData(FrameBinding::Stats, groups * sizeof(glm::uvec2)));
-    gpu.groups = {stats, groups};
-    if (!gpu.pipeline)
+        resources.mappedData(FrameBinding::Stats, groups * sizeof(glm::uvec2)));
+    groups_ = {stats, groups};
+    if (!pipeline_)
     {
         const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(CullParams)};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layout.setLayoutCount = 1;
-        layout.pSetLayouts = &pipelines_.frameLayout;
+        layout.pSetLayouts = &frameLayout;
         layout.pushConstantRangeCount = 1;
         layout.pPushConstantRanges = &push;
-        checkVk(vkCreatePipelineLayout(context_.device, &layout, nullptr, &gpu.layout),
+        checkVk(vkCreatePipelineLayout(context.device, &layout, nullptr, &layout_),
                 "Create culling pipeline layout");
-        gpu.pipeline = context_.createComputePipeline(gpu.layout, "culling.compute.spv");
+        pipeline_ = context.createComputePipeline(layout_, "culling.compute.spv");
     }
-    if (gpu.batchCount && !gpu.compactPipeline)
-        gpu.compactPipeline = context_.createComputePipeline(gpu.layout, "compact.compute.spv");
+    if (batchCount_ && !compactPipeline_)
+        compactPipeline_ = context.createComputePipeline(layout_, "compact.compute.spv");
 }
 
-void Renderer::recordCulling(const glm::mat4& viewProjection)
+void GpuCulling::record(VkCommandBuffer command, VkDescriptorSet frameSet,
+                        const glm::mat4& viewProjection) const
 {
-    const auto& gpu = culling_;
-    const CullParams params{viewProjection, gpu.count};
-    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, gpu.pipeline);
-    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, gpu.layout, 0, 1,
-                            &frame_.set, 0, nullptr);
-    vkCmdPushConstants(commandBuffer_, gpu.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params),
-                       &params);
-    vkCmdDispatch(commandBuffer_, static_cast<uint32_t>(gpu.groups.size()), 1, 1);
+    const CullParams params{viewProjection, count_};
+    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &frameSet, 0,
+                            nullptr);
+    vkCmdPushConstants(command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+    vkCmdDispatch(command, static_cast<uint32_t>(groups_.size()), 1, 1);
 
     VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
     barrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -116,33 +118,38 @@ void Renderer::recordCulling(const glm::mat4& viewProjection)
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.memoryBarrierCount = 1;
     dependency.pMemoryBarriers = &barrier;
-    if (gpu.batchCount)
+    if (batchCount_)
     {
         barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         barrier.dstAccessMask =
             VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-        vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, gpu.compactPipeline);
-        vkCmdDispatch(commandBuffer_, gpu.batchCount, 1, 1);
+        vkCmdPipelineBarrier2(command, &dependency);
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, compactPipeline_);
+        vkCmdDispatch(command, batchCount_, 1, 1);
     }
     barrier.dstStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
     barrier.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_HOST_READ_BIT;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    vkCmdPipelineBarrier2(command, &dependency);
 }
 
-void Renderer::collectCulling()
+void GpuCulling::collect(FrameProfile& profile)
 {
     // Only the profiler reads the results, after the existing frame fence.
-    auto& gpu = culling_;
-    if (gpu.groups.empty())
+    if (groups_.empty())
         return;
-    auto& profile = profiler_.current;
-    for (const auto& group : gpu.groups)
+    for (const auto& group : groups_)
     {
         profile.visible -= group.x;
         profile.culled += group.x;
         profile.triangles += group.y;
     }
-    gpu.groups = {};
-    gpu.count = 0;
+    groups_ = {};
+    count_ = 0;
+}
+
+void GpuCulling::destroy(VkDevice device)
+{
+    vkDestroyPipeline(device, pipeline_, nullptr);
+    vkDestroyPipeline(device, compactPipeline_, nullptr);
+    vkDestroyPipelineLayout(device, layout_, nullptr);
 }

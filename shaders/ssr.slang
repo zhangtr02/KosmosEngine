@@ -1,6 +1,6 @@
 #include "fullscreen.slang"
 #include "scene.slang"
-#include "screenSpace.slang"
+#include "screen_space.slang"
 
 [[vk::binding(0, 0)]] Sampler2D cameraDepth;
 [[vk::binding(2, 0)]] Sampler2D normalRoughness;

@@ -1,5 +1,5 @@
 #include "GpuMaterials.h"
-#include "GpuSamplerCache.h"
+#include "GpuSampler.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
 #include <map>

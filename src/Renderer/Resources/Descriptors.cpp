@@ -1,9 +1,9 @@
 #include "Renderer/Lighting/SphericalHarmonics.h"
-#include "Renderer/Renderer.h"
+#include "Renderer/RenderPipeline.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
 
-void Renderer::createDescriptors()
+void RenderPipeline::createDescriptors()
 {
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
@@ -17,7 +17,6 @@ void Renderer::createDescriptors()
     sampler.maxLod = VK_LOD_CLAMP_NONE;
     checkVk(vkCreateSampler(context_.device, &sampler, nullptr, &linearMipSampler_),
             "Create linear mip sampler");
-    frame_.initialize();
     std::array<VkDescriptorSetLayoutBinding, materialBindingCount> bindings{{
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
@@ -102,7 +101,8 @@ void Renderer::createDescriptors()
         {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
         {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
     }};
-    layout.bindingCount = supportsGpuDriven() ? 8u + (context_.maxCompactBatches != 0) : 5u;
+    layout.bindingCount =
+        context_.supportsGpuDriven() ? 8u + (context_.maxCompactBatches != 0) : 5u;
     layout.pBindings = frameBindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &pipelines_.frameLayout),
             "Create frame layout");
@@ -122,14 +122,14 @@ void Renderer::createDescriptors()
     allocate.descriptorPool = descriptorPool_;
     allocate.descriptorSetCount = 1;
     allocate.pSetLayouts = &pipelines_.frameLayout;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &frame_.set),
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &frame_.resources.set),
             "Allocate frame set");
     allocate.pSetLayouts = &pipelines_.postprocessDescriptorLayout;
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &postprocessSet_),
             "Allocate postprocess set");
     allocate.pSetLayouts = &pipelines_.ssrDescriptorLayout;
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &ssrSet_), "Allocate SSR set");
-    const VkDescriptorBufferInfo buffer{frame_.scene.handle, 0, sizeof(GpuScene)};
+    const VkDescriptorBufferInfo buffer{frame_.resources.scene.handle, 0, sizeof(GpuScene)};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstBinding = 1;
     write.descriptorCount = 1;
@@ -159,11 +159,11 @@ void Renderer::createDescriptors()
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &screenSet_),
             "Allocate screen set");
     // Opaque draws share the transmission shader and need a valid fallback descriptor.
-    writeSampledImage(transmissionSets_[0], 0, prefilteredEnvironment_.view, linearMipSampler_);
+    writeSampledImage(transmissionSets_[0], 0, environment_.prefiltered.view, linearMipSampler_);
 }
 
-void Renderer::writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
-                                 VkSampler sampler)
+void RenderPipeline::writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
+                                       VkSampler sampler)
 {
     const VkDescriptorImageInfo image{sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -176,23 +176,25 @@ void Renderer::writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageV
     vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
 }
 
-void Renderer::createModelDescriptors(GpuModel& model, const ModelScene& scene,
-                                      const UploadCommands& upload)
+void RenderPipeline::createModelDescriptors(GpuModel& model, const ModelScene& scene,
+                                            const UploadCommands& upload)
 {
-    const VkDescriptorBufferInfo buffer{frame_.scene.handle, 0, sizeof(GpuScene)};
-    const VkDescriptorBufferInfo geometry{model.geometry->data.handle ? model.geometry->data.handle
-                                                                      : frame_.emptyGeometry.handle,
+    const VkDescriptorBufferInfo buffer{frame_.resources.scene.handle, 0, sizeof(GpuScene)};
+    const VkDescriptorBufferInfo geometry{model.geometry->data.handle
+                                              ? model.geometry->data.handle
+                                              : frame_.resources.emptyGeometry.handle,
                                           0, VK_WHOLE_SIZE};
     const auto lightingView = model.environment.view;
-    const VkDescriptorBufferInfo irradiance{
-        lightingView ? model.irradiance.handle : irradiance_.handle, 0, sizeof(IrradianceSH)};
+    const VkDescriptorBufferInfo irradiance{lightingView ? model.irradiance.handle
+                                                         : environment_.irradiance.handle,
+                                            0, sizeof(IrradianceSH)};
     const VkDescriptorImageInfo prefiltered{
-        environmentSampler_, lightingView ? lightingView : prefilteredEnvironment_.view,
+        environment_.sampler, lightingView ? lightingView : environment_.prefiltered.view,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     const VkDescriptorImageInfo sheenEnvironment{
-        environmentSampler_, lightingView ? lightingView : prefilteredSheen_.view,
+        environment_.sampler, lightingView ? lightingView : environment_.sheen.view,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    const VkDescriptorImageInfo brdf{clampSampler_, brdfLut_.view,
+    const VkDescriptorImageInfo brdf{clampSampler_, environment_.brdfLut.view,
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     const VkDescriptorImageInfo shadow{shadowSampler_, shadowMap_.view,
                                        VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};

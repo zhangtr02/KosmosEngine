@@ -16,9 +16,10 @@ inline void checkVk(VkResult result, const char* operation)
         throw std::runtime_error(std::string(operation) + ": VkResult " + std::to_string(result));
 }
 
+struct VulkanContext;
 struct UploadCommands
 {
-    explicit UploadCommands(VkDevice gpu) : device(gpu) {}
+    explicit UploadCommands(const VulkanContext& context);
     UploadCommands(const UploadCommands&) = delete;
     UploadCommands& operator=(const UploadCommands&) = delete;
     VkDevice device;
@@ -26,6 +27,10 @@ struct UploadCommands
     VkCommandBuffer command{};
     VkFence fence{};
     ~UploadCommands();
+
+  private:
+    // Delegate first so the destructor also runs if Vulkan allocation fails.
+    explicit UploadCommands(VkDevice gpu) : device(gpu) {}
 };
 
 struct VulkanContext
@@ -40,6 +45,7 @@ struct VulkanContext
     VkDebugUtilsMessengerEXT messenger{};
     VkSurfaceKHR surface{};
     VkPhysicalDevice physicalDevice{};
+    bool supportsGpuDriven() const { return maxIndirectDraws != 0; }
     bool bcTextures{};
     bool bindless{};
     uint32_t maxCompactBatches{}; // Zero when GPU draw counts are unavailable.

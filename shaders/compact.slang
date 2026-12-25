@@ -1,4 +1,4 @@
-#include "gpuDraw.slang"
+#include "gpu_draw.slang"
 
 struct CompactBatch
 {

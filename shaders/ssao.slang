@@ -1,5 +1,5 @@
 #include "fullscreen.slang"
-#include "screenSpace.slang"
+#include "screen_space.slang"
 
 // First pass reads camera depth. The two blur passes read (visibility, view depth).
 [[vk::binding(0, 0)]] Sampler2D source;

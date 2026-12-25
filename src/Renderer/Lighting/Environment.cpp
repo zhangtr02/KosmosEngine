@@ -2,8 +2,9 @@
 #include "Assets/AssetPath.h"
 #include "Assets/Processing/TextureDecoder.h"
 #include "Core/ResourcePath.h"
-#include "Renderer/Renderer.h"
+#include "Renderer/PostProcess/Exposure.h"
 #include "Renderer/ShaderTypes.h"
+#include "Renderer/Vulkan/VulkanPipelines.h"
 #include "SphericalHarmonics.h"
 #include <bit>
 #include <cmath>
@@ -129,7 +130,7 @@ SceneLights prepareLights(GpuScene& scene, std::span<const LightInstance> instan
     return lights;
 }
 
-VulkanBuffer Renderer::createIrradianceBuffer(const IrradianceSH& sh)
+VulkanBuffer Environment::createIrradianceBuffer(const IrradianceSH& sh) const
 {
     auto buffer = context_.allocator.createBuffer(sizeof(sh), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                                   BufferMemory::Upload);
@@ -137,7 +138,7 @@ VulkanBuffer Renderer::createIrradianceBuffer(const IrradianceSH& sh)
     return buffer;
 }
 
-void Renderer::createEnvironment()
+void Environment::initialize(VkCommandBuffer command, SceneRenderSettings& defaults)
 {
     const auto path = executableDirectory() / "assets/environment.hdr";
     const auto load = [&](const float* rgba, VkExtent2D extent)
@@ -145,8 +146,8 @@ void Renderer::createEnvironment()
         constexpr VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;
         const VkDeviceSize bytes = VkDeviceSize(extent.width) * extent.height * 4 * sizeof(float);
         const auto sh = IrradianceSH::project(rgba, extent.width, extent.height);
-        environment_ = context_.uploadImage(rgba, extent, format, bytes,
-                                            std::bit_width(extent.width), commandBuffer_);
+        panorama_ = context_.uploadImage(rgba, extent, format, bytes, std::bit_width(extent.width),
+                                         command);
         return sh;
     };
     IrradianceSH sh;
@@ -168,33 +169,33 @@ void Renderer::createEnvironment()
         sh = load(pixels.data(), extent);
     }
 
-    irradiance_ = createIrradianceBuffer(sh);
+    irradiance = createIrradianceBuffer(sh);
     // As in Filament Viewer, estimate sunlight once from the unrotated environment.
     if (const auto sun = sh.estimateSun())
     {
-        sceneDefaults_.sunDirection = sun->direction;
-        sceneDefaults_.sunColor = sun->color;
-        sceneDefaults_.sunIntensity = sun->intensity * sceneDefaults_.environmentIntensity;
+        defaults.sunDirection = sun->direction;
+        defaults.sunColor = sun->color;
+        defaults.sunIntensity = sun->intensity * defaults.environmentIntensity;
     }
 
-    VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
-    sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    sampler.maxLod = VK_LOD_CLAMP_NONE;
-    sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    checkVk(vkCreateSampler(context_.device, &sampler, nullptr, &environmentSampler_),
+    VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    info.magFilter = info.minFilter = VK_FILTER_LINEAR;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    info.maxLod = VK_LOD_CLAMP_NONE;
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    checkVk(vkCreateSampler(context_.device, &info, nullptr, &sampler),
             "Create environment sampler");
 
     // Stop at 16x8: even rough reflections retain directional lighting.
-    prefilteredEnvironment_ = precomputeEnvironment("ibl_prefilter.compute.spv", {256, 128}, 5);
-    prefilteredSheen_ = precomputeEnvironment("ibl_prefilter.compute.spv", {128, 64}, 5, true);
-    brdfLut_ = precomputeEnvironment("brdf_lut.compute.spv", {256, 256});
-    context_.destroyImage(environment_); // Only the filtered lighting maps are needed for drawing.
+    prefiltered = precompute(command, "ibl_prefilter.compute.spv", {256, 128}, 5);
+    sheen = precompute(command, "ibl_prefilter.compute.spv", {128, 64}, 5, true);
+    brdfLut = precompute(command, "brdf_lut.compute.spv", {256, 256});
+    context_.destroyImage(panorama_); // Only the filtered lighting maps are needed for drawing.
 }
 
-VulkanImage Renderer::precomputeEnvironment(const char* shaderFilename, VkExtent2D extent,
-                                            uint32_t mipLevels, bool sheen)
+VulkanImage Environment::precompute(VkCommandBuffer command, const char* shaderFilename,
+                                    VkExtent2D extent, uint32_t mipLevels, bool forSheen)
 {
     struct Parameters
     {
@@ -257,7 +258,7 @@ VulkanImage Renderer::precomputeEnvironment(const char* shaderFilename, VkExtent
         std::vector<VkDescriptorSet> descriptors(mipLevels);
         checkVk(vkAllocateDescriptorSets(context_.device, &allocate, descriptors.data()),
                 "Allocate precompute sets");
-        const VkDescriptorImageInfo input{environmentSampler_, environment_.view,
+        const VkDescriptorImageInfo input{sampler, panorama_.view,
                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         for (uint32_t level = 0; level < mipLevels; ++level)
         {
@@ -298,7 +299,7 @@ VulkanImage Renderer::precomputeEnvironment(const char* shaderFilename, VkExtent
             "Create precompute pipeline layout");
         pipeline = context_.createComputePipeline(pipelineLayout, shaderFilename);
 
-        context_.beginUpload(commandBuffer_);
+        context_.beginUpload(command);
         VkImageMemoryBarrier2 source{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         source.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         source.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
@@ -306,7 +307,7 @@ VulkanImage Renderer::precomputeEnvironment(const char* shaderFilename, VkExtent
         source.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
         source.oldLayout = source.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         source.srcQueueFamilyIndex = source.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        source.image = environment_.handle;
+        source.image = panorama_.handle;
         source.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, 1};
         VkImageMemoryBarrier2 destination = source;
         destination.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
@@ -320,18 +321,18 @@ VulkanImage Renderer::precomputeEnvironment(const char* shaderFilename, VkExtent
         VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         dependency.imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size());
         dependency.pImageMemoryBarriers = barriers.data();
-        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-        vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        vkCmdPipelineBarrier2(command, &dependency);
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         for (uint32_t level = 0; level < mipLevels; ++level)
         {
             // Inverse of Filament's normalized LOD = roughness * (2 - roughness).
             const float lod = mipLevels > 1 ? float(level) / float(mipLevels - 1) : 0.0f;
-            const Parameters parameters{1.0f - std::sqrt(1.0f - lod), sheen ? 1u : 0u};
-            vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout,
-                                    0, 1, &descriptors[level], 0, nullptr);
-            vkCmdPushConstants(commandBuffer_, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+            const Parameters parameters{1.0f - std::sqrt(1.0f - lod), forSheen ? 1u : 0u};
+            vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1,
+                                    &descriptors[level], 0, nullptr);
+            vkCmdPushConstants(command, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                sizeof(parameters), &parameters);
-            vkCmdDispatch(commandBuffer_, (std::max(extent.width >> level, 1u) + 7) / 8,
+            vkCmdDispatch(command, (std::max(extent.width >> level, 1u) + 7) / 8,
                           (std::max(extent.height >> level, 1u) + 7) / 8, 1);
         }
         destination.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -342,8 +343,8 @@ VulkanImage Renderer::precomputeEnvironment(const char* shaderFilename, VkExtent
         destination.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         dependency.imageMemoryBarrierCount = 1;
         dependency.pImageMemoryBarriers = &destination;
-        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-        context_.endUpload(commandBuffer_);
+        vkCmdPipelineBarrier2(command, &dependency);
+        context_.endUpload(command);
     }
     catch (...)
     {
@@ -355,4 +356,14 @@ VulkanImage Renderer::precomputeEnvironment(const char* shaderFilename, VkExtent
     std::cout << shaderFilename << ": " << extent.width << 'x' << extent.height << ", " << mipLevels
               << " mip(s)\n";
     return image;
+}
+
+void Environment::destroy()
+{
+    vkDestroySampler(context_.device, sampler, nullptr);
+    context_.destroyImage(panorama_);
+    context_.allocator.destroyBuffer(irradiance);
+    context_.destroyImage(prefiltered);
+    context_.destroyImage(sheen);
+    context_.destroyImage(brdfLut);
 }

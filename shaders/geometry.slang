@@ -1,5 +1,5 @@
 #pragma once
-#include "gpuDraw.slang"
+#include "gpu_draw.slang"
 
 [[vk::binding(13, 0)]] StructuredBuffer<float4> geometryData;
 #ifndef DIRECT_ONLY

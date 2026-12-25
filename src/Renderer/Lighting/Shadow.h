@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Core/SceneRenderSettings.h"
-#include "Renderer/RenderQueue.h"
-#include "Renderer/RenderView.h"
+#include "Renderer/Scene/RenderQueue.h"
+#include "Renderer/Scene/RenderView.h"
 #include "Renderer/RendererSettings.h"
 #include <vector>
 

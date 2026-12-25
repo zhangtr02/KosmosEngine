@@ -3,7 +3,7 @@
 #include "Core/SceneTimings.h"
 #include "Renderer/FrameGraph/TexturePool.h"
 #include "Renderer/Resources/GpuGeometry.h"
-#include "Renderer/Resources/GpuTextureCache.h"
+#include "Renderer/Resources/GpuTexture.h"
 #include <array>
 #include <cstdint>
 #include <vulkan/vulkan.h>

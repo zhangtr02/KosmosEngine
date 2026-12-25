@@ -1,9 +1,9 @@
-#include "Renderer/Renderer.h"
+#include "Renderer/RenderPipeline.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
 #include <bit>
 
-void Renderer::recordTransmissionBackground(VkImage hdr)
+void RenderPipeline::recordTransmissionBackground(VkImage hdr)
 {
     const uint32_t mipLevels = std::bit_width(std::max(sceneExtent_.width, sceneExtent_.height));
     if (!transmissionBackground_.handle)
@@ -38,12 +38,12 @@ void Renderer::recordTransmissionBackground(VkImage hdr)
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = static_cast<uint32_t>(copyBarriers.size());
     dependency.pImageMemoryBarriers = copyBarriers.data();
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    vkCmdPipelineBarrier2(frame_.command, &dependency);
     const VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     const VkImageCopy copy{layer, {}, layer, {}, {sceneExtent_.width, sceneExtent_.height, 1}};
-    vkCmdCopyImage(commandBuffer_, hdr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+    vkCmdCopyImage(frame_.command, hdr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                    transmissionBackground_.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-    context_.generateMipmaps(transmissionBackground_, sceneExtent_, 1, mipLevels, commandBuffer_);
+    context_.generateMipmaps(transmissionBackground_, sceneExtent_, 1, mipLevels, frame_.command);
 
     source.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     source.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
@@ -53,11 +53,11 @@ void Renderer::recordTransmissionBackground(VkImage hdr)
     std::swap(source.oldLayout, source.newLayout);
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &source;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    vkCmdPipelineBarrier2(frame_.command, &dependency);
 }
 
-void Renderer::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
-                             VkImageView depthView, VkImageView msaaView)
+void RenderPipeline::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
+                                   VkImageView depthView, VkImageView msaaView)
 {
     const bool hasTransmission = draws.needsTransmissionBackground;
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -87,21 +87,21 @@ void Renderer::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &color;
     rendering.pDepthAttachment = &depth;
-    vkCmdBeginRendering(commandBuffer_, &rendering);
+    vkCmdBeginRendering(frame_.command, &rendering);
     const VkViewport viewport{
         0.0f, 0.0f, static_cast<float>(sceneExtent_.width), static_cast<float>(sceneExtent_.height),
         0.0f, 1.0f};
     const VkRect2D scissor{{0, 0}, sceneExtent_};
-    vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
-    vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
+    vkCmdSetViewport(frame_.command, 0, 1, &viewport);
+    vkCmdSetScissor(frame_.command, 0, 1, &scissor);
     // Bind valid fallback textures even when a shader branch skips sampling.
     const std::array screenSets{transmissionSets_[0], screenSet_};
-    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipelines_.geometryLayout, 2, 2, screenSets.data(), 0, nullptr);
-    recordGeometry(draws.opaque, PipelineType::Mesh);
+    geometry_.record(draws.opaque, PipelineType::Mesh);
     if (hasTransmission)
     {
-        vkCmdEndRendering(commandBuffer_);
+        vkCmdEndRendering(frame_.command);
         recordTransmissionBackground(hdr.handle);
 
         // Preserve the per-sample color and depth when reopening the HDR pass.
@@ -117,16 +117,16 @@ void Renderer::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
         VkDependencyInfo resumeRendering{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         resumeRendering.memoryBarrierCount = 1;
         resumeRendering.pMemoryBarriers = &resume;
-        vkCmdPipelineBarrier2(commandBuffer_, &resumeRendering);
+        vkCmdPipelineBarrier2(frame_.command, &resumeRendering);
         color.loadOp = depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         if (sceneSamples_ != VK_SAMPLE_COUNT_1_BIT)
             color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        vkCmdBeginRendering(commandBuffer_, &rendering);
-        vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        vkCmdBeginRendering(frame_.command, &rendering);
+        vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 pipelines_.geometryLayout, 2, 1, &transmissionSets_[1], 0, nullptr);
-        recordGeometry(draws.transmissive, PipelineType::Mesh);
+        geometry_.record(draws.transmissive, PipelineType::Mesh);
     }
-    recordGeometry(draws.blended, PipelineType::Transparent);
-    vkCmdEndRendering(commandBuffer_);
+    geometry_.record(draws.blended, PipelineType::Transparent);
+    vkCmdEndRendering(frame_.command);
 }

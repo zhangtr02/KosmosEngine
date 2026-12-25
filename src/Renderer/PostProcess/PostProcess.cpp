@@ -1,5 +1,5 @@
 #include "Renderer/PostProcess/ColorGrading.h"
-#include "Renderer/Renderer.h"
+#include "Renderer/RenderPipeline.h"
 #include "Renderer/ShaderTypes.h"
 #include <GLFW/glfw3.h>
 #include <cstring>
@@ -9,7 +9,7 @@ constexpr uint32_t meteringGroups = 512;
 constexpr size_t exposureReadbackBytes = meteringGroups * sizeof(glm::vec2);
 } // namespace
 
-void Renderer::updateColorLut(const WhiteBalance& balance)
+void RenderPipeline::updateColorLut(const WhiteBalance& balance)
 {
     if (colorLut_.handle && lutWhiteBalance_ == balance)
         return;
@@ -18,14 +18,14 @@ void Renderer::updateColorLut(const WhiteBalance& balance)
     const auto lut = ColorGrading::makeLut(balance, jobs_);
     auto image =
         context_.uploadImage(lut.data(), {size, size}, hdrFormat, lut.size() * sizeof(uint64_t), 1,
-                             commandBuffer_, frameFence_, {}, size);
+                             frame_.command, frame_.fence, {}, size);
     writeSampledImage(postprocessSet_, 4, image.view, clampSampler_);
     context_.destroyImage(colorLut_);
     colorLut_ = image;
     lutWhiteBalance_ = balance;
 }
 
-void Renderer::createExposureMeter()
+void RenderPipeline::createExposureMeter()
 {
     meteringPipeline_ = context_.createComputePipeline(pipelines_.postprocessPipelineLayout,
                                                        "exposure_metering.compute.spv");
@@ -41,12 +41,12 @@ void Renderer::createExposureMeter()
     vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
 }
 
-void Renderer::updateExposure(bool enabled)
+void RenderPipeline::updateExposure(bool enabled)
 {
-    const bool sampleReady = std::exchange(exposurePending_, false);
+    const bool sampleReady = history_.takeMeteringSample();
     if (!enabled)
     {
-        exposure_.reset();
+        history_.exposure.reset();
         return;
     }
     if (!sampleReady)
@@ -59,16 +59,16 @@ void Renderer::updateExposure(bool enabled)
     for (const auto& partial : partials)
         total += glm::dvec2(partial);
     if (total.y > 0.0)
-        exposure_.meter(static_cast<float>(total.x / total.y), glfwGetTime());
+        history_.exposure.meter(static_cast<float>(total.x / total.y), glfwGetTime());
 }
 
-void Renderer::recordExposureMeter()
+void RenderPipeline::recordExposureMeter()
 {
-    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, meteringPipeline_);
-    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE,
+    vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_COMPUTE, meteringPipeline_);
+    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_COMPUTE,
                             pipelines_.postprocessPipelineLayout, 0, 1, &postprocessSet_, 0,
                             nullptr);
-    vkCmdDispatch(commandBuffer_, meteringGroups, 1, 1);
+    vkCmdDispatch(frame_.command, meteringGroups, 1, 1);
 
     VkBufferMemoryBarrier2 readback{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
     readback.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -81,17 +81,18 @@ void Renderer::recordExposureMeter()
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.bufferMemoryBarrierCount = 1;
     dependency.pBufferMemoryBarriers = &readback;
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    vkCmdPipelineBarrier2(frame_.command, &dependency);
 }
 
-void Renderer::recordFullscreen(VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet input,
-                                VkImageView target, VkExtent2D extent, const glm::vec4* parameters)
+void RenderPipeline::recordFullscreen(VkPipeline pipeline, VkPipelineLayout layout,
+                                      VkDescriptorSet input, VkImageView target, VkExtent2D extent,
+                                      const glm::vec4* parameters)
 {
     const VkViewport viewport{0.0f, 0.0f, float(extent.width), float(extent.height), 0.0f, 1.0f};
     const VkRect2D scissor{{0, 0}, extent};
-    vkCmdSetViewport(commandBuffer_, 0, 1, &viewport);
-    vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
-    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vkCmdSetViewport(frame_.command, 0, 1, &viewport);
+    vkCmdSetScissor(frame_.command, 0, 1, &scissor);
+    vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = target;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -102,18 +103,18 @@ void Renderer::recordFullscreen(VkPipeline pipeline, VkPipelineLayout layout, Vk
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &color;
-    vkCmdBeginRendering(commandBuffer_, &rendering);
-    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &input,
+    vkCmdBeginRendering(frame_.command, &rendering);
+    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &input,
                             0, nullptr);
     if (parameters)
-        vkCmdPushConstants(commandBuffer_, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+        vkCmdPushConstants(frame_.command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(glm::vec4), parameters);
-    vkCmdDraw(commandBuffer_, 3, 1, 0, 0);
-    vkCmdEndRendering(commandBuffer_);
+    vkCmdDraw(frame_.command, 3, 1, 0, 0);
+    vkCmdEndRendering(frame_.command);
 }
 
-void Renderer::recordPostprocess(uint32_t imageIndex, VkRect2D region,
-                                 const std::function<void(VkCommandBuffer)>& overlay)
+void RenderPipeline::recordPostprocess(uint32_t imageIndex, VkRect2D region,
+                                       const std::function<void(VkCommandBuffer)>& overlay)
 {
     const VkViewport output{float(region.offset.x),
                             float(region.offset.y),
@@ -121,8 +122,8 @@ void Renderer::recordPostprocess(uint32_t imageIndex, VkRect2D region,
                             float(region.extent.height),
                             0.0f,
                             1.0f};
-    vkCmdSetViewport(commandBuffer_, 0, 1, &output);
-    vkCmdSetScissor(commandBuffer_, 0, 1, &region);
+    vkCmdSetViewport(frame_.command, 0, 1, &output);
+    vkCmdSetScissor(frame_.command, 0, 1, &region);
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     color.imageView = swapchain_.views[imageIndex];
@@ -134,14 +135,45 @@ void Renderer::recordPostprocess(uint32_t imageIndex, VkRect2D region,
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &color;
     rendering.renderArea.extent = swapchain_.extent;
-    vkCmdBeginRendering(commandBuffer_, &rendering);
-    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+    vkCmdBeginRendering(frame_.command, &rendering);
+    vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       pipelines_.postprocessPipeline);
-    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipelines_.postprocessPipelineLayout, 0, 1, &postprocessSet_, 0,
                             nullptr);
-    vkCmdDraw(commandBuffer_, 3, 1, 0, 0);
+    vkCmdDraw(frame_.command, 3, 1, 0, 0);
     if (overlay)
-        overlay(commandBuffer_);
-    vkCmdEndRendering(commandBuffer_);
+        overlay(frame_.command);
+    vkCmdEndRendering(frame_.command);
+}
+
+// FrameGraph records callbacks after setup returns. Capture texture handles and steps by value.
+FrameGraph::Texture RenderPipeline::addFilter(FrameGraph& graph, const char* name,
+                                              const ScreenFilter& filter, FrameGraph::Texture input,
+                                              VkFormat format, VkSampler sampler,
+                                              glm::vec4 parameters)
+{
+    constexpr auto sampledColor = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    // Raw, horizontal, vertical. The graph can reuse the raw image for the final output.
+    const std::array steps{parameters, glm::vec4(1.0f / halfExtent_.width, 0, 0, 0),
+                           glm::vec4(0, 1.0f / halfExtent_.height, 0, 0)};
+    for (size_t i = 0; i < steps.size(); ++i)
+    {
+        const auto output = graph.createTexture(name, {halfExtent_, format, sampledColor});
+        const auto set = filter.sets[i];
+        graph
+            .addPass(name,
+                     [this, &graph, input, output, set, sampler, step = steps[i],
+                      pipeline = filter.pipeline]
+                     {
+                         writeSampledImage(set, 0, graph.image(input).view, sampler);
+                         recordFullscreen(pipeline, pipelines_.filterPipelineLayout, set,
+                                          graph.image(output).view, halfExtent_, &step);
+                     })
+            .read(input)
+            .write(output);
+        input = output;
+        sampler = clampSampler_;
+    }
+    return input;
 }

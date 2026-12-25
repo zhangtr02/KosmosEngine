@@ -52,8 +52,7 @@ add_library(KosmosAssets STATIC
     src/Assets/Cache/DerivedDataCache.cpp src/Assets/Cache/DerivedDataCache.h
     src/Assets/Cache/ModelCache.cpp src/Assets/Cache/ModelCache.h
     src/Assets/Cache/TextureCache.cpp src/Assets/Cache/TextureCache.h
-    src/Assets/CollisionMesh.h
-    src/Assets/Processing/CollisionMeshBuilder.cpp src/Assets/Processing/CollisionMeshBuilder.h
+    src/Assets/CollisionMesh.cpp src/Assets/CollisionMesh.h
     src/Assets/AssetManager.cpp src/Assets/AssetManager.h
     src/Assets/AssetPath.h
     src/Assets/Importers/AssetDependencies.h
@@ -135,43 +134,46 @@ add_library(KosmosPhysics STATIC
 target_link_libraries(KosmosPhysics PUBLIC KosmosScene PRIVATE Jolt::Jolt)
 
 add_library(KosmosRenderer STATIC
+    src/Renderer/RenderPipeline.cpp src/Renderer/RenderPipeline.h
+    src/Renderer/Renderer.cpp src/Renderer/Renderer.h
+    src/Renderer/RendererSettings.h
+    src/Renderer/ShaderTypes.h
+    src/Renderer/Frame/FrameContext.cpp src/Renderer/Frame/FrameContext.h
+    src/Renderer/Frame/FrameHistory.cpp src/Renderer/Frame/FrameHistory.h
+    src/Renderer/Frame/FrameResources.cpp src/Renderer/Frame/FrameResources.h
     src/Renderer/FrameGraph/FrameGraph.cpp src/Renderer/FrameGraph/FrameGraph.h
     src/Renderer/FrameGraph/TexturePool.cpp src/Renderer/FrameGraph/TexturePool.h
     src/Renderer/Lighting/Environment.cpp src/Renderer/Lighting/Environment.h
     src/Renderer/Lighting/LightClusters.cpp src/Renderer/Lighting/LightClusters.h
     src/Renderer/Lighting/Shadow.cpp src/Renderer/Lighting/Shadow.h
     src/Renderer/Lighting/SphericalHarmonics.cpp src/Renderer/Lighting/SphericalHarmonics.h
+    src/Renderer/Passes/DepthPass.cpp
     src/Renderer/Passes/ForwardPass.cpp
-    src/Renderer/Passes/FramePipeline.cpp
-    src/Renderer/Passes/GeometryPass.cpp
-    src/Renderer/Passes/GpuCulling.cpp
-    src/Renderer/Passes/PickingPass.cpp
-    src/Renderer/Passes/PostProcessPasses.cpp
-    src/Renderer/Passes/ScreenSpacePasses.cpp
+    src/Renderer/Passes/GeometryPass.cpp src/Renderer/Passes/GeometryPass.h
+    src/Renderer/Passes/GpuCulling.cpp src/Renderer/Passes/GpuCulling.h
+    src/Renderer/Passes/PickingPass.cpp src/Renderer/Passes/PickingPass.h
     src/Renderer/PostProcess/ColorGrading.cpp src/Renderer/PostProcess/ColorGrading.h
     src/Renderer/PostProcess/Exposure.cpp src/Renderer/PostProcess/Exposure.h
+    src/Renderer/PostProcess/PostProcess.cpp
+    src/Renderer/PostProcess/ScreenSpaceReflections.cpp
     src/Renderer/Profiling/FrameProfiler.cpp src/Renderer/Profiling/FrameProfiler.h
-    src/Renderer/Renderer.cpp src/Renderer/Renderer.h
-    src/Renderer/RenderQueue.cpp src/Renderer/RenderQueue.h
-    src/Renderer/RenderScene.h
-    src/Renderer/RendererSettings.h
-    src/Renderer/RenderView.cpp src/Renderer/RenderView.h
     src/Renderer/Resources/Descriptors.cpp
-    src/Renderer/Resources/FrameResources.cpp src/Renderer/Resources/FrameResources.h
     src/Renderer/Resources/GpuGeometry.cpp src/Renderer/Resources/GpuGeometry.h
     src/Renderer/Resources/GpuMaterials.cpp src/Renderer/Resources/GpuMaterials.h
     src/Renderer/Resources/GpuModel.cpp src/Renderer/Resources/GpuModel.h
-    src/Renderer/Resources/GpuSamplerCache.cpp src/Renderer/Resources/GpuSamplerCache.h
-    src/Renderer/Resources/GpuTextureCache.cpp src/Renderer/Resources/GpuTextureCache.h
-    src/Renderer/Resources/ModelUpload.cpp
+    src/Renderer/Resources/GpuSampler.cpp src/Renderer/Resources/GpuSampler.h
+    src/Renderer/Resources/GpuTexture.cpp src/Renderer/Resources/GpuTexture.h
     src/Renderer/Resources/RenderTargets.cpp
-    src/Renderer/ShaderTypes.h
-    src/Renderer/Vulkan/TextureUploadBatch.cpp src/Renderer/Vulkan/TextureUploadBatch.h
+    src/Renderer/Scene/RenderQueue.cpp src/Renderer/Scene/RenderQueue.h
+    src/Renderer/Scene/RenderScene.h
+    src/Renderer/Scene/RenderView.cpp src/Renderer/Scene/RenderView.h
+    src/Renderer/Scene/Visibility.cpp src/Renderer/Scene/Visibility.h
     src/Renderer/Vulkan/VulkanAllocator.cpp src/Renderer/Vulkan/VulkanAllocator.h
     src/Renderer/Vulkan/VulkanContext.cpp src/Renderer/Vulkan/VulkanContext.h
     src/Renderer/Vulkan/VulkanPipelines.cpp src/Renderer/Vulkan/VulkanPipelines.h
     src/Renderer/Vulkan/VulkanResources.cpp
     src/Renderer/Vulkan/VulkanSwapchain.cpp src/Renderer/Vulkan/VulkanSwapchain.h
+    src/Renderer/Vulkan/VulkanTextureUpload.cpp src/Renderer/Vulkan/VulkanTextureUpload.h
 )
 target_compile_definitions(KosmosRenderer PUBLIC GLFW_INCLUDE_NONE)
 target_link_libraries(KosmosRenderer PUBLIC Vulkan::Vulkan KosmosAnimation PRIVATE glfw GPUOpen::VulkanMemoryAllocator)
@@ -189,7 +191,6 @@ add_library(KosmosRuntime STATIC
     src/Runtime/MotionSystem.cpp src/Runtime/MotionSystem.h
     src/Runtime/PlaySession.cpp src/Runtime/PlaySession.h
     src/Runtime/TransformInterpolation.cpp src/Runtime/TransformInterpolation.h
-    src/Runtime/RenderSceneBuilder.cpp src/Runtime/RenderSceneBuilder.h
 )
 target_link_libraries(KosmosRuntime PUBLIC KosmosProject KosmosInput KosmosScene KosmosPhysics KosmosRenderer PRIVATE glfw)
 

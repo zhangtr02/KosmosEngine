@@ -1,9 +1,8 @@
-#include "Renderer/Renderer.h"
+#include "Renderer/RenderPipeline.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
-#include <bit>
 
-void Renderer::createShadowResources()
+void RenderPipeline::createShadowResources()
 {
     constexpr VkFormatFeatureFlags required =
         VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
@@ -39,7 +38,6 @@ void Renderer::createShadowResources()
                         deviceProperties.limits.framebufferDepthSampleCounts &
                         sampleCounts(hdrFormat, msaaColorUsage) &
                         sampleCounts(depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
-    settings.msaaSamples = supportsMsaa(4) ? 4 : supportsMsaa(2) ? 2 : 1;
     shadowMap_ = context_.createImage(shadowExtent, depthFormat_,
                                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                           VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -77,7 +75,7 @@ void Renderer::createShadowResources()
     checkVk(vkCreateSampler(context_.device, &sampler, nullptr, &shadowSampler_),
             "Create shadow sampler");
     // All descriptors need valid layouts, including the inactive local shadow image.
-    context_.beginUpload(commandBuffer_);
+    context_.beginUpload(frame_.command);
     std::array<VkImageMemoryBarrier2, 3> barriers{};
     const std::array images{shadowMap_.handle, pointShadowMap_.handle, spotShadowMap_.handle};
     const std::array layerCounts{uint32_t(shadowLayers_.size()), uint32_t(pointShadowFaces_.size()),
@@ -97,11 +95,11 @@ void Renderer::createShadowResources()
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size());
     dependency.pImageMemoryBarriers = barriers.data();
-    vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-    context_.endUpload(commandBuffer_);
+    vkCmdPipelineBarrier2(frame_.command, &dependency);
+    context_.endUpload(frame_.command);
 }
 
-void Renderer::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples)
+void RenderPipeline::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples)
 {
     destroyRenderTargets();
     sceneExtent_ = size;
@@ -130,70 +128,10 @@ void Renderer::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits sam
             createPipeline(type);
 }
 
-void Renderer::prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances,
-                                  bool enabled)
-{
-    auto& history = reflections_;
-    if (!enabled || instances.empty())
-    {
-        if (history.current.attachment)
-            destroyReflections();
-        return;
-    }
-
-    if (!history.current.attachment)
-    {
-        // Like Filament, omit the four coarsest levels but keep up to four on small targets.
-        const uint32_t levels = std::bit_width(std::max(sceneExtent_.width, sceneExtent_.height));
-        history.mipLevels = levels > 8 ? levels - 4 : std::min(levels, 4u);
-        constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        for (auto* target : {&history.current, &history.previous})
-        {
-            target->image = context_.createImage(sceneExtent_, hdrFormat, usage,
-                                                 VK_IMAGE_ASPECT_COLOR_BIT, history.mipLevels);
-            VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-            view.image = target->image.handle;
-            view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            view.format = hdrFormat;
-            view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-            checkVk(vkCreateImageView(context_.device, &view, nullptr, &target->attachment),
-                    "Create HDR attachment view");
-        }
-    }
-
-    // A camera cut or a different set of models makes reprojection unreliable.
-    const bool sameScene = std::ranges::equal(history.models, instances, {}, {},
-                                              [](const ModelInstance& i)
-                                              {
-                                                  return i.model.id;
-                                              });
-    const bool cameraCut =
-        glm::dot(history.forward, glm::vec3(scene.cameraDepth)) < 0.707f ||
-        glm::distance(history.position, glm::vec3(scene.cameraPosition)) > settings.ssrMaxDistance;
-    if (sameScene && !cameraCut)
-    {
-        scene.previousViewProjection = history.viewProjection;
-        scene.worldFromClip = glm::inverse(scene.viewProjection);
-        scene.ssrParams = {settings.ssrThickness, settings.ssrBias, settings.ssrMaxDistance,
-                           std::max(settings.ssrStride, 1.0f)};
-    }
-}
-
-void Renderer::destroyReflections()
-{
-    for (auto* target : {&reflections_.current, &reflections_.previous})
-    {
-        vkDestroyImageView(context_.device, target->attachment, nullptr);
-        context_.destroyImage(target->image);
-    }
-    reflections_ = {};
-}
-
-void Renderer::destroyRenderTargets()
+void RenderPipeline::destroyRenderTargets()
 {
     texturePool_.clear();
-    destroyReflections();
+    history_.releaseReflections();
     context_.destroyImage(transmissionBackground_);
     sceneExtent_ = {};
 }
