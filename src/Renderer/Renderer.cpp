@@ -136,7 +136,7 @@ std::vector<PreparedInstance> Renderer::prepareInstances(std::span<const ModelIn
 void Renderer::draw(const RenderScene& input, const SceneRenderSettings& rendering,
                     const CameraView& cameraView, VkRect2D viewport,
                     const std::function<void(VkCommandBuffer)>& overlay,
-                    std::optional<VkOffset2D> pickPixel)
+                    std::optional<VkOffset2D> pickPixel, SceneTimings timings)
 {
     const auto& instances = input.models;
     int width, height;
@@ -160,6 +160,7 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     collectCulling();
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
+    profile.scene = timings;
     profile.geometry = geometry_.collectGarbage();
     profile.modelBufferBytes = profile.geometry.bytes;
     profile.materialTextures = textures_.collectGarbage();
@@ -210,13 +211,20 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     double recordStart;
     {
         const uint32_t gpuLimit = settings.gpuDriven ? context_.maxCullingInputs : 0;
-        auto renderables = prepareRenderables(preparedInstances, scene.viewProjection, gpuLimit);
+        const double renderableStart = glfwGetTime();
+        auto renderables =
+            prepareRenderables(preparedInstances, scene.viewProjection, gpuLimit, jobs_);
+        const double shadowStart = glfwGetTime();
+        profile.renderableMs = (shadowStart - renderableStart) * 1000.0;
         const auto shadowUpdates =
-            shadowCache_.update(scene, renderables, camera, rendering, settings, lights);
+            shadowCache_.update(scene, renderables, camera, rendering, settings, lights, jobs_);
+        const double queueStart = glfwGetTime();
+        profile.shadowMs = (queueStart - shadowStart) * 1000.0;
         auto draws = buildRenderQueue(renderables, camera.view);
         const bool surface = scene.ssrParams.z > 0.0f;
         if (gpuLimit)
             draws.batchOpaque(surface);
+        profile.queueMs = (glfwGetTime() - queueStart) * 1000.0;
         if (draws.hasBindless)
         {
             if (!pipelines_.bindlessPipelines.front())

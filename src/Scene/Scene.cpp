@@ -1,5 +1,6 @@
 #include "Scene.h"
 #include "Scene/Systems/AnimationSystem.h"
+#include <chrono>
 
 Entity Scene::create(std::string name)
 {
@@ -40,8 +41,15 @@ bool Scene::setMainCamera(Entity entity)
     return true;
 }
 
-void Scene::update(float deltaTime)
+void Scene::update(float deltaTime, SceneUpdate& frame)
 {
-    AnimationSystem::update(std::get<ComponentMap<ModelComponent>>(components_), deltaTime);
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    const auto start = Clock::now();
+    AnimationSystem::update(std::get<ComponentMap<ModelComponent>>(components_), deltaTime,
+                            frame.jobs);
+    const auto animated = Clock::now();
     transforms_.update();
+    frame.timings.animationMs += Milliseconds(animated - start).count();
+    frame.timings.transformMs += Milliseconds(Clock::now() - animated).count();
 }

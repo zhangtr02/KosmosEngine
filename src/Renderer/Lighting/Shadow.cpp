@@ -1,4 +1,5 @@
 #include "Shadow.h"
+#include "Core/JobSystem.h"
 #include "Environment.h"
 #include "Math/Frustum.h"
 #include "Renderer/ShaderTypes.h"
@@ -182,7 +183,8 @@ ShadowCache::Caster ShadowCache::casterState(const Renderable& item)
 
 ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> renderables,
                                   const RenderView& camera, const SceneRenderSettings& rendering,
-                                  const RendererSettings& settings, const SceneLights& lights)
+                                  const RendererSettings& settings, const SceneLights& lights,
+                                  JobSystem& jobs)
 {
     std::vector<View> views;
     const bool shadows = rendering.shadows && !renderables.empty();
@@ -224,7 +226,7 @@ ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> rendera
         return {};
     }
 
-    const auto dirty = updateVisibility(renderables, changedViews);
+    const auto dirty = updateVisibility(renderables, changedViews, jobs);
     for (size_t i = 0; i < views_.size(); ++i)
     {
         if (!(dirty & shadowBit(i)))
@@ -240,50 +242,73 @@ ShadowUpdates ShadowCache::update(GpuScene& scene, std::span<Renderable> rendera
     return updates;
 }
 
-uint32_t ShadowCache::updateVisibility(std::span<Renderable> renderables, uint32_t changedViews)
+uint32_t ShadowCache::updateVisibility(std::span<Renderable> renderables, uint32_t changedViews,
+                                       JobSystem& jobs)
 {
-    // Cache only values, never pointers into the previous frame. Reordering can cause
-    // extra redraws, but cannot reuse the wrong caster.
-    uint32_t dirty = changedViews;
-    size_t index = 0;
-    const Renderable* lastCaster = nullptr;
+    // Each caster has one stable slot. Only values survive the frame, never pointers.
+    std::vector<Renderable*> items;
+    items.reserve(renderables.size());
     for (auto& item : renderables)
-    {
-        if (!item.castsShadow())
-            continue;
-        const auto state = casterState(item);
-        const bool added = index == casters_.size();
-        if (added)
-            casters_.emplace_back();
-        auto& cached = casters_[index++];
-        const bool changed = added || state != cached.state;
-        if (changed || changedViews)
-        {
-            uint32_t visible = 0;
-            if (lastCaster && item.sharesBounds(*lastCaster))
-                visible = lastCaster->visibility & ~Renderable::cameraBit;
-            else
-            {
-                for (size_t i = 0; i < views_.size(); ++i)
-                {
-                    const auto bit = shadowBit(i);
-                    const auto& view = views_[i];
-                    if (!changed && !(changedViews & bit))
-                        visible |= cached.visibility & bit;
-                    else if (item.intersects(view.clip, view.planes))
-                        visible |= bit;
-                }
-            }
-            // Clear old shadows too when a caster leaves a layer.
-            if (changed)
-                dirty |= cached.visibility | visible;
-            cached = {state, visible};
-        }
-        item.visibility |= cached.visibility;
-        lastCaster = &item;
-    }
-    for (size_t i = index; i < casters_.size(); ++i)
+        if (item.castsShadow())
+            items.push_back(&item);
+
+    uint32_t dirty = changedViews;
+    const size_t previousCount = casters_.size();
+    for (size_t i = items.size(); i < previousCount; ++i)
         dirty |= casters_[i].visibility;
-    casters_.resize(index);
+    casters_.resize(items.size());
+
+    const auto updateRange = [&](size_t begin, size_t end)
+    {
+        uint32_t changedLayers = 0;
+        const Renderable* lastCaster = nullptr;
+        for (size_t i = begin; i < end; ++i)
+        {
+            auto& item = *items[i];
+            auto& cached = casters_[i];
+            const auto state = casterState(item);
+            const bool changed = i >= previousCount || state != cached.state;
+            if (changed || changedViews)
+            {
+                uint32_t visible = 0;
+                if (lastCaster && item.sharesBounds(*lastCaster))
+                    visible = lastCaster->visibility & ~Renderable::cameraBit;
+                else
+                {
+                    for (size_t viewIndex = 0; viewIndex < views_.size(); ++viewIndex)
+                    {
+                        const auto bit = shadowBit(viewIndex);
+                        const auto& view = views_[viewIndex];
+                        if (!changed && !(changedViews & bit))
+                            visible |= cached.visibility & bit;
+                        else if (item.intersects(view.clip, view.planes))
+                            visible |= bit;
+                    }
+                }
+                // Clear old shadows too when a caster leaves a layer.
+                if (changed)
+                    changedLayers |= cached.visibility | visible;
+                cached = {state, visible};
+            }
+            item.visibility |= cached.visibility;
+            lastCaster = &item;
+        }
+        return changedLayers;
+    };
+
+    // Stationary views usually need only a state comparison. Avoid waking workers too early.
+    const size_t threshold = changedViews ? 512 : 4096;
+    if (items.size() < threshold)
+        return dirty | updateRange(0, items.size());
+
+    constexpr size_t grain = 128;
+    std::vector<uint32_t> masks((items.size() + grain - 1) / grain);
+    jobs.parallelFor(items.size(), grain,
+                     [&](size_t begin, size_t end)
+                     {
+                         masks[begin / grain] = updateRange(begin, end);
+                     });
+    for (auto mask : masks)
+        dirty |= mask;
     return dirty;
 }

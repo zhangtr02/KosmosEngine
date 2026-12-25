@@ -59,7 +59,13 @@ void Editor::drawStatsPanel()
     stat("CPU", time(p.cpuMs()));
     if (ImGui::BeginItemTooltip())
     {
+        detail("Animation", time(p.scene.animationMs));
+        detail("Transforms", time(p.scene.transformMs));
+        detail("Scene Build", time(p.scene.extractionMs));
         detail("Prepare", time(p.prepareMs));
+        detail("  Renderables", time(p.renderableMs));
+        detail("  Shadows", time(p.shadowMs));
+        detail("  Draw Queue", time(p.queueMs));
         detail("Record", time(p.recordMs));
         detail("Submit", time(p.submitMs));
         ImGui::EndTooltip();

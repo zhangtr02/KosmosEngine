@@ -60,7 +60,7 @@ class Renderer
     void draw(const RenderScene& input, const SceneRenderSettings& rendering,
               const CameraView& cameraView, VkRect2D viewport,
               const std::function<void(VkCommandBuffer)>& overlay = {},
-              std::optional<VkOffset2D> pickPixel = {});
+              std::optional<VkOffset2D> pickPixel = {}, SceneTimings timings = {});
     // Viewport-local pixel in, stable object ID out. Zero is background.
     std::optional<uint32_t> takePickResult();
 

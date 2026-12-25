@@ -1,6 +1,8 @@
 #include "Engine.h"
 #include "RenderSceneBuilder.h"
 #include "Scene/Systems/CameraSystem.h"
+#include <GLFW/glfw3.h>
+#include <utility>
 
 Engine::Engine(GLFWwindow* window, size_t workerCount)
     : jobs_(workerCount), renderer_(window, jobs_), shapes_(jobs_),
@@ -18,6 +20,7 @@ Engine::Engine(GLFWwindow* window, size_t workerCount)
 void Engine::replaceScene(Scene scene, Project project)
 {
     play_.reset();
+    sceneUpdate_.timings = {};
     scene_ = std::move(scene);
     if (project.file() != project_.file())
     {
@@ -57,7 +60,7 @@ void Engine::startPlay(const CameraView& fallback)
         throw std::runtime_error(physics.error);
     if (physics.state == PhysicsPreparation::Building)
         throw std::runtime_error("Building mesh colliders");
-    play_.emplace(scene_, fallback, &shapes_);
+    play_.emplace(scene_, fallback, sceneUpdate_, &shapes_);
     renderer_.resetSceneHistory();
 }
 
@@ -75,7 +78,7 @@ void Engine::update(float deltaTime, const Input* input,
     if (play_)
         play_->update(deltaTime, input, beforePhysics);
     else
-        scene_.update(deltaTime);
+        scene_.update(deltaTime, sceneUpdate_);
 }
 
 bool Engine::renderMainCamera(VkRect2D viewport,
@@ -97,6 +100,9 @@ void Engine::render(const CameraView& camera, VkRect2D viewport, Entity selected
     const auto& scene = activeScene();
     const auto transforms =
         play_ ? play_->renderTransforms() : RenderTransforms{scene.transforms()};
+    const double start = glfwGetTime();
     const auto input = buildRenderScene(scene, transforms, selected);
-    renderer_.draw(input, scene.rendering, camera, viewport, overlay, pickPixel);
+    sceneUpdate_.timings.extractionMs = (glfwGetTime() - start) * 1000.0;
+    renderer_.draw(input, scene.rendering, camera, viewport, overlay, pickPixel,
+                   std::exchange(sceneUpdate_.timings, {}));
 }

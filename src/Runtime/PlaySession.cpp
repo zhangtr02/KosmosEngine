@@ -3,9 +3,9 @@
 
 #include <algorithm>
 
-PlaySession::PlaySession(const Scene& source, const CameraView& fallback,
+PlaySession::PlaySession(const Scene& source, const CameraView& fallback, SceneUpdate& update,
                          const PhysicsShapeCache* shapes)
-    : scene_(source.clone()), physics_(scene_, shapes)
+    : sceneUpdate_(update), scene_(source.clone()), physics_(scene_, shapes)
 {
     if (!scene_.mainCamera())
     {
@@ -86,7 +86,7 @@ void PlaySession::tick(const BeforePhysics& beforePhysics)
     physics_.step(scene_, dt);
     const auto events = physics_.events();
     events_.insert(events_.end(), events.begin(), events.end());
-    scene_.update(dt);
+    scene_.update(dt, sceneUpdate_);
     if (interpolationEnabled_ && !paused_)
         interpolation_.capture(scene_);
     ++ticks_;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/SceneTimings.h"
 #include "Renderer/FrameGraph/TexturePool.h"
 #include "Renderer/Resources/GpuGeometry.h"
 #include "Renderer/Resources/GpuTextureCache.h"
@@ -10,9 +11,16 @@
 struct FrameProfile
 {
     // CPU wall times on the render thread, in milliseconds. Keep blocking calls separate.
+    SceneTimings scene;
+    // These three stages are already included in prepareMs.
+    double renderableMs{}, shadowMs{}, queueMs{};
     double prepareMs{}, recordMs{}, submitMs{};
     double fenceMs{}, acquireMs{}, presentMs{};
-    double cpuMs() const { return prepareMs + recordMs + submitMs; }
+    double cpuMs() const
+    {
+        return scene.animationMs + scene.transformMs + scene.extractionMs + prepareMs + recordMs +
+               submitMs;
+    }
 
     struct Pass
     {

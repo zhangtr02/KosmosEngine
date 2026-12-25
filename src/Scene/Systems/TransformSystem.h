@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Scene/Components/TransformComponent.h"
-#include <map>
+#include <unordered_map>
 
 // Every entity has one transform. Scene alone adds or removes hierarchy nodes.
 class TransformSystem
@@ -25,7 +25,12 @@ class TransformSystem
     std::vector<Entity>& mutableChildren(Entity parent);
     void onTransformChanged(Entity entity, TransformComponent& node);
 
-    std::map<Entity, TransformComponent> nodes_;
+    // Traversal order comes from roots and children, never from this lookup table.
+    struct EntityHash
+    {
+        size_t operator()(Entity entity) const noexcept { return entity.id; }
+    };
+    std::unordered_map<Entity, TransformComponent, EntityHash> nodes_;
     std::vector<Entity> roots_;
     mutable std::vector<Entity> dirtyEntities_;
 };

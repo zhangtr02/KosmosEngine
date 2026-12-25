@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+class JobSystem;
 struct GpuModel;
 struct PreparedInstance
 {
@@ -36,7 +37,7 @@ enum class DrawPath : uint8_t
 struct Renderable
 {
     static constexpr uint32_t cameraBit = 1;
-    const PreparedInstance* instance;
+    const PreparedInstance* instance{};
     const MeshPrimitive* primitive;
     const Aabb* bounds;
     glm::mat4 transform;
@@ -91,5 +92,6 @@ struct RenderQueue
 
 // Keep both the instances and renderables alive through command recording.
 std::vector<Renderable> prepareRenderables(std::span<const PreparedInstance> instances,
-                                           const glm::mat4& clip, uint32_t gpuLimit);
+                                           const glm::mat4& clip, uint32_t gpuLimit,
+                                           JobSystem& jobs);
 RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm::mat4& view);

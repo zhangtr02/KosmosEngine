@@ -57,6 +57,7 @@ class Engine
 
   private:
     JobSystem jobs_;
+    SceneUpdate sceneUpdate_{jobs_};
     Renderer renderer_;
     PhysicsShapeCache shapes_;
     AssetManager assets_;

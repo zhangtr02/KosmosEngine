@@ -6,6 +6,7 @@
 #include "Renderer/RendererSettings.h"
 #include <vector>
 
+class JobSystem;
 struct GpuScene;
 
 inline constexpr uint32_t shadowMapSize = 2048;
@@ -40,7 +41,8 @@ class ShadowCache
   public:
     ShadowUpdates update(GpuScene& scene, std::span<Renderable> renderables,
                          const RenderView& camera, const SceneRenderSettings& rendering,
-                         const RendererSettings& settings, const SceneLights& lights);
+                         const RendererSettings& settings, const SceneLights& lights,
+                         JobSystem& jobs);
 
   private:
     struct View
@@ -69,7 +71,8 @@ class ShadowCache
         uint32_t visibility{};
     };
     static Caster casterState(const Renderable& item);
-    uint32_t updateVisibility(std::span<Renderable> renderables, uint32_t changedViews);
+    uint32_t updateVisibility(std::span<Renderable> renderables, uint32_t changedViews,
+                              JobSystem& jobs);
     std::vector<View> views_;
     std::vector<CachedCaster> casters_;
 };

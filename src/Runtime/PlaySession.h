@@ -15,7 +15,7 @@
 class PlaySession
 {
   public:
-    PlaySession(const Scene& source, const CameraView& fallback,
+    PlaySession(const Scene& source, const CameraView& fallback, SceneUpdate& update,
                 const PhysicsShapeCache* shapes = nullptr);
     Scene& scene() { return scene_; }
     const Scene& scene() const { return scene_; }
@@ -49,6 +49,7 @@ class PlaySession
     void tick(const BeforePhysics& beforePhysics);
     void releaseInput();
 
+    SceneUpdate& sceneUpdate_;
     Scene scene_;
     PhysicsSystem physics_;
     std::vector<PhysicsEvent> events_;

@@ -2,6 +2,7 @@
 
 #include "ComponentMap.h"
 #include "Core/SceneRenderSettings.h"
+#include "Core/SceneTimings.h"
 #include "EntityManager.h"
 #include "Scene/Components/CameraComponent.h"
 #include "Scene/Components/CameraControllerComponent.h"
@@ -16,6 +17,14 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+class JobSystem;
+
+struct SceneUpdate
+{
+    JobSystem& jobs;
+    SceneTimings timings;
+};
 
 class Scene
 {
@@ -85,7 +94,7 @@ class Scene
     }
     Entity mainCamera() const { return mainCamera_; }
     bool setMainCamera(Entity entity);
-    void update(float deltaTime);
+    void update(float deltaTime, SceneUpdate& frame);
 
   private:
     Scene(const Scene&) = default;
