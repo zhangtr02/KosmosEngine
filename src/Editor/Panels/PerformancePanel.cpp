@@ -106,6 +106,14 @@ void Editor::drawPerformancePanel()
         value(memory(profile_.modelBufferBytes));
         ImGui::TextDisabled("Textures");
         value(memory(profile_.modelTextureBytes));
+        const auto& images = profile_.materialTextures;
+        ImGui::TextDisabled("Images");
+        drawPropertyTooltip(
+            {"Images", "Unique material images / model texture slots, including defaults."});
+        value(std::format("{} / {}", images.images, images.references));
+        ImGui::TextDisabled("Saved");
+        drawPropertyTooltip({"Saved", "GPU memory saved by sharing material images."});
+        value(memory(images.savedBytes));
         const auto& [models, textures] = assetLoader_.lastLoad();
         if (models.hits + models.misses)
         {

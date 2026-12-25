@@ -38,7 +38,7 @@ void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, Fram
         profile.modelBufferBytes += model.vertices.bytes + model.indices.bytes +
                                     model.geometryData.bytes + model.standardMaterials.bytes +
                                     model.irradiance.bytes;
-        profile.modelTextureBytes += model.textureBytes + model.environment.bytes;
+        profile.modelTextureBytes += model.environment.bytes;
     }
 
     // Map nodes stay at stable addresses while the import worker adds other models.
@@ -71,8 +71,7 @@ void GpuModelCache::destroy(GpuModel& model)
     context_.destroyBuffer(model.irradiance);
     for (const auto& entry : model.samplers)
         vkDestroySampler(context_.device, entry.second, nullptr);
-    for (auto& texture : model.textures)
-        context_.destroyImage(texture);
+    textures_.release(model.textures);
     context_.destroyBuffer(model.indices);
     context_.destroyBuffer(model.vertices);
     context_.destroyBuffer(model.geometryData);

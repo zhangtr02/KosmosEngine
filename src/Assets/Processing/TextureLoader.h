@@ -14,10 +14,11 @@ class TextureLoader
     using Consumer = std::function<void(size_t index, const TextureData& texture)>;
 
     explicit TextureLoader(const std::filesystem::path& directory) : cache_(directory) {}
-    // Deliver on the calling thread in source order, including empty fallback slots.
+    // Optional preparation runs concurrently on decoder threads. Consumption is always
+    // on the calling thread in source order, including empty fallback slots.
     void load(std::span<const TextureSource> sources, std::span<const Material> materials,
               bool supportsBC, uint32_t maxDimension, const ImportProgress& progress,
-              const Consumer& consume);
+              const Consumer& consume, const Consumer& prepare = {});
     const Stats& stats() const { return stats_; }
 
   private:

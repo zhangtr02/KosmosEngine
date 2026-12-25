@@ -260,12 +260,12 @@ void Renderer::createMaterialTable(GpuModel& model, const ModelScene& scene,
                               m.occlusionStrength};
         gpu.emissiveFactor = glm::vec4(m.emissiveFactor * m.emissiveStrength, 0.0f);
         const bool bc5 =
-            model.textures[m.textures[NormalSlot].image].format == VK_FORMAT_BC5_UNORM_BLOCK;
+            model.textures[m.textures[NormalSlot].image]->format == VK_FORMAT_BC5_UNORM_BLOCK;
         gpu.flags = (m.unlit ? unlitFlag : 0) | (bc5 ? bc5NormalFlag : 0);
         for (size_t slot = 0; slot < BaseTextureCount; ++slot)
         {
             const auto& texture = m.textures[slot];
-            const auto view = model.textures[texture.image].view;
+            const auto view = model.textures[texture.image]->view;
             const auto sampler = materialSampler(model, texture.sampler);
             const auto entry =
                 std::ranges::find_if(images,
@@ -359,7 +359,7 @@ void Renderer::createModelDescriptors(GpuModel& model, const ModelScene& scene,
         {
             const auto& texture = material.textures[slot];
             materialImages[slot] = {materialSampler(model, texture.sampler),
-                                    model.textures[texture.image].view,
+                                    model.textures[texture.image]->view,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
         std::array<const VkDescriptorImageInfo*, materialBindingCount> images{

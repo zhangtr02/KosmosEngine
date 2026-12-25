@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/FrameGraph/TexturePool.h"
+#include "Renderer/Resources/GpuTextureCache.h"
 #include <array>
 #include <cstdint>
 #include <vulkan/vulkan.h>
@@ -23,6 +24,7 @@ struct FrameProfile
     double gpuMs{};
 
     TexturePool::Stats textures;
+    GpuTextureCache::Stats materialTextures;
     size_t models{}, instances{};
     VkDeviceSize modelBufferBytes{}, modelTextureBytes{};
     double clusterMs{};

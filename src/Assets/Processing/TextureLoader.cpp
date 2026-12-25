@@ -12,7 +12,7 @@
 void TextureLoader::load(std::span<const TextureSource> sources,
                          std::span<const Material> materials, bool supportsBC,
                          uint32_t maxDimension, const ImportProgress& progress,
-                         const Consumer& consume)
+                         const Consumer& consume, const Consumer& prepare)
 {
     const bool cooked = std::ranges::any_of(sources,
                                             [](const TextureSource& s)
@@ -23,7 +23,7 @@ void TextureLoader::load(std::span<const TextureSource> sources,
         throw std::runtime_error("Cooked textures require Vulkan BC support");
     const auto settings = cooked ? std::vector<TextureBuildSettings>{}
                                  : textureSettings(sources, materials, supportsBC);
-    const auto decode = [&](size_t index)
+    const auto read = [&](size_t index)
     {
         if (!cooked)
             return cache_.load(sources[index], settings[index], maxDimension);
@@ -37,6 +37,13 @@ void TextureLoader::load(std::span<const TextureSource> sources,
             texture = TextureSerializer::decode(std::move(data), maxDimension);
         }
         return TextureCache::Result{std::move(texture), TextureCache::Status::Bypass};
+    };
+    const auto decode = [&](size_t index)
+    {
+        auto result = read(index);
+        if (prepare)
+            prepare(index, result.texture);
+        return result;
     };
     // Only the consumer updates batch counters, never the concurrent decoders.
     const auto deliver = [&](size_t index, const TextureCache::Result& result)

@@ -187,7 +187,8 @@ class Renderer
     VkDescriptorSet ssrSet_{};
     ReflectionHistory reflections_;
     VkDescriptorSet screenSet_{};
-    GpuModelCache models_{context_};
+    GpuTextureCache textures_{context_};
+    GpuModelCache models_{context_, textures_};
     SceneRenderSettings sceneDefaults_;
     VulkanImage environment_;
     VulkanBuffer irradiance_;

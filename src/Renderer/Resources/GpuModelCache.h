@@ -2,7 +2,7 @@
 
 #include "Assets/ImportedModel.h"
 #include "Assets/ModelHandle.h"
-#include "Renderer/Vulkan/VulkanContext.h"
+#include "GpuTextureCache.h"
 #include <map>
 #include <span>
 
@@ -16,7 +16,7 @@ struct GpuModel
     VulkanBuffer geometryData;
     VulkanImage environment;
     VulkanBuffer irradiance;
-    std::vector<VulkanImage> textures;
+    std::vector<TextureHandle> textures;
     std::vector<std::pair<TextureSampler, VkSampler>> samplers;
     std::vector<Material> materials;
     std::vector<MeshPrimitive> primitives;
@@ -25,13 +25,15 @@ struct GpuModel
     VulkanBuffer standardMaterials;
     VkDescriptorSet materialTable{};
     std::vector<uint8_t> indexedMaterials;
-    VkDeviceSize textureBytes{};
 };
 
 class GpuModelCache
 {
   public:
-    explicit GpuModelCache(VulkanContext& context) : context_(context) {}
+    GpuModelCache(VulkanContext& context, GpuTextureCache& textures)
+        : context_(context), textures_(textures)
+    {
+    }
     void insert(ModelId id, GpuModel&& model);
     bool release(ModelId id);
     // Only after the previous frame fence has signaled.
@@ -43,6 +45,7 @@ class GpuModelCache
 
   private:
     VulkanContext& context_;
+    GpuTextureCache& textures_;
     std::mutex mutex_;
     std::map<ModelId, GpuModel> models_;
     std::map<ModelId, GpuModel> retired_;

@@ -161,6 +161,8 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     collectCulling();
     profiler_.collect(context_.device);
     auto& profile = profiler_.current;
+    profile.materialTextures = textures_.collectGarbage();
+    profile.modelTextureBytes = profile.materialTextures.bytes;
     profile.fenceMs = (prepareStart - waitStart) * 1000.0;
     // A camera cut invalidates metering, reprojection and outstanding picks.
     if (cameraHistoryId_ != cameraView.historyId)
@@ -329,6 +331,7 @@ void Renderer::destroy()
         vkDeviceWaitIdle(context_.device);
         profiler_.destroy(context_.device);
         models_.clear();
+        textures_.collectGarbage();
         pipelines_.destroy();
         vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
         vkDestroyPipeline(context_.device, culling_.pipeline, nullptr);

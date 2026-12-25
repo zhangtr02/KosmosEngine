@@ -105,11 +105,11 @@ void Renderer::recordGeometry(std::span<const DrawItem> draws, PipelineType type
                 (!primitive.hasNormals ? noNormalsFlag : 0) |
                 (values.animatedUv ? animatedUvFlag : 0) |
                 (model.environment.view ? authoredIblFlag : 0) |
-                (model.textures[material.textures[NormalSlot].image].format ==
+                (model.textures[material.textures[NormalSlot].image]->format ==
                          VK_FORMAT_BC5_UNORM_BLOCK
                      ? bc5NormalFlag
                      : 0) |
-                (model.textures[material.textures[ClearcoatNormalSlot].image].format ==
+                (model.textures[material.textures[ClearcoatNormalSlot].image]->format ==
                          VK_FORMAT_BC5_UNORM_BLOCK
                      ? bc5CoatNormalFlag
                      : 0) |
