@@ -110,6 +110,8 @@ Editor::Editor(GLFWwindow* window, Engine& engine)
 Editor::~Editor()
 {
     assetLoader_.cancel();
+    if (cookJob_.valid())
+        cookJob_.wait();
     destroyOverlay();
 }
 

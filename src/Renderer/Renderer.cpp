@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <glm/matrix.hpp>
 
-Renderer::Renderer(GLFWwindow* window) : window_(window)
+Renderer::Renderer(GLFWwindow* window, JobSystem& jobs) : window_(window), jobs_(jobs)
 {
     try
     {

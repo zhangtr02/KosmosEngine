@@ -20,6 +20,7 @@ find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 add_library(KosmosCore STATIC
     src/Core/BinaryArchive.h
     src/Core/FileIO.cpp src/Core/FileIO.h
+    src/Core/JobSystem.cpp src/Core/JobSystem.h
     src/Core/ResourcePath.cpp src/Core/ResourcePath.h
     src/Core/CameraSettings.h
     src/Core/SceneRenderSettings.h

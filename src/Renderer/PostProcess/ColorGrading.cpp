@@ -1,4 +1,5 @@
 #include "ColorGrading.h"
+#include "Core/JobSystem.h"
 
 #include <algorithm>
 #include <array>
@@ -136,7 +137,7 @@ glm::vec3 aces(glm::vec3 linearSrgb)
 }
 } // namespace
 
-std::vector<uint64_t> ColorGrading::makeLut(WhiteBalance balance)
+std::vector<uint64_t> ColorGrading::makeLut(WhiteBalance balance, JobSystem& jobs)
 {
     const glm::mat3 adapt = whiteBalanceMatrix(balance);
     // Inverse of applyColorGrading in postprocess.slang. Concentrate samples near black.
@@ -144,14 +145,19 @@ std::vector<uint64_t> ColorGrading::makeLut(WhiteBalance balance)
     for (uint32_t i = 0; i < lutSize; ++i)
         axis[i] = (std::exp2(11.0f * float(i) / float(lutSize - 1)) - 1.0f) / 32.0f;
 
-    std::vector<uint64_t> pixels;
-    pixels.reserve(lutSize * lutSize * lutSize);
-    for (float b : axis)
-        for (float g : axis)
-            for (float r : axis)
-            {
-                const auto balanced = glm::max(adapt * glm::vec3(r, g, b), 0.0f);
-                pixels.push_back(glm::packHalf4x16(glm::vec4(aces(balanced), 1.0f)));
-            }
+    // Each blue slice owns a contiguous range. Red remains the fastest varying axis.
+    std::vector<uint64_t> pixels(lutSize * lutSize * lutSize);
+    const auto generateSlices = [&](size_t begin, size_t end)
+    {
+        size_t index = begin * lutSize * lutSize;
+        for (size_t b = begin; b < end; ++b)
+            for (float g : axis)
+                for (float r : axis)
+                {
+                    const auto balanced = glm::max(adapt * glm::vec3(r, g, axis[b]), 0.0f);
+                    pixels[index++] = glm::packHalf4x16(glm::vec4(aces(balanced), 1.0f));
+                }
+    };
+    jobs.parallelFor(lutSize, 1, generateSlices);
     return pixels;
 }

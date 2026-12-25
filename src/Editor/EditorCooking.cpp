@@ -58,11 +58,11 @@ void Editor::beginCook()
         if (directory.empty())
             return;
         // Only saved assets cross the worker boundary. Nothing references the live scene.
-        cookJob_ = std::async(std::launch::async,
-                              [project = engine_.project(), directory]
-                              {
-                                  cookProject(project, directory);
-                              });
+        cookJob_ = engine_.jobs().submit(
+            [project = engine_.project(), directory]
+            {
+                cookProject(project, directory);
+            });
         cookNotice_ = notifications_.progress("Cooking content", pathUtf8(directory));
     }
     catch (const std::exception& error)

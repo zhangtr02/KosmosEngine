@@ -2,6 +2,7 @@
 
 #include "AssetLoader.h"
 #include "Core/CameraSettings.h"
+#include "Core/JobSystem.h"
 #include "Physics/PhysicsShapeCache.h"
 #include "PlaySession.h"
 #include "Renderer/Renderer.h"
@@ -25,7 +26,7 @@ struct PhysicsPreparation
 class Engine
 {
   public:
-    explicit Engine(GLFWwindow* window);
+    explicit Engine(GLFWwindow* window, size_t workerCount = JobSystem::defaultWorkerCount());
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
@@ -37,6 +38,7 @@ class Engine
     PhysicsPreparation preparePhysics();
     void startPlay(const CameraView& fallback);
     void stopPlay();
+    JobSystem& jobs() { return jobs_; }
     AssetManager& assets() { return assets_; }
     AssetLoader& assetLoader() { return assetLoader_; }
     Renderer& renderer() { return renderer_; }
@@ -54,6 +56,7 @@ class Engine
                 std::optional<VkOffset2D> pickPixel = {});
 
   private:
+    JobSystem jobs_;
     Renderer renderer_;
     PhysicsShapeCache shapes_;
     AssetManager assets_;

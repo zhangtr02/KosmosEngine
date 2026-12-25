@@ -15,7 +15,7 @@ void Renderer::updateColorLut(const WhiteBalance& balance)
         return;
 
     constexpr auto size = ColorGrading::lutSize;
-    const auto lut = ColorGrading::makeLut(balance);
+    const auto lut = ColorGrading::makeLut(balance, jobs_);
     auto image =
         context_.uploadImage(lut.data(), {size, size}, hdrFormat, lut.size() * sizeof(uint64_t), 1,
                              commandBuffer_, frameFence_, {}, size);

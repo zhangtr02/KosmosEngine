@@ -1,8 +1,15 @@
 #include "PhysicsShapeCache.h"
+#include "Core/JobSystem.h"
 #include "JoltMesh.h"
 #include "MeshCooker.h"
 #include <chrono>
 #include <iostream>
+
+PhysicsShapeCache::~PhysicsShapeCache()
+{
+    if (job_.valid())
+        job_.wait();
+}
 
 void PhysicsShapeCache::setCacheDirectory(std::filesystem::path directory)
 {
@@ -72,13 +79,12 @@ const PhysicsShapeCache::Entry* PhysicsShapeCache::request(const ModelHandle& mo
     {
         initializeJolt();
         building_ = model.id;
-        job_ = std::async(std::launch::async,
-                          [source = model.scene->collisionMesh, file = model.scene->cookedCollision,
-                           cache = cache_]
-                          {
-                              return file.empty() ? loadOrCookMesh(*source, cache)
-                                                  : loadCookedMesh(file);
-                          });
+        job_ = jobs_.submit(
+            [source = model.scene->collisionMesh, file = model.scene->cookedCollision,
+             cache = cache_]
+            {
+                return file.empty() ? loadOrCookMesh(*source, cache) : loadCookedMesh(file);
+            });
     }
     catch (const std::exception& e)
     {

@@ -6,6 +6,7 @@
 #include <map>
 #include <string>
 
+class JobSystem;
 struct PhysicsMesh;
 
 // One immutable shape per model. Only the worker reads the geometry, only the main thread
@@ -39,6 +40,8 @@ class PhysicsShapeCache
         std::string error;
     };
 
+    explicit PhysicsShapeCache(JobSystem& jobs) : jobs_(jobs) {}
+    ~PhysicsShapeCache();
     void setCacheDirectory(std::filesystem::path directory);
     const Stats& stats() const { return stats_; }
     void poll();
@@ -48,6 +51,7 @@ class PhysicsShapeCache
     void release(ModelId id) { entries_.erase(id); }
 
   private:
+    JobSystem& jobs_;
     DerivedDataCache cache_;
     Stats stats_;
     std::map<ModelId, Entry> entries_;

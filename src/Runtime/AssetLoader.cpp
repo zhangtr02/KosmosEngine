@@ -3,6 +3,7 @@
 #include "Assets/CookedFile.h"
 #include "Assets/ModelSerializer.h"
 #include "Assets/Processing/CollisionMeshBuilder.h"
+#include "Core/JobSystem.h"
 #include "Project/AssetManifest.h"
 #include "Renderer/Renderer.h"
 #include <algorithm>
@@ -33,6 +34,7 @@ AssetLoader::~AssetLoader()
     cancel();
     if (isLoading())
         job_.wait();
+    discardPending();
 }
 
 void AssetLoader::importModel(const fs::path& source, const Project& project)
@@ -64,6 +66,7 @@ void AssetLoader::start(fs::path source, Project project, bool openingScene)
         };
         try
         {
+            report(ImportStage::Reading);
             const auto directory = project.cacheDirectory();
             ModelCache cache(directory);
             TextureLoader textures(directory);
@@ -119,7 +122,7 @@ void AssetLoader::start(fs::path source, Project project, bool openingScene)
         }
         return result;
     };
-    job_ = std::async(std::launch::async, std::move(load));
+    job_ = jobs_.submit(std::move(load));
 }
 
 std::optional<AssetLoader::Result> AssetLoader::poll()

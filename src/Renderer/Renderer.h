@@ -21,6 +21,7 @@
 
 struct GLFWwindow;
 struct IrradianceSH;
+class JobSystem;
 class TextureLoader;
 
 struct OverlayTarget
@@ -37,7 +38,7 @@ struct OverlayTarget
 class Renderer
 {
   public:
-    explicit Renderer(GLFWwindow* window);
+    Renderer(GLFWwindow* window, JobSystem& jobs);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -144,6 +145,7 @@ class Renderer
                      const std::function<void(VkCommandBuffer)>& overlay);
 
     GLFWwindow* window_;
+    JobSystem& jobs_;
     VulkanContext context_;
     TexturePool texturePool_{context_};
     VulkanSwapchain swapchain_{context_};

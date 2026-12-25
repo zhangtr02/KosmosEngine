@@ -9,6 +9,7 @@
 #include <functional>
 #include <future>
 
+class JobSystem;
 class Renderer;
 
 class AssetLoader
@@ -29,7 +30,10 @@ class AssetLoader
         bool canceled = false;
     };
 
-    AssetLoader(AssetManager& assets, Renderer& renderer) : assets_(assets), renderer_(renderer) {}
+    AssetLoader(AssetManager& assets, Renderer& renderer, JobSystem& jobs)
+        : assets_(assets), renderer_(renderer), jobs_(jobs)
+    {
+    }
     ~AssetLoader();
     void importModel(const std::filesystem::path& source, const Project& project);
     const Stats& lastLoad() const { return lastLoad_; }
@@ -50,6 +54,7 @@ class AssetLoader
     Stats lastLoad_;
     AssetManager& assets_;
     Renderer& renderer_;
+    JobSystem& jobs_;
     std::atomic<ImportStage> stage_{ImportStage::Reading};
     std::atomic<bool> cancel_{false};
     std::future<Result> job_;

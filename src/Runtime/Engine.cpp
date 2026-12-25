@@ -2,14 +2,15 @@
 #include "RenderSceneBuilder.h"
 #include "Scene/Systems/CameraSystem.h"
 
-Engine::Engine(GLFWwindow* window)
-    : renderer_(window), assets_(
-                             [this](ModelId id)
-                             {
-                                 shapes_.release(id);
-                                 renderer_.releaseModel(id);
-                             }),
-      scene_(renderer_.sceneDefaults()), assetLoader_(assets_, renderer_)
+Engine::Engine(GLFWwindow* window, size_t workerCount)
+    : jobs_(workerCount), renderer_(window, jobs_), shapes_(jobs_),
+      assets_(
+          [this](ModelId id)
+          {
+              shapes_.release(id);
+              renderer_.releaseModel(id);
+          }),
+      scene_(renderer_.sceneDefaults()), assetLoader_(assets_, renderer_, jobs_)
 {
     shapes_.setCacheDirectory(project_.cacheDirectory());
 }
