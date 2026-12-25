@@ -1,6 +1,6 @@
 #include "SphericalHarmonics.h"
 
-#include "Assets/Model/ImportedModel.h"
+#include "Assets/Textures/TextureSource.h"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>

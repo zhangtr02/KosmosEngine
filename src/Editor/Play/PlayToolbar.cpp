@@ -52,7 +52,7 @@ void PlayMode::drawStandaloneLaunch(bool requested, Workspace& workspace,
         return;
     if ((workspace.scenePath().empty() || workspace.modified()) && !workspace.saveScene(camera))
         return;
-    playerProcess_.launch(workspace.scenePath(), engine_.project().file());
+    launchStandalone(workspace);
 }
 
 void PlayMode::drawToolbar(Workspace& workspace, EditorViewport& viewport, bool sceneLoaded,

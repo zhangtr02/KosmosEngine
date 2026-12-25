@@ -1,7 +1,7 @@
 #include "Workspace.h"
 #include "Assets/AssetPath.h"
 #include "Cooking/AssetCooker.h"
-#include "FileDialogs.h"
+#include "Platform/FileDialogs.h"
 #include "Runtime/Engine.h"
 #include "SceneEditing.h"
 #include <chrono>
@@ -12,6 +12,41 @@ namespace fs = std::filesystem;
 
 namespace
 {
+fs::path chooseFile(const Window& window, FileAction action, const Project& project)
+{
+    if (action == FileAction::OpenProject || action == FileAction::NewProject)
+    {
+        const bool create = action == FileAction::NewProject;
+        return FileDialogs::chooseFile(window, {.title = create ? "New Project" : "Open Project",
+                                                .description = "Kosmos Project (*.kproject)",
+                                                .pattern = "*.kproject",
+                                                .extension = "kproject",
+                                                .save = create,
+                                                .confirmOverwrite = false});
+    }
+    const bool model = action == FileAction::ImportModel;
+    fs::path initial;
+    if (project)
+    {
+        initial = project.assetsDirectory();
+        const auto preferred = initial / (model ? "Models" : "Scenes");
+        if (fs::is_directory(preferred))
+            initial = preferred;
+    }
+    if (model)
+        return FileDialogs::chooseFile(window, {.title = "Import Model",
+                                                .description = "Models (*.gltf, *.glb, *.fbx)",
+                                                .pattern = "*.gltf;*.glb;*.fbx",
+                                                .directory = initial});
+    const bool save = action == FileAction::SaveSceneAs;
+    return FileDialogs::chooseFile(window, {.title = save ? "Save Scene As" : "Open Scene",
+                                            .description = "Kosmos Scene (*.kosmos)",
+                                            .pattern = "*.kosmos",
+                                            .extension = "kosmos",
+                                            .directory = initial,
+                                            .save = save});
+}
+
 const char* importStageLabel(ImportStage stage)
 {
     switch (stage)
@@ -35,7 +70,7 @@ const char* importStageLabel(ImportStage stage)
 }
 } // namespace
 
-Workspace::Workspace(GLFWwindow* window, Engine& engine, SceneEditing& editing,
+Workspace::Workspace(Window& window, Engine& engine, SceneEditing& editing,
                      NotificationManager& notifications)
     : window_(window), engine_(engine), editing_(editing), notifications_(notifications)
 {
@@ -126,10 +161,9 @@ bool Workspace::saveScene(const EditorCameraState& camera, bool saveAs)
 {
     try
     {
-        const auto path =
-            saveAs || scenePath_.empty()
-                ? FileDialogs::chooseFile(window_, FileAction::SaveSceneAs, engine_.project())
-                : scenePath_;
+        const auto path = saveAs || scenePath_.empty()
+                              ? chooseFile(window_, FileAction::SaveSceneAs, engine_.project())
+                              : scenePath_;
         if (path.empty())
             return false;
         if (fileExtension(path) != ".kosmos")
@@ -167,7 +201,7 @@ void Workspace::chooseImportFile(FileAction action)
         return;
     try
     {
-        const auto source = FileDialogs::chooseFile(window_, action, engine_.project());
+        const auto source = chooseFile(window_, action, engine_.project());
         if (!source.empty())
             beginImport(action, source);
     }
@@ -282,7 +316,8 @@ void Workspace::beginCook()
     {
         if (engine_.project().mainScene().empty())
             throw std::runtime_error("Set a main scene before cooking content.");
-        const auto directory = FileDialogs::chooseCookDirectory(window_);
+        const auto directory = FileDialogs::chooseDirectory(
+            window_, "Cook Content - choose an empty folder outside Assets");
         if (directory.empty())
             return;
         // Only saved assets cross the worker boundary. Nothing references the live scene.

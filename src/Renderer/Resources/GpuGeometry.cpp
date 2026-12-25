@@ -1,4 +1,5 @@
 #include "GpuGeometry.h"
+#include "Assets/Model/ImportedModel.h"
 #include <cstring>
 
 void GpuGeometry::upload(VulkanContext& context, const UploadCommands& upload, ImportedModel& model,
@@ -97,7 +98,7 @@ void GpuGeometryCache::release(GeometryHandle& geometry)
     dirty_ = true;
 }
 
-GpuGeometryCache::Stats GpuGeometryCache::collectGarbage()
+GeometryStats GpuGeometryCache::collectGarbage()
 {
     std::lock_guard lock(mutex_);
     if (!dirty_)

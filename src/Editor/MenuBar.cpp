@@ -1,6 +1,6 @@
 #include "Editor.h"
 
-#include <GLFW/glfw3.h>
+#include "Platform/Window.h"
 #include <imgui.h>
 
 bool Editor::drawMenuBar(bool sceneLoaded)
@@ -38,7 +38,7 @@ bool Editor::drawMenuBar(bool sceneLoaded)
             ImGui::SetItemTooltip("Show colliders. Ctrl + left-click in Play to apply an impulse.");
             ImGui::EndMenu();
         }
-        play_.drawToolbar(workspace_, viewport_, sceneLoaded, glfwWindowShouldClose(window_));
+        play_.drawToolbar(workspace_, viewport_, sceneLoaded, window_.shouldClose());
         ImGui::EndMainMenuBar();
     }
     const auto& io = ImGui::GetIO();
@@ -55,12 +55,12 @@ bool Editor::drawMenuBar(bool sceneLoaded)
                             ImGuiInputFlags_RouteGlobal))
             action = FileAction::SaveSceneAs;
     }
-    if (glfwWindowShouldClose(window_))
+    if (window_.shouldClose())
     {
         engine_.stopPlay();
-        glfwSetWindowShouldClose(window_, false);
-        if (editing_.modified() && glfwGetWindowAttrib(window_, GLFW_ICONIFIED))
-            glfwRestoreWindow(window_);
+        window_.cancelClose();
+        if (editing_.modified() && window_.minimized())
+            window_.restore();
         if (workspace_.loading())
             workspace_.cancelImport();
         action = FileAction::Exit;

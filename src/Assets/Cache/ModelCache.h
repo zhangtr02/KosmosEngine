@@ -8,17 +8,11 @@
 class ModelCache
 {
   public:
-    struct Stats
-    {
-        size_t hits{}, misses{};
-        double seconds{};
-    };
-
     explicit ModelCache(const std::filesystem::path& directory) : cache_(directory) {}
     ImportedModel load(const std::filesystem::path& source, const ImportProgress& progress = {});
-    const Stats& stats() const { return stats_; }
+    const ModelCacheStats& stats() const { return stats_; }
 
   private:
     DerivedDataCache cache_;
-    Stats stats_;
+    ModelCacheStats stats_;
 };

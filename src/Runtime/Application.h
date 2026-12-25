@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine.h"
+#include "Platform/Window.h"
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -15,11 +16,18 @@ class Application
         try
         {
             Application app;
-            auto* window = app.createWindow(title);
+            Window window({title});
+            if (!app.waitForWindow(window))
+                return EXIT_SUCCESS;
             Engine engine(window);
             Client client(window, engine, std::forward<Args>(args)...);
-            while (client.frame(app.nextFrame()))
+            for (;;)
             {
+                window.pollEvents();
+                // Let the client handle close requests, including an unsaved scene.
+                app.waitForWindow(window);
+                if (!client.frame(app.nextFrame()))
+                    break;
             }
             return EXIT_SUCCESS;
         }
@@ -31,9 +39,7 @@ class Application
     }
 
   private:
-    Application();
-    ~Application();
-    GLFWwindow* createWindow(const char* title);
+    bool waitForWindow(Window& window);
     float nextFrame();
 
     double previousTime_ = 0;

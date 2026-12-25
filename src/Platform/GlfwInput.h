@@ -1,14 +1,15 @@
 #pragma once
 
-#include "Input.h"
+#include "Input/Input.h"
 
 struct GLFWwindow;
+class Window;
 
 // Install before ImGui so its backend chains these callbacks.
 class GlfwInput
 {
   public:
-    explicit GlfwInput(GLFWwindow* window);
+    explicit GlfwInput(Window& window);
     ~GlfwInput();
     GlfwInput(const GlfwInput&) = delete;
     GlfwInput& operator=(const GlfwInput&) = delete;

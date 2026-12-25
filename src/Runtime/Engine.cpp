@@ -1,8 +1,8 @@
 #include "Engine.h"
+#include "Core/Time.h"
 #include "Renderer/Scene/RenderScene.h"
 #include "Runtime/Simulation/TransformInterpolation.h"
 #include "Scene/Systems/CameraSystem.h"
-#include <GLFW/glfw3.h>
 #include <utility>
 
 namespace
@@ -22,7 +22,7 @@ PunctualLight lightParameters(const LightComponent& light)
 }
 
 RenderScene collectRenderScene(const Scene& scene, const RenderTransforms& transforms,
-                               Entity selected)
+                               uint32_t selectedObject)
 {
     RenderScene result;
     const auto& models = scene.components<ModelComponent>();
@@ -40,9 +40,9 @@ RenderScene collectRenderScene(const Scene& scene, const RenderTransforms& trans
     {
         while (light != lights.end() && light->first < entity)
             appendLight();
-        const auto& instance =
-            result.models.emplace_back(model.asset(), entity.id, transforms.world(entity),
-                                       entity == selected, model.pose(), model.materialVariant);
+        const auto& instance = result.models.emplace_back(
+            model.asset(), entity.id, transforms.world(entity), entity.id == selectedObject,
+            model.pose(), model.materialVariant);
         for (const auto& source : model.asset().scene->lights)
             if (instance.nodeVisible(source.node))
                 result.lights.push_back({source, instance.nodeTransform(source.node)});
@@ -53,7 +53,7 @@ RenderScene collectRenderScene(const Scene& scene, const RenderTransforms& trans
 }
 } // namespace
 
-Engine::Engine(GLFWwindow* window, JobSystem::Config jobConfig)
+Engine::Engine(Window& window, JobSystem::Config jobConfig)
     : jobs_(jobConfig), renderer_(window, jobs_), shapes_(jobs_),
       assets_(
           [this](ModelId id)
@@ -130,28 +130,24 @@ void Engine::update(float deltaTime, const Input* input,
         scene_.update(deltaTime, sceneUpdate_);
 }
 
-bool Engine::renderMainCamera(VkRect2D viewport,
-                              const std::function<void(VkCommandBuffer)>& overlay)
+bool Engine::renderMainCamera(Viewport viewport)
 {
     const auto& scene = activeScene();
     const auto main = scene.mainCamera();
     if (!main)
         return false;
-    render(play_ ? play_->renderCamera() : CameraSystem::getView(scene, main), viewport, {},
-           overlay);
+    render(play_ ? play_->renderCamera() : CameraSystem::getView(scene, main), {viewport});
     return true;
 }
 
-void Engine::render(const CameraView& camera, VkRect2D viewport, Entity selected,
-                    const std::function<void(VkCommandBuffer)>& overlay,
-                    std::optional<VkOffset2D> pickPixel)
+void Engine::render(const CameraView& camera, const RenderOptions& options)
 {
     const auto& scene = activeScene();
     const auto transforms =
         play_ ? play_->renderTransforms() : RenderTransforms{scene.transforms()};
-    const double start = glfwGetTime();
-    const auto renderScene = collectRenderScene(scene, transforms, selected);
-    sceneUpdate_.timings.extractionMs = (glfwGetTime() - start) * 1000.0;
-    renderer_.draw(renderScene, scene.rendering, camera, viewport, overlay, pickPixel,
+    const double start = monotonicSeconds();
+    const auto renderScene = collectRenderScene(scene, transforms, options.selectedObject);
+    sceneUpdate_.timings.extractionMs = (monotonicSeconds() - start) * 1000.0;
+    renderer_.draw(renderScene, scene.rendering, camera, options,
                    std::exchange(sceneUpdate_.timings, {}));
 }

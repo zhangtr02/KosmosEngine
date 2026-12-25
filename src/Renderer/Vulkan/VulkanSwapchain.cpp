@@ -1,19 +1,9 @@
 #include "VulkanSwapchain.h"
-#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <array>
 
-bool VulkanSwapchain::recreate(GLFWwindow* window)
+void VulkanSwapchain::recreate(VkExtent2D framebufferSize)
 {
-    int width, height;
-    glfwGetFramebufferSize(window, &width, &height);
-    while (width == 0 || height == 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED))
-    {
-        if (glfwWindowShouldClose(window))
-            return false;
-        glfwWaitEvents();
-        glfwGetFramebufferSize(window, &width, &height);
-    }
     // Recreation waits for all queues; ordinary frames use a fence.
     {
         std::lock_guard lock(context_.queueMutex);
@@ -56,11 +46,10 @@ bool VulkanSwapchain::recreate(GLFWwindow* window)
     extent = capabilities.currentExtent;
     if (extent.width == UINT32_MAX)
     {
-        extent.width = std::clamp(static_cast<uint32_t>(width), capabilities.minImageExtent.width,
+        extent.width = std::clamp(framebufferSize.width, capabilities.minImageExtent.width,
                                   capabilities.maxImageExtent.width);
-        extent.height =
-            std::clamp(static_cast<uint32_t>(height), capabilities.minImageExtent.height,
-                       capabilities.maxImageExtent.height);
+        extent.height = std::clamp(framebufferSize.height, capabilities.minImageExtent.height,
+                                   capabilities.maxImageExtent.height);
     }
     uint32_t imageCount = capabilities.minImageCount + 1;
     if (capabilities.maxImageCount)
@@ -113,7 +102,6 @@ bool VulkanSwapchain::recreate(GLFWwindow* window)
         checkVk(vkCreateSemaphore(context_.device, &semaphore, nullptr, &rendered[i]),
                 "Create present semaphore");
     }
-    return true;
 }
 
 void VulkanSwapchain::destroy()

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Renderer/Profiling/FrameProfiler.h"
+#include "Renderer/Profiling/FrameProfile.h"
 
 class JobSystem;
 

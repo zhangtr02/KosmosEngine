@@ -4,10 +4,11 @@
 #include <algorithm>
 #include <format>
 #include <imgui.h>
+#include <string>
 
 namespace
 {
-std::string memory(VkDeviceSize bytes)
+std::string memory(uint64_t bytes)
 {
     if (bytes >= 1024ull * 1024 * 1024)
         return std::format("{:.2f} GiB", bytes / 1073741824.0);

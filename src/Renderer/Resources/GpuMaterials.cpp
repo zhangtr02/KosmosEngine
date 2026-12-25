@@ -1,4 +1,5 @@
 #include "GpuMaterials.h"
+#include "Assets/Model/ModelScene.h"
 #include "GpuSampler.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>

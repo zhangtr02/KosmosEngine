@@ -3,6 +3,7 @@
 #include "GpuTexture.h"
 
 class GpuSamplerCache;
+struct ModelScene;
 
 // All sets of a model use the same scene, geometry, lighting and shadow bindings.
 struct MaterialResources

@@ -1,8 +1,14 @@
 #pragma once
 
-#include "ImportedModel.h"
 #include "ModelHandle.h"
 #include <optional>
+
+struct XmpMetadata
+{
+    std::string title;
+    std::string author;
+    std::string description;
+};
 
 struct ModelAsset
 {

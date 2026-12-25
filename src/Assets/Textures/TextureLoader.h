@@ -12,10 +12,6 @@ class JobSystem;
 class TextureLoader
 {
   public:
-    struct Stats
-    {
-        size_t hits{}, misses{}, bypassed{}, writeFailures{};
-    };
     using Consumer = std::function<void(size_t index, const TextureData& texture)>;
 
     TextureLoader(const std::filesystem::path& directory, JobSystem& jobs)
@@ -27,10 +23,10 @@ class TextureLoader
     void load(std::span<const TextureSource> sources, std::span<const Material> materials,
               bool supportsBC, uint32_t maxDimension, const ImportProgress& progress,
               const Consumer& consume, const Consumer& prepare = {});
-    const Stats& stats() const { return stats_; }
+    const TextureCacheStats& stats() const { return stats_; }
 
   private:
     JobSystem& jobs_;
     TextureCache cache_;
-    Stats stats_;
+    TextureCacheStats stats_;
 };

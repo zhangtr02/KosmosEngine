@@ -1,7 +1,7 @@
 #pragma once
 
+#include "Core/Entity.h"
 #include "FreeFlightController.h"
-#include "Scene/Entity.h"
 
 class Scene;
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Renderer/Profiling/FrameProfile.h"
 #include "Renderer/Vulkan/VulkanContext.h"
 #include <vector>
 
@@ -35,12 +36,7 @@ class TexturePool
     size_t size() const { return entries_.size(); }
     void clear();
 
-    struct Stats
-    {
-        uint32_t logical{}, physical{};
-        VkDeviceSize bytes{}; // Includes idle images.
-    };
-    const Stats& stats() const { return stats_; }
+    const TexturePoolStats& stats() const { return stats_; }
 
   private:
     struct Entry
@@ -53,5 +49,5 @@ class TexturePool
     VulkanContext& context_;
     std::vector<Entry> entries_;
     uint64_t frame_{};
-    Stats stats_;
+    TexturePoolStats stats_;
 };

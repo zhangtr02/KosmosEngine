@@ -1,7 +1,7 @@
 #pragma once
 
+#include "Core/Entity.h"
 #include "Math/Transform.h"
-#include "Scene/Entity.h"
 #include <vector>
 
 class TransformComponent

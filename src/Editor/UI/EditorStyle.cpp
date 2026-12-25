@@ -1,7 +1,7 @@
 #include "Assets/AssetPath.h"
 #include "Core/SystemPaths.h"
 #include "ImGuiBackend.h"
-#include <GLFW/glfw3.h>
+#include "Platform/Window.h"
 #include <algorithm>
 #include <cmath>
 #include <imgui.h>
@@ -28,8 +28,7 @@ void ImGuiBackend::loadFonts()
 
 float ImGuiBackend::updateStyle()
 {
-    float scale = 1.0f;
-    glfwGetWindowContentScale(window_, &scale, nullptr);
+    float scale = window_.contentScale();
     // Keep the minimum window usable on high-DPI monitors.
     const auto display = ImGui::GetIO().DisplaySize;
     const float fit = std::min(display.x / 840.0f, display.y / 480.0f);

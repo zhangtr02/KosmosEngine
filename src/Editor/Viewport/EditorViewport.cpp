@@ -40,10 +40,10 @@ ViewportArea::ViewportArea(const PanelRect& rect, const Input& input, bool loadi
     size = {viewSize.x, viewSize.y};
     const ImVec2 viewEnd(viewStart.x + viewSize.x, viewStart.y + viewSize.y);
     const auto scale = io.DisplayFramebufferScale;
-    pixels = VkRect2D{{int32_t(viewStart.x * scale.x), int32_t(viewStart.y * scale.y)},
+    pixels = Viewport{{int32_t(viewStart.x * scale.x), int32_t(viewStart.y * scale.y)},
                       {uint32_t(std::max(viewSize.x * scale.x, 1.0f)),
                        uint32_t(std::max(viewSize.y * scale.y, 1.0f))}};
-    aspect = float(pixels.extent.width) / float(pixels.extent.height);
+    aspect = float(pixels.size.x) / float(pixels.size.y);
     const bool hovered =
         !opening && ImGui::IsMouseHoveringRect(viewStart, viewEnd, false) && !io.WantCaptureMouse;
 
@@ -362,7 +362,7 @@ void EditorViewport::focusEntity(Entity entity, float aspect)
     editing_.select(entity);
 }
 
-std::optional<VkOffset2D> EditorViewport::updatePicking(bool gizmoInput, VkRect2D viewport,
+std::optional<glm::ivec2> EditorViewport::updatePicking(bool gizmoInput, Viewport viewport,
                                                         std::optional<uint32_t> id)
 {
     const auto& io = ImGui::GetIO();
@@ -372,7 +372,7 @@ std::optional<VkOffset2D> EditorViewport::updatePicking(bool gizmoInput, VkRect2
         const Entity hit{*id};
         editing_.select(scene_.entities().isAlive(hit) ? hit : Entity{});
     }
-    std::optional<VkOffset2D> pickPixel;
+    std::optional<glm::ivec2> pickPixel;
     const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
     constexpr auto leftButton = ImGuiMouseButton_Left;
     // A drag, text edit or popup gets the first Escape.
@@ -391,8 +391,8 @@ std::optional<VkOffset2D> EditorViewport::updatePicking(bool gizmoInput, VkRect2
         const bool click = gizmoInput && !gizmo_.dragging() &&
                            glm::distance(mouse, *pickPress_) <= io.MouseDragThreshold;
         if (click && ImGui::IsMouseReleased(leftButton))
-            pickPixel = VkOffset2D{int32_t(mouse.x * scale.x) - viewport.offset.x,
-                                   int32_t(mouse.y * scale.y) - viewport.offset.y};
+            pickPixel = glm::ivec2{int32_t(mouse.x * scale.x) - viewport.origin.x,
+                                   int32_t(mouse.y * scale.y) - viewport.origin.y};
         if (!click || !ImGui::IsMouseDown(leftButton))
             pickPress_.reset();
     }

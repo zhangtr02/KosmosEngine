@@ -1,5 +1,5 @@
 #include "FrameContext.h"
-#include <GLFW/glfw3.h>
+#include "Core/Time.h"
 
 void FrameContext::initialize()
 {
@@ -42,10 +42,10 @@ void FrameContext::wait() const
 bool FrameContext::acquire(const VulkanSwapchain& swapchain)
 {
     auto& profile = profiler.current;
-    const double acquireStart = glfwGetTime();
+    const double acquireStart = monotonicSeconds();
     VkResult result = vkAcquireNextImageKHR(context_.device, swapchain.handle, UINT64_MAX,
                                             acquired_, VK_NULL_HANDLE, &imageIndex);
-    profile.acquireMs = (glfwGetTime() - acquireStart) * 1000.0;
+    profile.acquireMs = (monotonicSeconds() - acquireStart) * 1000.0;
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
         return false;
     suboptimal_ = result == VK_SUBOPTIMAL_KHR;
@@ -71,7 +71,7 @@ bool FrameContext::submitAndPresent(const VulkanSwapchain& swapchain)
 {
     auto& profile = profiler.current;
     VkResult result;
-    const double submitStart = glfwGetTime();
+    const double submitStart = monotonicSeconds();
     // Reset only after successful acquire, otherwise OUT_OF_DATE would leave an unsignaled fence.
     checkVk(vkResetFences(context_.device, 1, &fence), "Reset frame fence");
     VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
@@ -98,10 +98,10 @@ bool FrameContext::submitAndPresent(const VulkanSwapchain& swapchain)
     {
         std::lock_guard lock(context_.queueMutex);
         checkVk(vkQueueSubmit2(context_.graphicsQueue, 1, &submit, fence), "Submit frame");
-        const double presentStart = glfwGetTime();
+        const double presentStart = monotonicSeconds();
         profile.submitMs = (presentStart - submitStart) * 1000.0;
         result = vkQueuePresentKHR(context_.presentQueue, &present);
-        profile.presentMs = (glfwGetTime() - presentStart) * 1000.0;
+        profile.presentMs = (monotonicSeconds() - presentStart) * 1000.0;
     }
     if (result != VK_ERROR_OUT_OF_DATE_KHR && result != VK_SUBOPTIMAL_KHR)
         checkVk(result, "Present frame");

@@ -1,11 +1,11 @@
 #include "Editor.h"
 #include "Core/FileIO.h"
 #include "Notifications/NotificationView.h"
+#include "Platform/Window.h"
 #include "UI/EditorLayout.h"
-#include <GLFW/glfw3.h>
 
-Editor::Editor(GLFWwindow* window, Engine& engine)
-    : window_(window), engine_(engine), input_(window), ui_(window, engine.renderer()),
+Editor::Editor(Window& window, Engine& engine)
+    : window_(window), engine_(engine), input_(window), ui_(window, engine.renderer().overlay()),
       editing_(engine.scene(), selection_, notifications_),
       workspace_(window, engine, editing_, notifications_),
       play_(engine, input_, notifications_, physicsDebug_), viewport_(editing_, input_),
@@ -13,7 +13,7 @@ Editor::Editor(GLFWwindow* window, Engine& engine)
       assetsPanel_(engine.assets(), selection_, notifications_),
       inspector_(editing_, engine.renderer(), engine.physicsShapes())
 {
-    glfwSetWindowSizeLimits(window_, 680, 420, GLFW_DONT_CARE, GLFW_DONT_CARE);
+    window_.setMinimumSize(680, 420);
     updateTitle();
 }
 
@@ -24,7 +24,7 @@ void Editor::updateTitle()
     const auto& project = engine_.project();
     const auto title = "Kosmos Editor - " + (project ? project.name() + " - " : "") + name +
                        (editing_.modified() ? " *" : "");
-    glfwSetWindowTitle(window_, title.c_str());
+    window_.setTitle(title.c_str());
 }
 
 bool Editor::applyWorkspaceChanges()
@@ -146,16 +146,12 @@ void Editor::drawPanels(const EditorLayout& layout, float aspect, float uiScale)
     viewport_.drawGizmos(play, physicsDebug_, editingLightAngle);
 }
 
-void Editor::renderScene(VkRect2D viewport)
+void Editor::renderScene(Viewport viewport)
 {
-    const auto overlay = [this](VkCommandBuffer command)
-    {
-        ui_.render(command);
-    };
     if (engine_.playSession())
-        engine_.renderMainCamera(viewport, overlay);
+        engine_.renderMainCamera(viewport);
     else
-        engine_.render(viewport_.activeView(), viewport,
-                       viewport_.previewing() ? Entity{} : selection_.entity, overlay,
-                       viewport_.pickPixel());
+        engine_.render(
+            viewport_.activeView(),
+            {viewport, viewport_.previewing() ? 0 : selection_.entity.id, viewport_.pickPixel()});
 }

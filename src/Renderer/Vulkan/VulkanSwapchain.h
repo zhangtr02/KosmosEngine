@@ -3,12 +3,11 @@
 #include "VulkanContext.h"
 #include <vector>
 
-struct GLFWwindow;
 class VulkanSwapchain
 {
   public:
     explicit VulkanSwapchain(VulkanContext& context) : context_(context) {}
-    bool recreate(GLFWwindow* window);
+    void recreate(VkExtent2D framebufferSize);
     void destroy();
 
     VkSwapchainKHR handle{};

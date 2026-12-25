@@ -1,9 +1,10 @@
 #pragma once
 
-#include "Assets/Model/ImportedModel.h"
+#include "Assets/Model/Mesh.h"
 #include "Core/Rendering/SceneRenderSettings.h"
 #include <array>
 #include <cstddef>
+#include <glm/mat4x4.hpp>
 
 // Keep these layouts in sync with the Slang uniform and storage buffers.
 inline constexpr int spotShadowView = -1 - SceneRenderSettings::maxShadowCascades;

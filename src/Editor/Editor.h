@@ -16,7 +16,7 @@ struct EditorLayout;
 class Editor
 {
   public:
-    Editor(GLFWwindow* window, Engine& engine);
+    Editor(Window& window, Engine& engine);
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
     bool frame(float deltaTime);
@@ -27,9 +27,9 @@ class Editor
     bool drawMenuBar(bool sceneLoaded);
     bool processFileRequest();
     void drawPanels(const EditorLayout& layout, float aspect, float uiScale);
-    void renderScene(VkRect2D viewport);
+    void renderScene(Viewport viewport);
 
-    GLFWwindow* window_;
+    Window& window_;
     Engine& engine_;
     GlfwInput input_;
     ImGuiBackend ui_;

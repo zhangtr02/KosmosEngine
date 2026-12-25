@@ -23,6 +23,8 @@ VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBits
 
 void VulkanContext::initialize(GLFWwindow* window)
 {
+    if (!glfwVulkanSupported())
+        throw std::runtime_error("Vulkan loader or driver is unavailable.");
     createInstance();
     checkVk(glfwCreateWindowSurface(instance, window, nullptr, &surface), "Create surface");
     createDevice();

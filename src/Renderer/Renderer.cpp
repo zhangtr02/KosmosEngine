@@ -1,20 +1,100 @@
 #include "Renderer.h"
+#include "Assets/Model/ImportedModel.h"
 #include "Assets/Textures/TextureDecoder.h"
 #include "Assets/Textures/TextureLoader.h"
+#include "Core/Time.h"
+#include "Lighting/LightClusters.h"
 #include "Lighting/SphericalHarmonics.h"
-#include <GLFW/glfw3.h>
+#include "Platform/Window.h"
+#include "RenderPipeline.h"
+#include "Vulkan/VulkanOverlay.h"
 #include <algorithm>
 #include <glm/matrix.hpp>
 
-Renderer::Renderer(GLFWwindow* window, JobSystem& jobs) : window_(window), jobs_(jobs)
+struct Renderer::Impl
+{
+    Impl(Window& window, JobSystem& jobs, RendererSettings& options);
+    ~Impl() { destroy(); }
+    void resetSceneHistory();
+    void uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
+                     const ImportProgress& progress);
+    void draw(const RenderScene& input, const SceneRenderSettings& rendering,
+              const CameraView& cameraView, const RenderOptions& options, SceneTimings timings);
+    void createSwapchain();
+    void destroy();
+    bool beginFrame(SceneTimings timings);
+    std::vector<PreparedInstance> prepareInstances(std::span<const ModelInstance> instances);
+    void prepareFrame(PreparedFrame& prepared, const RenderScene& input,
+                      const SceneRenderSettings& rendering, const CameraView& cameraView,
+                      VkExtent2D extent, std::optional<glm::ivec2> pickPixel);
+
+    Window& window_;
+    RendererSettings& settings_;
+    JobSystem& jobs_;
+    VulkanContext context_;
+    VulkanOverlay overlay_{context_.queueMutex};
+    VulkanSwapchain swapchain_{context_};
+    FrameContext frame_{context_};
+    FrameHistory history_{context_};
+    Environment environment_{context_};
+    RenderPipeline pipeline_{context_,   frame_,    history_, environment_,
+                             swapchain_, settings_, jobs_};
+    ShadowCache shadowCache_;
+    LightClusters clusters_;
+    GpuTextureCache textures_{context_};
+    GpuGeometryCache geometry_{context_};
+    GpuModelCache models_{context_, textures_, geometry_};
+    SceneRenderSettings sceneDefaults_;
+
+    uint32_t cameraHistoryId_ = 0;
+    glm::uvec2 framebufferSize_{};
+    bool resized_ = false;
+};
+
+Renderer::Renderer(Window& window, JobSystem& jobs)
+    : impl_(std::make_unique<Impl>(window, jobs, settings))
+{
+}
+Renderer::~Renderer() = default;
+
+bool Renderer::supportsMsaa(uint32_t samples) const
+{
+    return impl_->pipeline_.supportsMsaa(samples);
+}
+bool Renderer::supportsGpuDriven() const { return impl_->context_.supportsGpuDriven(); }
+const FrameProfile& Renderer::lastFrame() const { return impl_->frame_.profiler.lastFrame(); }
+const SceneRenderSettings& Renderer::sceneDefaults() const { return impl_->sceneDefaults_; }
+VulkanOverlay& Renderer::overlay() { return impl_->overlay_; }
+void Renderer::resetSceneHistory() { impl_->resetSceneHistory(); }
+std::optional<uint32_t> Renderer::takePickResult() { return impl_->pipeline_.takePickResult(); }
+bool Renderer::releaseModel(ModelId id) { return impl_->models_.release(id); }
+void Renderer::uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
+                           const ImportProgress& progress)
+{
+    impl_->uploadModel(id, model, textures, progress);
+}
+
+void Renderer::draw(const RenderScene& input, const SceneRenderSettings& rendering,
+                    const CameraView& camera, const RenderOptions& options, SceneTimings timings)
+{
+    impl_->draw(input, rendering, camera, options, timings);
+}
+
+Renderer::Impl::Impl(Window& window, JobSystem& jobs, RendererSettings& options)
+    : window_(window), settings_(options), jobs_(jobs)
 {
     try
     {
-        context_.initialize(window_);
+        context_.initialize(window_.nativeHandle());
+        overlay_.instance = context_.instance;
+        overlay_.physicalDevice = context_.physicalDevice;
+        overlay_.device = context_.device;
+        overlay_.queueFamily = context_.graphicsFamily;
+        overlay_.queue = context_.graphicsQueue;
         frame_.initialize();
         environment_.initialize(frame_.command, sceneDefaults_);
         pipeline_.initialize(sceneDefaults_.whiteBalance);
-        settings.msaaSamples = supportsMsaa(4) ? 4 : supportsMsaa(2) ? 2 : 1;
+        settings_.msaaSamples = pipeline_.supportsMsaa(4) ? 4 : pipeline_.supportsMsaa(2) ? 2 : 1;
         createSwapchain();
     }
     catch (...)
@@ -24,38 +104,26 @@ Renderer::Renderer(GLFWwindow* window, JobSystem& jobs) : window_(window), jobs_
     }
 }
 
-Renderer::~Renderer() { destroy(); }
-
-OverlayTarget Renderer::overlayTarget() const
-{
-    return {context_.instance,
-            context_.physicalDevice,
-            context_.device,
-            context_.graphicsFamily,
-            context_.graphicsQueue,
-            swapchain_.format,
-            static_cast<uint32_t>(swapchain_.images.size())};
-}
-
-void Renderer::createSwapchain()
+void Renderer::Impl::createSwapchain()
 {
     const auto previous = swapchain_.format;
-    if (!swapchain_.recreate(window_))
-        return;
+    framebufferSize_ = window_.framebufferSize();
+    swapchain_.recreate({framebufferSize_.x, framebufferSize_.y});
     pipeline_.swapchainChanged(previous);
-    glfwGetFramebufferSize(window_, &framebufferWidth_, &framebufferHeight_);
+    overlay_.format = swapchain_.format;
+    overlay_.imageCount = static_cast<uint32_t>(swapchain_.images.size());
     resized_ = false;
 }
 
-void Renderer::resetSceneHistory()
+void Renderer::Impl::resetSceneHistory()
 {
     pipeline_.resetPicking();
     history_.reset();
     shadowCache_ = {};
 }
 
-void Renderer::uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
-                           const ImportProgress& progress)
+void Renderer::Impl::uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
+                                 const ImportProgress& progress)
 {
     if (progress)
         progress(ImportStage::UploadingGeometry);
@@ -105,7 +173,8 @@ void Renderer::uploadModel(ModelId id, ImportedModel& model, TextureLoader& text
     }
 }
 
-std::vector<PreparedInstance> Renderer::prepareInstances(std::span<const ModelInstance> instances)
+std::vector<PreparedInstance>
+Renderer::Impl::prepareInstances(std::span<const ModelInstance> instances)
 {
     std::vector<PreparedInstance> preparedInstances;
     preparedInstances.reserve(instances.size());
@@ -135,24 +204,15 @@ std::vector<PreparedInstance> Renderer::prepareInstances(std::span<const ModelIn
     return preparedInstances;
 }
 
-bool Renderer::beginFrame(SceneTimings timings)
+bool Renderer::Impl::beginFrame(SceneTimings timings)
 {
-    int width, height;
-    glfwGetFramebufferSize(window_, &width, &height);
-    while (width == 0 || height == 0 || glfwGetWindowAttrib(window_, GLFW_ICONIFIED))
-    {
-        if (glfwWindowShouldClose(window_))
-            return false;
-        glfwWaitEvents();
-        glfwGetFramebufferSize(window_, &width, &height);
-    }
-    if (resized_ || width != framebufferWidth_ || height != framebufferHeight_)
-        createSwapchain();
-    if (glfwWindowShouldClose(window_))
+    if (window_.shouldClose() || window_.minimized())
         return false;
-    const double waitStart = glfwGetTime();
+    if (resized_ || window_.framebufferSize() != framebufferSize_)
+        createSwapchain();
+    const double waitStart = monotonicSeconds();
     frame_.wait();
-    const double waitEnd = glfwGetTime();
+    const double waitEnd = monotonicSeconds();
     models_.collectGarbage();
     // Finish the previous frame's counters before the profiler publishes them.
     pipeline_.collectCullingStats();
@@ -164,13 +224,14 @@ bool Renderer::beginFrame(SceneTimings timings)
     profile.materialTextures = textures_.collectGarbage();
     profile.modelTextureBytes = profile.materialTextures.bytes;
     profile.fenceMs = (waitEnd - waitStart) * 1000.0;
-    profile.prepareMs = (glfwGetTime() - waitEnd) * 1000.0;
+    profile.prepareMs = (monotonicSeconds() - waitEnd) * 1000.0;
     return true;
 }
 
-void Renderer::prepareFrame(PreparedFrame& prepared, const RenderScene& input,
-                            const SceneRenderSettings& rendering, const CameraView& cameraView,
-                            VkExtent2D extent, std::optional<VkOffset2D> pickPixel)
+void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& input,
+                                  const SceneRenderSettings& rendering,
+                                  const CameraView& cameraView, VkExtent2D extent,
+                                  std::optional<glm::ivec2> pickPixel)
 {
     auto& profile = frame_.profiler.current;
     const auto camera = buildRenderView(input.models, cameraView, {extent.width, extent.height});
@@ -180,32 +241,32 @@ void Renderer::prepareFrame(PreparedFrame& prepared, const RenderScene& input,
     scene.cameraDepth = -glm::transpose(camera.view)[2];
     scene.cameraProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
                               projection[3][2]};
-    history_.prepareReflections(scene, input.models, rendering.ssr, extent, settings);
-    const auto lights = prepareLights(scene, input.lights, rendering, settings,
+    history_.prepareReflections(scene, input.models, rendering.ssr, extent, settings_);
+    const auto lights = prepareLights(scene, input.lights, rendering, settings_,
                                       history_.exposure.multiplier(cameraView.settings.exposure));
-    const double clusterStart = glfwGetTime();
+    const double clusterStart = monotonicSeconds();
     clusters_.build(scene, camera, {extent.width, extent.height}, lights.local);
-    profile.clusterMs = (glfwGetTime() - clusterStart) * 1000.0;
+    profile.clusterMs = (monotonicSeconds() - clusterStart) * 1000.0;
     profile.localLights = scene.renderOptions.x;
     profile.clusters = scene.clusterGrid.x * scene.clusterGrid.y * scene.clusterGrid.z;
     profile.maxLightsPerCluster = clusters_.maxLights();
     frame_.resources.uploadLights(lights.local, clusters_.records());
-    const uint32_t gpuLimit = settings.gpuDriven ? context_.maxCullingInputs : 0;
-    const double renderableStart = glfwGetTime();
+    const uint32_t gpuLimit = settings_.gpuDriven ? context_.maxCullingInputs : 0;
+    const double renderableStart = monotonicSeconds();
     auto& renderables = prepared.renderables;
     renderables = prepareRenderables(prepared.instances, scene.viewProjection, gpuLimit, jobs_);
-    const double shadowStart = glfwGetTime();
+    const double shadowStart = monotonicSeconds();
     profile.renderableMs = (shadowStart - renderableStart) * 1000.0;
     prepared.shadows =
-        shadowCache_.update(scene, renderables, camera, rendering, settings, lights, jobs_);
-    const double queueStart = glfwGetTime();
+        shadowCache_.update(scene, renderables, camera, rendering, settings_, lights, jobs_);
+    const double queueStart = monotonicSeconds();
     profile.shadowMs = (queueStart - shadowStart) * 1000.0;
     auto& draws = prepared.draws;
     draws = buildRenderQueue(renderables, camera.view);
     const bool surface = scene.ssrParams.z > 0.0f;
     if (gpuLimit)
         draws.batchOpaque(surface);
-    profile.queueMs = (glfwGetTime() - queueStart) * 1000.0;
+    profile.queueMs = (monotonicSeconds() - queueStart) * 1000.0;
     for (const auto& instance : prepared.instances)
         if (instance.source->selected)
             draws.selectedId = instance.objectId;
@@ -217,20 +278,21 @@ void Renderer::prepareFrame(PreparedFrame& prepared, const RenderScene& input,
     scene.renderOptions.w = rendering.ssao && !draws.opaque.empty();
     if (pickPixel && uint32_t(pickPixel->x) < extent.width &&
         uint32_t(pickPixel->y) < extent.height)
-        draws.pickPixel = glm::ivec2(pickPixel->x, pickPixel->y);
+        draws.pickPixel = pickPixel;
     scene.renderOptions.y = draws.selectedId;
     pipeline_.prepare(prepared);
 }
 
-void Renderer::draw(const RenderScene& input, const SceneRenderSettings& rendering,
-                    const CameraView& cameraView, VkRect2D viewport,
-                    const std::function<void(VkCommandBuffer)>& overlay,
-                    std::optional<VkOffset2D> pickPixel, SceneTimings timings)
+void Renderer::Impl::draw(const RenderScene& input, const SceneRenderSettings& rendering,
+                          const CameraView& cameraView, const RenderOptions& options,
+                          SceneTimings timings)
 {
+    const auto& area = options.viewport;
+    VkRect2D viewport{{area.origin.x, area.origin.y}, {area.size.x, area.size.y}};
     if (!beginFrame(timings))
         return;
     auto& profile = frame_.profiler.current;
-    const double prepareStart = glfwGetTime();
+    const double prepareStart = monotonicSeconds();
     // A camera cut invalidates metering, reprojection and outstanding picks.
     if (cameraHistoryId_ != cameraView.historyId)
     {
@@ -247,20 +309,20 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
         createSwapchain();
         return;
     }
-    prepareFrame(prepared, input, rendering, cameraView, viewport.extent, pickPixel);
+    prepareFrame(prepared, input, rendering, cameraView, viewport.extent, options.pickPixel);
 
-    const double recordStart = glfwGetTime();
+    const double recordStart = monotonicSeconds();
     profile.prepareMs += (recordStart - prepareStart) * 1000.0 - profile.acquireMs;
     frame_.beginCommands();
-    pipeline_.record(prepared, viewport, overlay);
+    pipeline_.record(prepared, viewport, overlay_.draw);
     frame_.endCommands();
-    profile.recordMs = (glfwGetTime() - recordStart) * 1000.0;
+    profile.recordMs = (monotonicSeconds() - recordStart) * 1000.0;
     profile.memory = context_.allocator.stats();
     resized_ = frame_.submitAndPresent(swapchain_);
     history_.commit(prepared.scene, input.models, prepared.meterExposure);
 }
 
-void Renderer::destroy()
+void Renderer::Impl::destroy()
 {
     if (!context_.device)
         return;

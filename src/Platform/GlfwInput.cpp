@@ -1,4 +1,5 @@
 #include "GlfwInput.h"
+#include "Window.h"
 
 #include <GLFW/glfw3.h>
 
@@ -57,7 +58,7 @@ glm::dvec2 cursorPosition(GLFWwindow* window)
 }
 } // namespace
 
-GlfwInput::GlfwInput(GLFWwindow* window) : window_(window)
+GlfwInput::GlfwInput(Window& window) : window_(window.nativeHandle())
 {
     glfwSetWindowUserPointer(window_, this);
     focus(glfwGetWindowAttrib(window_, GLFW_FOCUSED) != 0);

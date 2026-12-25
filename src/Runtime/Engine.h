@@ -26,10 +26,8 @@ struct PhysicsPreparation
 class Engine
 {
   public:
-    explicit Engine(GLFWwindow* window, JobSystem::Config jobConfig = {});
-    Engine(GLFWwindow* window, size_t workerCount) : Engine(window, JobSystem::Config{workerCount})
-    {
-    }
+    explicit Engine(Window& window, JobSystem::Config jobConfig = {});
+    Engine(Window& window, size_t workerCount) : Engine(window, JobSystem::Config{workerCount}) {}
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
@@ -52,11 +50,8 @@ class Engine
     void update(float deltaTime, const Input* input = nullptr,
                 const PlaySession::BeforePhysics& beforePhysics = {});
     // Runtime entry point. A scene without a main camera submits no frame.
-    bool renderMainCamera(VkRect2D viewport,
-                          const std::function<void(VkCommandBuffer)>& overlay = {});
-    void render(const CameraView& camera, VkRect2D viewport, Entity selected = {},
-                const std::function<void(VkCommandBuffer)>& overlay = {},
-                std::optional<VkOffset2D> pickPixel = {});
+    bool renderMainCamera(Viewport viewport);
+    void render(const CameraView& camera, const RenderOptions& options);
 
   private:
     JobSystem jobs_;

@@ -1,7 +1,7 @@
+#include "Core/Time.h"
 #include "Renderer/PostProcess/ColorGrading.h"
 #include "Renderer/RenderPipeline.h"
 #include "Renderer/ShaderTypes.h"
-#include <GLFW/glfw3.h>
 #include <cstring>
 namespace
 {
@@ -59,7 +59,7 @@ void RenderPipeline::updateExposure(bool enabled)
     for (const auto& partial : partials)
         total += glm::dvec2(partial);
     if (total.y > 0.0)
-        history_.exposure.meter(static_cast<float>(total.x / total.y), glfwGetTime());
+        history_.exposure.meter(static_cast<float>(total.x / total.y), monotonicSeconds());
 }
 
 void RenderPipeline::recordExposureMeter()

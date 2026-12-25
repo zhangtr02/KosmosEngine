@@ -1,6 +1,22 @@
 #include "PlayMode.h"
+#include "Core/SystemPaths.h"
 #include "Editor/Viewport/PhysicsDebug.h"
+#include "Editor/Workspace.h"
 #include <imgui.h>
+
+void PlayMode::launchStandalone(const Workspace& workspace)
+{
+    const auto player = executableDirectory() / "KosmosPlayer.exe";
+    if (!std::filesystem::is_regular_file(player))
+        throw std::runtime_error("KosmosPlayer.exe is missing from the editor directory.");
+    if (!std::filesystem::is_regular_file(workspace.scenePath()))
+        throw std::runtime_error("Scene file missing. Save the scene and try again.");
+    std::vector<std::filesystem::path> args;
+    if (workspace.project())
+        args = {workspace.project().file(), "--scene"};
+    args.push_back(std::filesystem::absolute(workspace.scenePath()));
+    playerProcess_.launch(player, args);
+}
 
 void PlayMode::prepare()
 {

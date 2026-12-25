@@ -11,7 +11,7 @@ class Engine;
 class SceneEditing;
 class Project;
 struct SceneDocument;
-struct GLFWwindow;
+class Window;
 
 enum class FileAction
 {
@@ -39,7 +39,7 @@ class Workspace
         bool projectChanged = false;
         bool saved = false;
     };
-    Workspace(GLFWwindow* window, Engine& engine, SceneEditing& editing,
+    Workspace(Window& window, Engine& engine, SceneEditing& editing,
               NotificationManager& notifications);
     ~Workspace();
     const Project& project() const;
@@ -73,7 +73,7 @@ class Workspace
     void beginCook();
     void pollCook();
 
-    GLFWwindow* window_;
+    Window& window_;
     Engine& engine_;
     SceneEditing& editing_;
     NotificationManager& notifications_;

@@ -1,12 +1,11 @@
 #include "ImGuiBackend.h"
-#include <GLFW/glfw3.h>
+#include "Platform/Window.h"
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
 #include <stdexcept>
 
-ImGuiBackend::ImGuiBackend(GLFWwindow* window, Renderer& renderer)
-    : window_(window), renderer_(renderer)
+ImGuiBackend::ImGuiBackend(Window& window, VulkanOverlay& target) : window_(window), target_(target)
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -14,9 +13,17 @@ ImGuiBackend::ImGuiBackend(GLFWwindow* window, Renderer& renderer)
     {
         ImGui::GetIO().IniFilename = nullptr;
         loadFonts();
-        if (!ImGui_ImplGlfw_InitForVulkan(window_, true))
+        if (!ImGui_ImplGlfw_InitForVulkan(window_.nativeHandle(), true))
             throw std::runtime_error("Initialize ImGui GLFW backend");
         syncOverlay();
+        target_.draw = [this](VkCommandBuffer command)
+        {
+            // A resize can replace the swapchain between NewFrame and overlay recording.
+            if (target_.format != format_ || target_.imageCount != imageCount_)
+                return;
+            std::lock_guard lock(target_.queueMutex);
+            ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command);
+        };
     }
     catch (...)
     {
@@ -29,9 +36,10 @@ ImGuiBackend::~ImGuiBackend() { destroyOverlay(); }
 
 void ImGuiBackend::destroyOverlay()
 {
+    target_.draw = {};
     // The runtime may still be finishing a canceled upload on the same queue.
-    auto queueLock = renderer_.lockQueues();
-    vkDeviceWaitIdle(renderer_.overlayTarget().device);
+    std::lock_guard lock(target_.queueMutex);
+    vkDeviceWaitIdle(target_.device);
     const auto& io = ImGui::GetIO();
     if (io.BackendRendererUserData)
         ImGui_ImplVulkan_Shutdown();
@@ -42,17 +50,18 @@ void ImGuiBackend::destroyOverlay()
 
 void ImGuiBackend::syncOverlay()
 {
-    const auto target = renderer_.overlayTarget();
-    if (overlay_.format == target.format && overlay_.imageCount == target.imageCount)
+    const auto& target = target_;
+    if (format_ == target.format && imageCount_ == target.imageCount)
         return;
-    auto queueLock = renderer_.lockQueues();
+    std::lock_guard lock(target_.queueMutex);
     if (ImGui::GetIO().BackendRendererUserData)
     {
         if (vkDeviceWaitIdle(target.device) != VK_SUCCESS)
             throw std::runtime_error("Wait for editor overlay");
         ImGui_ImplVulkan_Shutdown();
     }
-    overlay_ = target;
+    format_ = target.format;
+    imageCount_ = target.imageCount;
     ImGui_ImplVulkan_InitInfo info{};
     info.ApiVersion = VK_API_VERSION_1_3;
     info.Instance = target.instance;
@@ -67,7 +76,7 @@ void ImGuiBackend::syncOverlay()
     auto& dynamic = info.PipelineInfoMain.PipelineRenderingCreateInfo;
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     dynamic.colorAttachmentCount = 1;
-    dynamic.pColorAttachmentFormats = &overlay_.format;
+    dynamic.pColorAttachmentFormats = &format_;
     if (!ImGui_ImplVulkan_Init(&info))
         throw std::runtime_error("Initialize ImGui Vulkan backend");
 }
@@ -86,14 +95,4 @@ float ImGuiBackend::beginFrame(bool mouseCaptured)
 
     ImGui::NewFrame();
     return uiScale;
-}
-
-void ImGuiBackend::render(VkCommandBuffer command)
-{
-    const auto target = renderer_.overlayTarget();
-    if (target.format == overlay_.format && target.imageCount == overlay_.imageCount)
-    {
-        auto queueLock = renderer_.lockQueues();
-        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command);
-    }
 }

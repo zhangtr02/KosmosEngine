@@ -1,11 +1,11 @@
 #pragma once
 
+#include "Core/Entity.h"
 #include "Gizmos/TransformGizmo.h"
-#include "Input/GlfwInput.h"
+#include "Platform/GlfwInput.h"
+#include "Renderer/RenderOptions.h"
 #include "Runtime/Camera/FreeFlightController.h"
 #include "Runtime/Camera/ViewportCamera.h"
-#include "Scene/Entity.h"
-#include <vulkan/vulkan.h>
 
 struct PanelRect;
 class Scene;
@@ -20,7 +20,7 @@ struct ViewportArea
     glm::vec2 origin, size;
     float uiScale;
     bool opening;
-    VkRect2D pixels;
+    Viewport pixels;
     float aspect;
     std::optional<glm::vec2> cursorUV;
 };
@@ -43,7 +43,7 @@ class EditorViewport
                 std::optional<uint32_t> pickResult);
     void drawTools(bool emptyAssets);
     void drawGizmos(const PlaySession* play, const PhysicsDebug& debug, bool editingAngle);
-    std::optional<VkOffset2D> pickPixel() const { return pickPixel_; }
+    std::optional<glm::ivec2> pickPixel() const { return pickPixel_; }
 
   private:
     enum class Navigation
@@ -58,7 +58,7 @@ class EditorViewport
     void updateNavigation(const Input& input, float deltaTime, float viewportHeight, bool hovered);
     void stopNavigation();
     float navigationDistance(glm::vec3 position) const;
-    std::optional<VkOffset2D> updatePicking(bool gizmoInput, VkRect2D viewport,
+    std::optional<glm::ivec2> updatePicking(bool gizmoInput, Viewport viewport,
                                             std::optional<uint32_t> id);
     SceneEditing& editing_;
     Scene& scene_;
@@ -75,5 +75,5 @@ class EditorViewport
     bool opening_ = false;
     bool gizmoInput_ = false;
     Entity previousSelection_;
-    std::optional<VkOffset2D> pickPixel_;
+    std::optional<glm::ivec2> pickPixel_;
 };

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Editor/Notifications/NotificationManager.h"
-#include "Input/GlfwInput.h"
-#include "PlayerProcess.h"
+#include "Platform/GlfwInput.h"
+#include "Platform/Process.h"
 #include "Runtime/Engine.h"
 
 class EditorViewport;
@@ -31,6 +31,7 @@ class PlayMode
         InEditor,
         Standalone
     };
+    void launchStandalone(const Workspace& workspace);
     void setPendingPlay(bool pending);
     void updateColliderNotification();
     void drawPlayModeMenu(bool enabled);
@@ -43,7 +44,7 @@ class PlayMode
     NotificationManager& notifications_;
     PhysicsDebug& physicsDebug_;
     Target target_ = Target::InEditor;
-    PlayerProcess playerProcess_;
+    Process playerProcess_;
     NotificationId colliderNotice_ = 0;
     PhysicsPreparation physicsPreparation_;
     bool pendingPlay_ = false;

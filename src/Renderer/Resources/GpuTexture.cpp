@@ -136,7 +136,7 @@ void GpuTextureCache::release(std::vector<TextureHandle>& handles)
     dirty_ = true;
 }
 
-GpuTextureCache::Stats GpuTextureCache::collectGarbage()
+TextureStats GpuTextureCache::collectGarbage()
 {
     std::lock_guard lock(mutex_);
     if (!dirty_)

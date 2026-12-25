@@ -1,8 +1,8 @@
 #pragma once
 
+#include "Core/Entity.h"
 #include "Core/Physics/ColliderGeometry.h"
 #include "Math/Ray.h"
-#include "Scene/Entity.h"
 
 struct PhysicsQueryFilter
 {

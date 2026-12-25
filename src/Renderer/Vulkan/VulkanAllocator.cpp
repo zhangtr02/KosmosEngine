@@ -85,14 +85,14 @@ void VulkanAllocator::destroyImage(VulkanImage& image)
     image = {};
 }
 
-VulkanAllocator::Stats VulkanAllocator::stats()
+MemoryStats VulkanAllocator::stats()
 {
     // Refresh the driver's estimate periodically. VMA's allocation counters are live.
     if (memoryBudget_ && frame_++ % 60 == 0)
         vmaSetCurrentFrameIndex(allocator_, frame_);
     VmaBudget heaps[VK_MAX_MEMORY_HEAPS]{};
     vmaGetHeapBudgets(allocator_, heaps);
-    Stats result;
+    MemoryStats result;
     for (uint32_t i = 0; i < properties_.memoryHeapCount; ++i)
     {
         const auto& heap = heaps[i];

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Renderer/Profiling/FrameProfile.h"
 #include <vulkan/vulkan.h>
 
 struct VmaAllocator_T;
@@ -31,13 +32,6 @@ struct VulkanImage
 class VulkanAllocator
 {
   public:
-    struct Stats
-    {
-        // All allocator-managed heaps. Driver usage and budget refer to device-local heaps only.
-        VkDeviceSize used{}, reserved{}, deviceUsage{}, budget{};
-        uint32_t allocations{}, blocks{};
-    };
-
     void initialize(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device,
                     bool memoryBudget);
     void destroy();
@@ -45,7 +39,7 @@ class VulkanAllocator
     void destroyBuffer(VulkanBuffer& buffer);
     VulkanImage createImage(const VkImageCreateInfo& info);
     void destroyImage(VulkanImage& image);
-    Stats stats();
+    MemoryStats stats();
 
   private:
     VmaAllocator_T* allocator_{};

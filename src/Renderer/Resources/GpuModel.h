@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/Model/Mesh.h"
 #include "Assets/Model/ModelHandle.h"
 #include "GpuGeometry.h"
 #include "GpuMaterials.h"

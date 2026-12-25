@@ -1,9 +1,7 @@
 #pragma once
 
 #include "Assets/AssetManager.h"
-#include "Assets/Cache/ModelCache.h"
 #include "Assets/ImportProgress.h"
-#include "Assets/Textures/TextureLoader.h"
 #include "Project/Project.h"
 #include "Scene/SceneSerializer.h"
 #include <atomic>
@@ -12,14 +10,16 @@
 
 class JobSystem;
 class Renderer;
+class TextureLoader;
+struct ImportedModel;
 
 class AssetLoader
 {
   public:
     struct Stats
     {
-        ModelCache::Stats models;
-        TextureLoader::Stats textures;
+        ModelCacheStats models;
+        TextureCacheStats textures;
     };
 
     struct Result
