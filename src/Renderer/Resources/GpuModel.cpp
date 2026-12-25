@@ -1,4 +1,4 @@
-#include "GpuModelCache.h"
+#include "GpuModel.h"
 #include "Renderer/Profiling/FrameProfiler.h"
 #include "Renderer/RenderQueue.h"
 

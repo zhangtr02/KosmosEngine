@@ -9,7 +9,7 @@
 #include "Renderer/PostProcess/Exposure.h"
 #include "Renderer/Profiling/FrameProfiler.h"
 #include "Renderer/Resources/FrameResources.h"
-#include "Renderer/Resources/GpuModelCache.h"
+#include "Renderer/Resources/GpuModel.h"
 #include "Renderer/Resources/GpuSamplerCache.h"
 #include "Renderer/Vulkan/VulkanContext.h"
 #include "Renderer/Vulkan/VulkanPipelines.h"

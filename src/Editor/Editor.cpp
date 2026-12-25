@@ -43,7 +43,7 @@ struct PanelRect
 
 struct EditorLayout
 {
-    PanelRect scene, performance, viewport, assets, details;
+    PanelRect scene, stats, viewport, assets, details;
 };
 
 EditorLayout panelLayout(ImVec2 display, float scale)
@@ -61,12 +61,12 @@ EditorLayout panelLayout(ImVec2 display, float scale)
     // On narrow windows, extend Assets under the left column to fit the actions and search.
     const bool narrow = viewWidth < 28 * ImGui::GetFontSize();
     const float leftHeight = narrow ? viewHeight : height;
-    const float performance = std::min(leftHeight * 0.53f, 320 * scale);
+    const float stats = std::min(leftHeight * 0.53f, 208 * scale);
     const float assetX = narrow ? gap : left + 2 * gap;
     const float detailsX = display.x - right - gap;
     return {
-        {{gap, top}, {left, std::max(leftHeight - performance - gap, 1.0f)}},
-        {{gap, top + leftHeight - performance}, {left, performance}},
+        {{gap, top}, {left, std::max(leftHeight - stats - gap, 1.0f)}},
+        {{gap, top + leftHeight - stats}, {left, stats}},
         {{left + 2 * gap, top}, {viewWidth, viewHeight}},
         {{assetX, top + viewHeight + gap}, {std::max(detailsX - assetX - gap, 1.0f), bottom}},
         {{detailsX, top}, {right, height}},
@@ -435,8 +435,8 @@ bool Editor::frame(float deltaTime)
         drawScenePanel(aspect);
     ImGui::End();
     ImGui::EndDisabled();
-    if (beginPanel("Performance", layout.performance))
-        drawPerformancePanel();
+    if (beginPanel("Stats", layout.stats))
+        drawStatsPanel();
     ImGui::End();
     ImGui::BeginDisabled(opening || play);
     if (beginPanel("Assets", layout.assets))

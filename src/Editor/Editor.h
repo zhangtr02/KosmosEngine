@@ -102,7 +102,7 @@ class Editor
     void drawSceneSelector();
     void drawScenePanel(float aspect);
     void drawHierarchy(float aspect, bool create);
-    void drawPerformancePanel();
+    void drawStatsPanel();
     void drawAssetsPanel(float aspect);
     void drawInspector(bool& editingLightAngle);
     void drawDetailsPanel(bool& editingLightAngle);

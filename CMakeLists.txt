@@ -157,12 +157,10 @@ add_library(KosmosRenderer STATIC
     src/Renderer/RenderView.cpp src/Renderer/RenderView.h
     src/Renderer/Resources/Descriptors.cpp
     src/Renderer/Resources/FrameResources.cpp src/Renderer/Resources/FrameResources.h
-    src/Renderer/Resources/GpuGeometryCache.cpp src/Renderer/Resources/GpuGeometryCache.h
     src/Renderer/Resources/GpuGeometry.cpp src/Renderer/Resources/GpuGeometry.h
     src/Renderer/Resources/GpuMaterials.cpp src/Renderer/Resources/GpuMaterials.h
-    src/Renderer/Resources/GpuModel.h
+    src/Renderer/Resources/GpuModel.cpp src/Renderer/Resources/GpuModel.h
     src/Renderer/Resources/GpuSamplerCache.cpp src/Renderer/Resources/GpuSamplerCache.h
-    src/Renderer/Resources/GpuModelCache.cpp src/Renderer/Resources/GpuModelCache.h
     src/Renderer/Resources/GpuTextureCache.cpp src/Renderer/Resources/GpuTextureCache.h
     src/Renderer/Resources/ModelUpload.cpp
     src/Renderer/Resources/RenderTargets.cpp
@@ -228,7 +226,7 @@ add_executable(KosmosEditor
     src/Editor/main.cpp
     src/Editor/Panels/AssetsPanel.cpp
     src/Editor/Panels/DetailsPanel.cpp
-    src/Editor/Panels/PerformancePanel.cpp
+    src/Editor/Panels/StatsPanel.cpp
     src/Editor/Panels/PhysicsProperties.cpp
     src/Editor/Panels/PropertyWidgets.h
     src/Editor/Panels/ScenePanel.cpp

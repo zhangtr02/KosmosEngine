@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Renderer/FrameGraph/TexturePool.h"
-#include "Renderer/Resources/GpuGeometryCache.h"
+#include "Renderer/Resources/GpuGeometry.h"
 #include "Renderer/Resources/GpuTextureCache.h"
 #include <array>
 #include <cstdint>
