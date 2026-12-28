@@ -53,8 +53,8 @@ RenderScene collectRenderScene(const Scene& scene, const RenderTransforms& trans
 }
 } // namespace
 
-Engine::Engine(Window& window, JobSystem::Config jobConfig, uint32_t framesInFlight)
-    : jobs_(jobConfig), renderer_(window, jobs_, framesInFlight), shapes_(jobs_),
+Engine::Engine(Window& window, JobSystem::Config jobConfig, RendererConfig rendererConfig)
+    : jobs_(jobConfig), renderer_(window, jobs_, rendererConfig), shapes_(jobs_),
       assets_(
           [this](ModelId id)
           {

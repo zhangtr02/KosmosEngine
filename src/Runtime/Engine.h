@@ -27,7 +27,7 @@ class Engine
 {
   public:
     explicit Engine(Window& window, JobSystem::Config jobConfig = {},
-                    uint32_t framesInFlight = Renderer::defaultFramesInFlight);
+                    RendererConfig rendererConfig = {});
     Engine(Window& window, size_t workerCount) : Engine(window, JobSystem::Config{workerCount}) {}
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;

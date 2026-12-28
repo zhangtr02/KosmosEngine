@@ -148,5 +148,6 @@ void FrameQueue::waitAll()
 void FrameQueue::advance()
 {
     current().submission = ++submitted_;
+    current().profiler.current.submission = submitted_;
     index_ = (index_ + 1) % count_;
 }

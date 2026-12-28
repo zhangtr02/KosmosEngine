@@ -13,7 +13,7 @@
 
 struct Renderer::Impl
 {
-    Impl(Window& window, JobSystem& jobs, RendererSettings& options, uint32_t framesInFlight);
+    Impl(Window& window, JobSystem& jobs, RendererSettings& options, RendererConfig config);
     ~Impl() { destroy(); }
     void resetSceneHistory();
     void uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
@@ -23,6 +23,7 @@ struct Renderer::Impl
     void createSwapchain();
     void destroy();
     bool beginFrame(SceneTimings timings);
+    void collectFrame(FrameContext& frame);
     std::vector<PreparedInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareFrame(PreparedFrame& prepared, const RenderScene& input,
                       const SceneRenderSettings& rendering, const CameraView& cameraView,
@@ -33,7 +34,7 @@ struct Renderer::Impl
     JobSystem& jobs_;
     VulkanContext context_;
     VulkanOverlay overlay_{context_.queueMutex};
-    VulkanSwapchain swapchain_{context_};
+    VulkanSwapchain swapchain_;
     FrameQueue frames_;
     FrameProfile lastProfile_;
     FrameHistory history_{context_};
@@ -52,8 +53,8 @@ struct Renderer::Impl
     bool resized_ = false;
 };
 
-Renderer::Renderer(Window& window, JobSystem& jobs, uint32_t framesInFlight)
-    : impl_(std::make_unique<Impl>(window, jobs, settings, framesInFlight))
+Renderer::Renderer(Window& window, JobSystem& jobs, RendererConfig config)
+    : impl_(std::make_unique<Impl>(window, jobs, settings, config))
 {
 }
 Renderer::~Renderer() = default;
@@ -64,6 +65,39 @@ bool Renderer::supportsMsaa(uint32_t samples) const
 }
 bool Renderer::supportsGpuDriven() const { return impl_->context_.supportsGpuDriven(); }
 const FrameProfile& Renderer::lastFrame() const { return impl_->lastProfile_; }
+RenderDeviceInfo Renderer::deviceInfo() const
+{
+    VkPhysicalDeviceProperties device;
+    vkGetPhysicalDeviceProperties(impl_->context_.physicalDevice, &device);
+    const auto extent = impl_->swapchain_.extent;
+    return {device.deviceName,
+            device.driverVersion,
+            extent.width,
+            extent.height,
+            static_cast<uint32_t>(impl_->frames_.slots().size()),
+            impl_->swapchain_.vsync()};
+}
+
+uint64_t Renderer::submissionCount() const { return impl_->frames_.nextSubmission() - 1; }
+
+std::vector<FrameProfile> Renderer::collectPendingProfiles()
+{
+    auto& frames = impl_->frames_;
+    frames.waitAll();
+    std::vector<FrameProfile> completed;
+    for (auto& slot : frames.slots())
+    {
+        if (!slot.profiler.current.submission)
+            continue;
+        impl_->collectFrame(slot);
+        completed.push_back(lastFrame());
+    }
+    std::ranges::sort(completed, {}, &FrameProfile::submission);
+    if (!completed.empty())
+        impl_->lastProfile_ = completed.back();
+    return completed;
+}
+
 const SceneRenderSettings& Renderer::sceneDefaults() const { return impl_->sceneDefaults_; }
 VulkanOverlay& Renderer::overlay() { return impl_->overlay_; }
 void Renderer::resetSceneHistory() { impl_->resetSceneHistory(); }
@@ -82,8 +116,9 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
 }
 
 Renderer::Impl::Impl(Window& window, JobSystem& jobs, RendererSettings& options,
-                     uint32_t framesInFlight)
-    : window_(window), settings_(options), jobs_(jobs), frames_(context_, framesInFlight)
+                     RendererConfig config)
+    : window_(window), settings_(options), jobs_(jobs), swapchain_(context_, config.vsync),
+      frames_(context_, config.framesInFlight)
 {
     try
     {
@@ -207,6 +242,12 @@ Renderer::Impl::prepareInstances(std::span<const ModelInstance> instances)
     return preparedInstances;
 }
 
+void Renderer::Impl::collectFrame(FrameContext& frame)
+{
+    pipeline_.collectReadbacks(frame);
+    frame.profiler.collect(context_.device, lastProfile_);
+}
+
 bool Renderer::Impl::beginFrame(SceneTimings timings)
 {
     if (window_.shouldClose() || window_.minimized())
@@ -218,8 +259,7 @@ bool Renderer::Impl::beginFrame(SceneTimings timings)
     frame.wait();
     const double waitEnd = monotonicSeconds();
     models_.collectGarbage(frame.submission);
-    pipeline_.collectReadbacks();
-    frame.profiler.collect(context_.device, lastProfile_);
+    collectFrame(frame);
     auto& profile = frame.profiler.current;
     profile.scene = timings;
     profile.geometry = geometry_.collectGarbage();

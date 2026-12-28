@@ -111,13 +111,16 @@ fs::path Project::assetsDirectory() const
     return manifest_ ? root() : *this ? root() / "Assets" : fs::path{};
 }
 
+fs::path Project::dataDirectory() const
+{
+    return *this && !manifest_ ? root() / ".kosmos" : userCacheDirectory() / "KosmosEngine";
+}
+
 fs::path Project::cacheDirectory() const
 {
     if (manifest_)
         return {};
-    if (*this)
-        return root() / ".kosmos" / "Cache";
-    return userCacheDirectory() / "KosmosEngine" / "DerivedDataCache";
+    return dataDirectory() / (*this ? "Cache" : "DerivedDataCache");
 }
 
 void Project::save(const fs::path& mainScene) const

@@ -11,15 +11,22 @@
 class Application
 {
   public:
-    template <class Client, class... Args> static int run(const char* title, Args&&... args)
+    struct Settings
+    {
+        WindowSettings window;
+        JobSystem::Config jobs;
+        RendererConfig renderer;
+    };
+
+    template <class Client, class... Args> static int run(const Settings& settings, Args&&... args)
     {
         try
         {
             Application app;
-            Window window({title});
+            Window window(settings.window);
             if (!app.waitForWindow(window))
                 return EXIT_SUCCESS;
-            Engine engine(window);
+            Engine engine(window, settings.jobs, settings.renderer);
             Client client(window, engine, std::forward<Args>(args)...);
             for (;;)
             {

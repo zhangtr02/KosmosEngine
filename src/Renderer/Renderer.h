@@ -5,6 +5,8 @@
 #include "RenderOptions.h"
 #include "RendererSettings.h"
 #include <memory>
+#include <string>
+#include <vector>
 
 class Window;
 class JobSystem;
@@ -17,11 +19,25 @@ struct SceneRenderSettings;
 struct ImportedModel;
 struct VulkanOverlay;
 
+struct RendererConfig
+{
+    uint32_t framesInFlight = 2;
+    bool vsync = true;
+};
+
+struct RenderDeviceInfo
+{
+    std::string name;
+    uint32_t driverVersion;
+    uint32_t width, height;
+    uint32_t framesInFlight;
+    bool vsync;
+};
+
 class Renderer
 {
   public:
-    static constexpr uint32_t defaultFramesInFlight = 2;
-    Renderer(Window& window, JobSystem& jobs, uint32_t framesInFlight = defaultFramesInFlight);
+    Renderer(Window& window, JobSystem& jobs, RendererConfig config = {});
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -29,7 +45,11 @@ class Renderer
     RendererSettings settings;
     bool supportsMsaa(uint32_t samples) const;
     bool supportsGpuDriven() const;
+    RenderDeviceInfo deviceInfo() const;
+    uint64_t submissionCount() const;
     const FrameProfile& lastFrame() const;
+    // Wait for outstanding submissions without recording another frame.
+    std::vector<FrameProfile> collectPendingProfiles();
     const SceneRenderSettings& sceneDefaults() const;
     void resetSceneHistory();
     VulkanOverlay& overlay();

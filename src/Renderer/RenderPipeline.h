@@ -48,7 +48,7 @@ class RenderPipeline
     void prepare(PreparedFrame& prepared);
     void record(const PreparedFrame& prepared, VkRect2D region,
                 const std::function<void(VkCommandBuffer)>& overlay);
-    void collectReadbacks();
+    void collectReadbacks(FrameContext& slot);
     void resetReadbacks();
     std::optional<uint32_t> takePickResult();
     bool supportsMsaa(uint32_t samples) const

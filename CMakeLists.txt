@@ -127,9 +127,10 @@ target_link_libraries(KosmosCooker PRIVATE KosmosCooking)
 
 add_executable(KosmosPlayer
     src/Player/main.cpp
+    src/Player/Benchmark.cpp src/Player/Benchmark.h
     src/Player/Player.cpp src/Player/Player.h
 )
-target_link_libraries(KosmosPlayer PRIVATE KosmosRuntime)
+target_link_libraries(KosmosPlayer PRIVATE KosmosRuntime nlohmann_json::nlohmann_json)
 
 add_subdirectory(src/Editor)
 set_target_properties(KosmosEditor KosmosPlayer KosmosCooker PROPERTIES

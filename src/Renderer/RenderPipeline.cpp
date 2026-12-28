@@ -23,9 +23,8 @@ void RenderPipeline::swapchainChanged(VkFormat previous)
     }
 }
 
-void RenderPipeline::collectReadbacks()
+void RenderPipeline::collectReadbacks(FrameContext& slot)
 {
-    auto& slot = frame();
     culling_.collect(slot.resources, slot.profiler.current);
     // Preserve a completed click even if the editor did not poll before slot reuse.
     if (auto hit = slot.picking.takeResult(slot))

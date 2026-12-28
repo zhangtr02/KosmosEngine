@@ -24,6 +24,8 @@ class Project
     const std::filesystem::path& mainScene() const { return mainScene_; }
     std::filesystem::path root() const { return file_.parent_path(); }
     std::filesystem::path assetsDirectory() const;
+    // Writable generated files stay outside cooked content and standalone scenes.
+    std::filesystem::path dataDirectory() const;
     std::filesystem::path cacheDirectory() const;
     std::vector<std::filesystem::path> findScenes() const;
     void setMainScene(const std::filesystem::path& scene);

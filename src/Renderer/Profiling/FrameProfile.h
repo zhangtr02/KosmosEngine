@@ -35,6 +35,7 @@ struct MemoryStats
 
 struct FrameProfile
 {
+    uint64_t submission{}; // Zero until this frame has been submitted.
     // CPU wall times on the render thread, in milliseconds. Keep blocking calls separate.
     SceneTimings scene;
     // These three stages are already included in prepareMs.

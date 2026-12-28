@@ -81,8 +81,23 @@ void VulkanSwapchain::recreate(VkExtent2D framebufferSize)
             break;
         }
     info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    if (!vsync_)
+    {
+        const auto query = [&](VkPresentModeKHR* modes)
+        {
+            checkVk(vkGetPhysicalDeviceSurfacePresentModesKHR(context_.physicalDevice,
+                                                              context_.surface, &count, modes),
+                    "Query present modes");
+        };
+        query(nullptr);
+        std::vector<VkPresentModeKHR> modes(count);
+        query(modes.data());
+        if (std::ranges::find(modes, VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end())
+            info.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    }
     info.clipped = VK_TRUE;
     checkVk(vkCreateSwapchainKHR(context_.device, &info, nullptr, &handle), "Create swapchain");
+    presentMode_ = info.presentMode;
     checkVk(vkGetSwapchainImagesKHR(context_.device, handle, &count, nullptr),
             "Get swapchain images");
     images.resize(count);

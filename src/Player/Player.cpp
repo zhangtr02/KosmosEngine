@@ -8,10 +8,14 @@
 #include <stdexcept>
 #include <utility>
 
-Player::Player(Window& window, Engine& engine, const std::filesystem::path& path, Project project)
+Player::Player(Window& window, Engine& engine, const std::filesystem::path& path, Project project,
+               std::optional<BenchmarkSettings> benchmark)
     : window_(window), engine_(engine), input_(window),
-      title_("Kosmos Player - " + pathUtf8(path.filename()))
+      title_(benchmark ? "Kosmos Benchmark - " + pathUtf8(path.stem())
+                       : "Kosmos Player - " + pathUtf8(path.filename()))
 {
+    if (benchmark)
+        benchmark_.emplace(*benchmark, path);
     engine_.jobs().setMode(JobSystem::Mode::Throughput);
     engine_.assetLoader().openScene(path, std::move(project));
 }
@@ -28,15 +32,16 @@ bool Player::prepareScene(float aspect)
             throw std::runtime_error("Scene loading canceled");
         fallback_ = result->document->editorCamera;
         engine_.replaceScene(std::move(result->document->scene), std::move(result->project));
-        window_.setTitle("Kosmos Player - Preparing physics");
     }
     const auto physics = engine_.preparePhysics();
     if (physics.state == PhysicsPreparation::Failed)
         throw std::runtime_error(physics.error);
     if (physics.state == PhysicsPreparation::Building)
+    {
+        window_.setTitle("Kosmos Player - Preparing physics");
         return false;
+    }
 
-    // PlaySession only uses this view when the scene has no main camera.
     ViewportCamera camera;
     camera.restore(fallback_);
     const auto& scene = engine_.scene();
@@ -44,6 +49,11 @@ bool Player::prepareScene(float aspect)
         camera.frameScene(scene, aspect);
     engine_.jobs().setMode(JobSystem::Mode::Interactive);
     engine_.startPlay(camera.cameraView());
+    if (benchmark_)
+    {
+        benchmark_->start(engine_);
+        return true;
+    }
     input_.reset();
     input_.capture(engine_.playSession()->needsMouseCapture());
     window_.setTitle(title_.c_str());
@@ -88,19 +98,28 @@ bool Player::frame(float deltaTime)
 {
     const auto input = input_.sample();
     if (window_.shouldClose() || input.isPressed(Key::Escape))
+    {
+        if (benchmark_)
+            throw std::runtime_error("Benchmark canceled");
         return false;
+    }
 
     const auto size = window_.framebufferSize();
-    if (!engine_.playSession())
+    const bool loading = !engine_.playSession();
+    if (loading && !prepareScene(float(size.x) / float(size.y)))
     {
-        if (!prepareScene(float(size.x) / float(size.y)))
-        {
-            // Poll asynchronous jobs without busy waiting or blocking close requests.
-            window_.waitEvents(1.0 / 60.0);
-            return true;
-        }
+        // Poll asynchronous jobs without busy waiting or blocking close requests.
+        window_.waitEvents(1.0 / 60.0);
+        return true;
     }
-    else
+    if (benchmark_)
+    {
+        if (const auto progress = benchmark_->progress(); !progress.empty())
+            window_.setTitle((title_ + " - " + progress).c_str());
+        benchmark_->beginFrame();
+        engine_.update(static_cast<float>(PlaySession::fixedDeltaTime));
+    }
+    else if (!loading)
     {
         const bool active = routeInput(*engine_.playSession(), input);
         engine_.update(deltaTime, active ? &input : nullptr);
@@ -108,5 +127,5 @@ bool Player::frame(float deltaTime)
 
     if (!engine_.renderMainCamera({{0, 0}, size}))
         throw std::runtime_error("No active camera");
-    return true;
+    return !benchmark_ || benchmark_->endFrame(engine_);
 }
