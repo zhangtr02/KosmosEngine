@@ -85,7 +85,7 @@ void GpuCulling::prepare(VulkanContext& context, FrameResources& resources,
     const uint32_t groups = (count_ + 63) / 64;
     auto* stats = static_cast<const glm::uvec2*>(
         resources.mappedData(FrameBinding::Stats, groups * sizeof(glm::uvec2)));
-    groups_ = {stats, groups};
+    resources.cullingStats = {stats, groups};
     if (!pipeline_)
     {
         const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(CullParams)};
@@ -110,7 +110,7 @@ void GpuCulling::record(VkCommandBuffer command, VkDescriptorSet frameSet,
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &frameSet, 0,
                             nullptr);
     vkCmdPushConstants(command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
-    vkCmdDispatch(command, static_cast<uint32_t>(groups_.size()), 1, 1);
+    vkCmdDispatch(command, (count_ + 63) / 64, 1, 1);
 
     VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
     barrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -132,19 +132,18 @@ void GpuCulling::record(VkCommandBuffer command, VkDescriptorSet frameSet,
     vkCmdPipelineBarrier2(command, &dependency);
 }
 
-void GpuCulling::collect(FrameProfile& profile)
+void GpuCulling::collect(FrameResources& resources, FrameProfile& profile)
 {
     // Only the profiler reads the results, after the existing frame fence.
-    if (groups_.empty())
+    if (resources.cullingStats.empty())
         return;
-    for (const auto& group : groups_)
+    for (const auto& group : resources.cullingStats)
     {
         profile.visible -= group.x;
         profile.culled += group.x;
         profile.triangles += group.y;
     }
-    groups_ = {};
-    count_ = 0;
+    resources.cullingStats = {};
 }
 
 void GpuCulling::destroy(VkDevice device)

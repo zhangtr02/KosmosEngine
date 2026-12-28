@@ -2,6 +2,8 @@
 
 #include "Renderer/Vulkan/VulkanContext.h"
 #include <array>
+#include <glm/vec2.hpp>
+#include <span>
 
 struct GpuLight;
 struct GpuScene;
@@ -28,7 +30,16 @@ struct DynamicBuffer
     VkDeviceSize capacity{}; // Requested range, excluding Vulkan allocation padding.
 };
 
-// One frame in flight. Buffer growth and writes happen after the frame fence.
+// Descriptors that can change between submissions, including all screen-space inputs.
+struct FrameDescriptors
+{
+    VkDescriptorPool pool{};
+    VkDescriptorSet postprocess{}, ssr{}, hiZ{}, screen{};
+    std::array<VkDescriptorSet, 2> transmission{};
+    std::array<VkDescriptorSet, 3> bloom{}, ssao{};
+};
+
+// Buffer growth and writes happen only after this slot's fence.
 class FrameResources
 {
   public:
@@ -47,7 +58,9 @@ class FrameResources
 
     VkDescriptorSet set{};
     VulkanBuffer scene;
-    VulkanBuffer emptyGeometry;
+    FrameDescriptors descriptors;
+    VulkanBuffer exposureReadback;
+    std::span<const glm::uvec2> cullingStats;
 
   private:
     DynamicBuffer& ensure(FrameBinding binding, VkDeviceSize bytes);

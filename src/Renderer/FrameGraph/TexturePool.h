@@ -28,7 +28,7 @@ class TexturePool
     TexturePool(const TexturePool&) = delete;
     TexturePool& operator=(const TexturePool&) = delete;
 
-    // Called after the previous frame's fence. Slots stay valid until the next frame.
+    // Images are reused in graphics queue order. Retire only after all referencing frames.
     void beginFrame();
     uint32_t acquire(const TextureDesc& desc);
     void release(uint32_t slot) { entries_[slot].inUse = false; }

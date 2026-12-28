@@ -28,9 +28,9 @@ void RenderPipeline::recordDepth(std::span<const DrawItem> draws, DepthPass type
     }
     const VkViewport viewport{0.0f, 0.0f, float(extent.width), float(extent.height), 0.0f, 1.0f};
     const VkRect2D scissor{{0, 0}, extent};
-    vkCmdSetViewport(frame_.command, 0, 1, &viewport);
-    vkCmdSetScissor(frame_.command, 0, 1, &scissor);
-    vkCmdSetDepthCompareOp(frame_.command, camera ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS);
+    vkCmdSetViewport(frame().command, 0, 1, &viewport);
+    vkCmdSetScissor(frame().command, 0, 1, &scissor);
+    vkCmdSetDepthCompareOp(frame().command, camera ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS);
     depth.imageView = camera  ? cameraDepth
                       : spot  ? spotShadowMap_.view
                       : point ? pointShadowFaces_[layer]
@@ -39,8 +39,8 @@ void RenderPipeline::recordDepth(std::span<const DrawItem> draws, DepthPass type
                           : spot  ? spotShadowView
                           : point ? int(layer)
                                   : -1 - int(layer);
-    vkCmdBeginRendering(frame_.command, &rendering);
+    vkCmdBeginRendering(frame().command, &rendering);
     geometry_.record(draws, surface ? PipelineType::Surface : PipelineType::Depth, depthView,
                      sun ? pipelines_.opaqueSunDepth : VK_NULL_HANDLE);
-    vkCmdEndRendering(frame_.command);
+    vkCmdEndRendering(frame().command);
 }

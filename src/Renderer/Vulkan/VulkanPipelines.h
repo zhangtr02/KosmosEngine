@@ -26,12 +26,6 @@ enum class PipelineType
     Bloom,
     Postprocess
 };
-// Both SSAO and Bloom run an initial pass followed by two separable blur passes.
-struct ScreenFilter
-{
-    VkPipeline pipeline{};
-    std::array<VkDescriptorSet, 3> sets{};
-};
 
 class VulkanPipelines
 {
@@ -45,8 +39,8 @@ class VulkanPipelines
     void reset(TopologyPipelines& pipelines);
     void destroy();
 
-    ScreenFilter ssaoFilter;
-    ScreenFilter bloomFilter;
+    VkPipeline ssaoPipeline{};
+    VkPipeline bloomPipeline{};
     VkPipeline hiZPipeline{};
     VkDescriptorSetLayout ssrDescriptorLayout{};
     VkPipelineLayout ssrPipelineLayout{};

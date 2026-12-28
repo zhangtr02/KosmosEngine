@@ -1,11 +1,13 @@
 #include "RenderPipeline.h"
 #include <algorithm>
+#include <utility>
 
 void RenderPipeline::initialize(const WhiteBalance& balance)
 {
     createShadowResources();
     // Allocate small persistent buffers after the large lighting images to limit fragmentation.
-    frame_.resources.initialize();
+    emptyGeometry_ = context_.allocator.createBuffer(
+        sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferMemory::Device);
     createDescriptors();
     updateColorLut(balance);
 }
@@ -21,12 +23,43 @@ void RenderPipeline::swapchainChanged(VkFormat previous)
     }
 }
 
+void RenderPipeline::collectReadbacks()
+{
+    auto& slot = frame();
+    culling_.collect(slot.resources, slot.profiler.current);
+    // Preserve a completed click even if the editor did not poll before slot reuse.
+    if (auto hit = slot.picking.takeResult(slot))
+        completedPick_ = hit;
+}
+
+void RenderPipeline::resetPicking()
+{
+    completedPick_.reset();
+    for (auto& slot : frames_.slots())
+        slot.picking.reset();
+}
+
+void RenderPipeline::resetReadbacks()
+{
+    resetPicking();
+    for (auto& slot : frames_.slots())
+        slot.metered = false;
+}
+
+std::optional<uint32_t> RenderPipeline::takePickResult()
+{
+    for (auto& slot : frames_.slots())
+        if (auto hit = slot.picking.takeResult(slot))
+            return hit;
+    return std::exchange(completedPick_, std::nullopt);
+}
+
 void RenderPipeline::prepareTargets(VkRect2D& viewport, bool meterExposure,
                                     const WhiteBalance& balance)
 {
     updateColorLut(balance);
     updateExposure(meterExposure);
-    if (meterExposure && !exposureReadback_.mapped)
+    if (meterExposure && !frame().resources.exposureReadback.mapped)
         createExposureMeter();
     viewport.offset.x = std::clamp(viewport.offset.x, 0, int32_t(swapchain_.extent.width - 1));
     viewport.offset.y = std::clamp(viewport.offset.y, 0, int32_t(swapchain_.extent.height - 1));
@@ -57,7 +90,7 @@ void RenderPipeline::prepare(PreparedFrame& prepared)
     }
     if ((!prepared.shadows.empty() || (ssao && !ssr)) && !pipelines_.depthPipelines.front())
         createPipeline(PipelineType::Depth);
-    if (ssao && !pipelines_.ssaoFilter.pipeline)
+    if (ssao && !pipelines_.ssaoPipeline)
         createPipeline(PipelineType::Ssao);
     if (ssr && !pipelines_.ssrPipeline)
     {
@@ -67,15 +100,19 @@ void RenderPipeline::prepare(PreparedFrame& prepared)
     }
 
     if (context_.supportsGpuDriven())
-        culling_.prepare(context_, frame_.resources, pipelines_.frameLayout, draws, ssao || ssr);
+        culling_.prepare(context_, frame().resources, pipelines_.frameLayout, draws, ssao || ssr);
     if (draws.needsPicking() && !pipelines_.pickingPipelines.front())
         createPipeline(PipelineType::Picking);
-    picking_.prepare(context_.allocator, draws);
-    if (scene.lighting.w > 0 && !pipelines_.bloomFilter.pipeline)
+    // Only the latest click should change the editor selection.
+    if (draws.pickPixel)
+        resetPicking();
+    frame().picking.prepare(context_.allocator, draws);
+    if (scene.lighting.w > 0 && !pipelines_.bloomPipeline)
         createPipeline(PipelineType::Bloom);
-    frame_.resources.uploadScene(scene);
-    auto& profile = frame_.profiler.current;
-    profile.frameBufferBytes = frame_.resources.bytes();
+    frame().resources.uploadScene(scene);
+    auto& profile = frame().profiler.current;
+    for (auto& slot : frames_.slots())
+        profile.frameBufferBytes += slot.resources.bytes();
     profile.materialSamplers = samplers_.size();
 }
 
@@ -86,8 +123,21 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
     const auto& draws = prepared.draws;
     const auto& shadows = prepared.shadows;
     const bool bloom = scene.lighting.w > 0;
-    const uint32_t imageIndex = frame_.imageIndex;
+    const uint32_t imageIndex = frame().imageIndex;
     using Usage = FrameGraph::Usage;
+    // Keep one shared GPU image pool, shadow cache, transmission image and SSR history.
+    // Order consecutive frames on the graphics queue without stalling CPU recording.
+    if (frames_.slots().size() > 1)
+    {
+        VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        barrier.srcStageMask = barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        dependency.memoryBarrierCount = 1;
+        dependency.pMemoryBarriers = &barrier;
+        vkCmdPipelineBarrier2(frame().command, &dependency);
+    }
     FrameGraph graph(texturePool_);
 
     // Only dirty layers need transitions. All cached layers stay in shadow-sampling layout.
@@ -121,7 +171,7 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
             .addPass("Culling",
                      [&]
                      {
-                         culling_.record(frame_.command, frame_.resources.set,
+                         culling_.record(frame().command, frame().resources.set,
                                          scene.viewProjection);
                      })
             .sideEffect();
@@ -152,8 +202,8 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
         }
     }
     if (ssao)
-        ao = addFilter(graph, "SSAO", pipelines_.ssaoFilter, cameraDepth, aoFormat, shadowSampler_,
-                       scene.cameraProjection);
+        ao = addFilter(graph, "SSAO", pipelines_.ssaoPipeline, descriptors().ssao, cameraDepth,
+                       aoFormat, shadowSampler_, scene.cameraProjection);
     if (ssr)
         reflection = addReflections(graph, cameraDepth, surface);
 
@@ -199,8 +249,8 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
             .addPass("Picking",
                      [&, pickDepth]
                      {
-                         picking_.record(frame_.command, geometry_, sceneExtent_, draws,
-                                         graph.image(ids).view, graph.image(pickDepth).view);
+                         frame().picking.record(frame().command, geometry_, sceneExtent_, draws,
+                                                graph.image(ids).view, graph.image(pickDepth).view);
                      })
             .write(ids)
             .write(pickDepth, Usage::DepthAttachment);
@@ -218,8 +268,8 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
 
     FrameGraph::Texture glow;
     if (bloom)
-        glow = addFilter(graph, "Bloom", pipelines_.bloomFilter, hdr, hdrFormat, clampSampler_,
-                         {0, 0, settings_.bloomThreshold, 1});
+        glow = addFilter(graph, "Bloom", pipelines_.bloomPipeline, descriptors().bloom, hdr,
+                         hdrFormat, clampSampler_, {0, 0, settings_.bloomThreshold, 1});
 
     const auto output =
         graph.importTexture("Swapchain", {swapchain_.images[imageIndex]}, Usage::Discard);
@@ -239,39 +289,41 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
             .addPass("Readback",
                      [&]
                      {
-                         picking_.readback(frame_.command, graph.image(ids).handle,
-                                           {draws.pickPixel->x, draws.pickPixel->y});
+                         frame().picking.readback(frame().command, graph.image(ids).handle,
+                                                  {draws.pickPixel->x, draws.pickPixel->y});
                      })
             .read(ids, Usage::TransferSource)
             .sideEffect();
 
     graph.present(output);
     graph.compile();
-    frame_.profiler.current.textures = texturePool_.stats();
+    frame().profiler.current.textures = texturePool_.stats();
 
     // Metering and postprocessing share a set. Resolve all its views before either binds it.
-    writeSampledImage(postprocessSet_, 0, graph.image(hdr).view, clampSampler_);
-    writeSampledImage(postprocessSet_, 2, graph.image(bloom ? glow : hdr).view, clampSampler_);
-    writeSampledImage(postprocessSet_, 3, graph.image(ids).view, VK_NULL_HANDLE);
+    writeSampledImage(descriptors().postprocess, 0, graph.image(hdr).view, clampSampler_);
+    writeSampledImage(descriptors().postprocess, 2, graph.image(bloom ? glow : hdr).view,
+                      clampSampler_);
+    writeSampledImage(descriptors().postprocess, 3, graph.image(ids).view, VK_NULL_HANDLE);
     // Vulkan requires valid bindings even when the corresponding effect is disabled.
     const auto fallback = environment_.brdfLut.view;
-    writeSampledImage(screenSet_, 0, ssao ? graph.image(ao).view : fallback, clampSampler_);
-    writeSampledImage(screenSet_, 1, ssr ? graph.image(cameraDepth).view : fallback,
+    writeSampledImage(descriptors().screen, 0, ssao ? graph.image(ao).view : fallback,
+                      clampSampler_);
+    writeSampledImage(descriptors().screen, 1, ssr ? graph.image(cameraDepth).view : fallback,
                       shadowSampler_);
-    writeSampledImage(screenSet_, 2, ssr ? graph.image(surface).view : fallback, clampSampler_);
-    writeSampledImage(screenSet_, 3, ssr ? graph.image(reflection).view : fallback, clampSampler_);
+    writeSampledImage(descriptors().screen, 2, ssr ? graph.image(surface).view : fallback,
+                      clampSampler_);
+    writeSampledImage(descriptors().screen, 3, ssr ? graph.image(reflection).view : fallback,
+                      clampSampler_);
 
-    graph.execute(frame_.command, frame_.profiler);
+    graph.execute(frame().command, frame().profiler);
 }
 
 void RenderPipeline::destroy()
 {
     pipelines_.destroy();
     culling_.destroy(context_.device);
-    picking_.destroy(context_.allocator);
     vkDestroyPipeline(context_.device, meteringPipeline_, nullptr);
-    vkDestroyDescriptorPool(context_.device, descriptorPool_, nullptr);
-    context_.allocator.destroyBuffer(exposureReadback_);
+    context_.allocator.destroyBuffer(emptyGeometry_);
     samplers_.destroy();
     vkDestroySampler(context_.device, shadowSampler_, nullptr);
     for (auto view : shadowLayers_)

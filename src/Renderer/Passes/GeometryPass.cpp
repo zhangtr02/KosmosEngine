@@ -10,14 +10,15 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
 {
     if (draws.empty())
         return;
+    auto& frame = frames_.current();
     const bool transparent = type == PipelineType::Transparent;
     const auto& pipelines = pipelines_.geometry(type);
     const auto* bindlessPipelines = type == PipelineType::Mesh ? &pipelines_.bindlessPipelines
                                     : type == PipelineType::Surface
                                         ? &pipelines_.bindlessSurfacePipelines
                                         : nullptr;
-    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            pipelines_.geometryLayout, 1, 1, &frame_.resources.set, 0, nullptr);
+    vkCmdBindDescriptorSets(frame.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            pipelines_.geometryLayout, 1, 1, &frame.resources.set, 0, nullptr);
     VkPipeline boundPipeline = VK_NULL_HANDLE;
     const GpuGeometry* boundGeometry = nullptr;
     VkDescriptorSet boundDescriptor{}, boundTable{};
@@ -50,7 +51,7 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
             if (model.materials.table != boundTable)
             {
                 boundTable = model.materials.table;
-                vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                vkCmdBindDescriptorSets(frame.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                         pipelines_.geometryLayout, 4, 1, &boundTable, 0, nullptr);
             }
         }
@@ -60,7 +61,7 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
                            : pipelines_.standardPipelines[topology];
         if (pipeline != boundPipeline)
         {
-            vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdBindPipeline(frame.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             boundPipeline = pipeline;
         }
         // Cube projections omit the screen Y flip. A mirrored node also reverses winding.
@@ -68,8 +69,8 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
         if (model.geometry.get() != boundGeometry)
         {
             const VkDeviceSize offset = 0;
-            vkCmdBindVertexBuffers(frame_.command, 0, 1, &model.geometry->vertices.handle, &offset);
-            vkCmdBindIndexBuffer(frame_.command, model.geometry->indices.handle, 0,
+            vkCmdBindVertexBuffers(frame.command, 0, 1, &model.geometry->vertices.handle, &offset);
+            vkCmdBindIndexBuffer(frame.command, model.geometry->indices.handle, 0,
                                  VK_INDEX_TYPE_UINT32);
             boundGeometry = model.geometry.get();
         }
@@ -77,13 +78,13 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
             renderable.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
         if (cull != boundCull)
         {
-            vkCmdSetCullMode(frame_.command, cull);
+            vkCmdSetCullMode(frame.command, cull);
             boundCull = cull;
         }
         const auto descriptor = model.materials.descriptor(primitive.materialIndex);
         if (descriptor != boundDescriptor)
         {
-            vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            vkCmdBindDescriptorSets(frame.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                     pipelines_.geometryLayout, 0, 1, &descriptor, 0, nullptr);
             boundDescriptor = descriptor;
         }
@@ -128,13 +129,13 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
             constants.emissiveFactor =
                 glm::vec3(settings_.emissive ? settings_.emissiveStrength : 0.0f);
         }
-        vkCmdPushConstants(frame_.command, pipelines_.geometryLayout,
+        vkCmdPushConstants(frame.command, pipelines_.geometryLayout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(constants), &constants);
         const auto winding = clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
         if (winding != boundWinding)
         {
-            vkCmdSetFrontFace(frame_.command, winding);
+            vkCmdSetFrontFace(frame.command, winding);
             boundWinding = winding;
         }
         if (indirect)
@@ -144,19 +145,19 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
                 type == PipelineType::Mesh ? item.forwardCompact : item.depthCompact;
             if (compact)
             {
-                const auto buffer = frame_.resources.commands();
-                vkCmdDrawIndexedIndirectCount(frame_.command, buffer, (compact + 1) * stride,
-                                              buffer, compact * stride, count, stride);
-                ++frame_.profiler.current.meshDraws;
+                const auto buffer = frame.resources.commands();
+                vkCmdDrawIndexedIndirectCount(frame.command, buffer, (compact + 1) * stride, buffer,
+                                              compact * stride, count, stride);
+                ++frame.profiler.current.meshDraws;
             }
             else
             {
                 for (uint32_t offset = 0; offset < count;)
                 {
                     const auto size = std::min(count - offset, context_.maxIndirectDraws);
-                    vkCmdDrawIndexedIndirect(frame_.command, frame_.resources.commands(),
+                    vkCmdDrawIndexedIndirect(frame.command, frame.resources.commands(),
                                              (item.firstCommand + offset) * stride, size, stride);
-                    ++frame_.profiler.current.meshDraws;
+                    ++frame.profiler.current.meshDraws;
                     offset += size;
                 }
             }
@@ -164,11 +165,11 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
         }
         else
         {
-            ++frame_.profiler.current.meshDraws;
-            vkCmdDrawIndexed(frame_.command, primitive.indexCount, primitive.instanceCount,
+            ++frame.profiler.current.meshDraws;
+            vkCmdDrawIndexed(frame.command, primitive.indexCount, primitive.instanceCount,
                              primitive.firstIndex, primitive.vertexOffset, primitive.firstInstance);
             if (primitive.topology == PrimitiveTopology::Triangles)
-                frame_.profiler.current.triangles +=
+                frame.profiler.current.triangles +=
                     uint64_t(primitive.indexCount / 3) * primitive.instanceCount;
             draws = draws.subspan(1);
         }

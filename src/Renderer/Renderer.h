@@ -20,7 +20,8 @@ struct VulkanOverlay;
 class Renderer
 {
   public:
-    Renderer(Window& window, JobSystem& jobs);
+    static constexpr uint32_t defaultFramesInFlight = 2;
+    Renderer(Window& window, JobSystem& jobs, uint32_t framesInFlight = defaultFramesInFlight);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;

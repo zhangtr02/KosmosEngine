@@ -34,10 +34,10 @@ struct PreparedFrame
 class RenderPipeline
 {
   public:
-    RenderPipeline(VulkanContext& context, FrameContext& frame, FrameHistory& history,
+    RenderPipeline(VulkanContext& context, FrameQueue& frames, FrameHistory& history,
                    const Environment& environment, const VulkanSwapchain& swapchain,
                    const RendererSettings& settings, JobSystem& jobs)
-        : context_(context), frame_(frame), history_(history), environment_(environment),
+        : context_(context), frames_(frames), history_(history), environment_(environment),
           swapchain_(swapchain), settings_(settings), jobs_(jobs)
     {
     }
@@ -48,9 +48,9 @@ class RenderPipeline
     void prepare(PreparedFrame& prepared);
     void record(const PreparedFrame& prepared, VkRect2D region,
                 const std::function<void(VkCommandBuffer)>& overlay);
-    void collectCullingStats() { culling_.collect(frame_.profiler.current); }
-    void resetPicking() { picking_.reset(); }
-    std::optional<uint32_t> takePickResult() { return picking_.takeResult(frame_); }
+    void collectReadbacks();
+    void resetReadbacks();
+    std::optional<uint32_t> takePickResult();
     bool supportsMsaa(uint32_t samples) const
     {
         return samples == 1 || ((samples == 2 || samples == 4) && (supportedSamples_ & samples));
@@ -64,9 +64,13 @@ class RenderPipeline
     static constexpr VkExtent2D shadowExtent{shadowMapSize, shadowMapSize};
     static constexpr VkExtent2D pointShadowExtent{512, 512};
 
+    FrameContext& frame() { return frames_.current(); }
+    FrameDescriptors& descriptors() { return frame().resources.descriptors; }
     void createDescriptors();
+    void createFrameDescriptors(FrameResources& resources);
     void writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
                            VkSampler sampler);
+    void resetPicking();
     void createShadowResources();
     void createPipeline(PipelineType type);
     void configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
@@ -86,14 +90,15 @@ class RenderPipeline
     void recordFullscreen(VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet input,
                           VkImageView target, VkExtent2D extent,
                           const glm::vec4* parameters = nullptr);
-    FrameGraph::Texture addFilter(FrameGraph& graph, const char* name, const ScreenFilter& filter,
+    FrameGraph::Texture addFilter(FrameGraph& graph, const char* name, VkPipeline pipeline,
+                                  const std::array<VkDescriptorSet, 3>& sets,
                                   FrameGraph::Texture input, VkFormat format, VkSampler sampler,
                                   glm::vec4 parameters);
     FrameGraph::Texture addReflections(FrameGraph& graph, FrameGraph::Texture cameraDepth,
                                        FrameGraph::Texture surface);
 
     VulkanContext& context_;
-    FrameContext& frame_;
+    FrameQueue& frames_;
     FrameHistory& history_;
     const Environment& environment_;
     const VulkanSwapchain& swapchain_;
@@ -102,9 +107,10 @@ class RenderPipeline
 
     TexturePool texturePool_{context_};
     VulkanPipelines pipelines_{context_};
-    GeometryPass geometry_{frame_, pipelines_, settings_, context_};
+    GeometryPass geometry_{frames_, pipelines_, settings_, context_};
     GpuCulling culling_;
-    PickingPass picking_;
+    std::optional<uint32_t> completedPick_;
+    VulkanBuffer emptyGeometry_;
     VkExtent2D sceneExtent_{};
     VkFormat depthFormat_{};
     VkSampleCountFlags supportedSamples_ = VK_SAMPLE_COUNT_1_BIT;
@@ -116,18 +122,11 @@ class RenderPipeline
     std::array<VkImageView, 6> pointShadowFaces_{};
     VkSampler shadowSampler_{};
     VkPipeline meteringPipeline_{};
-    VulkanBuffer exposureReadback_;
     VulkanImage colorLut_;
     WhiteBalance lutWhiteBalance_;
     VulkanImage transmissionBackground_;
     VkExtent2D halfExtent_{};
-    VkDescriptorSet hiZSet_{};
-    VkDescriptorSet ssrSet_{};
-    VkDescriptorSet screenSet_{};
     VkSampler clampSampler_{};
     VkSampler linearMipSampler_{};
     GpuSamplerCache samplers_{context_};
-    VkDescriptorPool descriptorPool_{};
-    std::array<VkDescriptorSet, 2> transmissionSets_{};
-    VkDescriptorSet postprocessSet_{};
 };

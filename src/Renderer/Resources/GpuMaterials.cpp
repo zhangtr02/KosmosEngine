@@ -113,7 +113,7 @@ void GpuMaterials::createDescriptors(VulkanContext& context, GpuSamplerCache& sa
     const std::array<VkDescriptorPoolSize, 3> sizes{{
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
          count * materialSamplerCount + (context.bindless ? textureTableSize : 0)},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count * 2},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, count + context.bindless},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -154,20 +154,23 @@ void GpuMaterials::createDescriptors(VulkanContext& context, GpuSamplerCache& sa
             &resources.spotShadow};
         for (uint32_t binding = advancedTextureBase; binding < materialBindingCount; ++binding)
             images[binding] = &materialImages[BaseTextureCount + binding - advancedTextureBase];
-        std::array<VkWriteDescriptorSet, materialBindingCount> writes{};
+        std::array<VkWriteDescriptorSet, materialBindingCount - 1> writes{};
+        uint32_t written = 0;
         for (uint32_t binding = 0; binding < images.size(); ++binding)
         {
-            auto& write = writes[binding];
+            if (binding == 1) // Scene uniforms live in the frame set.
+                continue;
+            auto& write = writes[written++];
             write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             write.dstSet = sets_[index];
             write.dstBinding = binding;
             write.descriptorCount = 1;
             write.pImageInfo = images[binding];
             write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            if (binding == 1 || binding == 5)
+            if (binding == 5)
             {
                 write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-                write.pBufferInfo = binding == 1 ? &resources.scene : &resources.irradiance;
+                write.pBufferInfo = &resources.irradiance;
             }
             else if (binding == 13)
             {

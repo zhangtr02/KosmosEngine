@@ -70,6 +70,7 @@ void EditorViewport::cancelInteraction()
     gizmo_.endDrag();
     pickPress_.reset();
     pickPixel_.reset();
+    awaitingPick_ = false;
 }
 
 void EditorViewport::validatePreview()
@@ -174,6 +175,7 @@ void EditorViewport::drawGizmos(const PlaySession* play, const PhysicsDebug& deb
     if ((camera || light) && pickPixel_)
     {
         // Consume the icon click before requesting a GPU readback.
+        awaitingPick_ = false;
         editing_.select(camera ? camera : light);
         pickPixel_.reset();
     }
@@ -367,8 +369,12 @@ std::optional<glm::ivec2> EditorViewport::updatePicking(bool gizmoInput, Viewpor
 {
     const auto& io = ImGui::GetIO();
     const auto scale = io.DisplayFramebufferScale;
-    if (id && !previewCamera_)
+    // A delayed readback must not override a newer selection or Escape.
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || previewCamera_)
+        awaitingPick_ = false;
+    if (id && awaitingPick_)
     {
+        awaitingPick_ = false;
         const Entity hit{*id};
         editing_.select(scene_.entities().isAlive(hit) ? hit : Entity{});
     }
@@ -385,6 +391,7 @@ std::optional<glm::ivec2> EditorViewport::updatePicking(bool gizmoInput, Viewpor
         else
             editing_.select({});
         pickPress_.reset();
+        awaitingPick_ = false;
     }
     if (pickPress_)
     {
@@ -396,5 +403,7 @@ std::optional<glm::ivec2> EditorViewport::updatePicking(bool gizmoInput, Viewpor
         if (!click || !ImGui::IsMouseDown(leftButton))
             pickPress_.reset();
     }
+    if (pickPixel)
+        awaitingPick_ = true;
     return pickPixel;
 }

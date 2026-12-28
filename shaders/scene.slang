@@ -37,5 +37,11 @@ struct GpuScene
     float4x4 worldFromClip;
 };
 
-[[vk::binding(1, 0)]] ConstantBuffer<GpuScene> scene;
+// Geometry shares immutable material sets. Postprocessing uses its own per-frame set.
+#ifdef GEOMETRY_PASS
+[[vk::binding(9, 1)]]
+#else
+[[vk::binding(1, 0)]]
+#endif
+ConstantBuffer<GpuScene> scene;
 [[vk::binding(3, 1)]] StructuredBuffer<GpuLight> localLights;

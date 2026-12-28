@@ -8,7 +8,6 @@
 
 void FrameHistory::reset()
 {
-    meteringPending_ = false;
     exposure.reset();
     reflections_.models.clear();
 }
@@ -20,10 +19,8 @@ VulkanImage FrameHistory::currentColor() const
     return color;
 }
 
-void FrameHistory::commit(const GpuScene& scene, std::span<const ModelInstance> instances,
-                          bool metered)
+void FrameHistory::commit(const GpuScene& scene, std::span<const ModelInstance> instances)
 {
-    meteringPending_ = metered;
     if (reflections_.current.attachment)
     {
         std::swap(reflections_.current, reflections_.previous);

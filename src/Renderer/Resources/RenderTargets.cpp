@@ -75,7 +75,7 @@ void RenderPipeline::createShadowResources()
     checkVk(vkCreateSampler(context_.device, &sampler, nullptr, &shadowSampler_),
             "Create shadow sampler");
     // All descriptors need valid layouts, including the inactive local shadow image.
-    context_.beginUpload(frame_.command);
+    context_.beginUpload(frame().command);
     std::array<VkImageMemoryBarrier2, 3> barriers{};
     const std::array images{shadowMap_.handle, pointShadowMap_.handle, spotShadowMap_.handle};
     const std::array layerCounts{uint32_t(shadowLayers_.size()), uint32_t(pointShadowFaces_.size()),
@@ -95,12 +95,13 @@ void RenderPipeline::createShadowResources()
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size());
     dependency.pImageMemoryBarriers = barriers.data();
-    vkCmdPipelineBarrier2(frame_.command, &dependency);
-    context_.endUpload(frame_.command);
+    vkCmdPipelineBarrier2(frame().command, &dependency);
+    context_.endUpload(frame().command);
 }
 
 void RenderPipeline::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples)
 {
+    frames_.waitAll();
     destroyRenderTargets();
     sceneExtent_ = size;
     halfExtent_ = {(size.width + 1) / 2, (size.height + 1) / 2};
@@ -130,6 +131,7 @@ void RenderPipeline::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBi
 
 void RenderPipeline::destroyRenderTargets()
 {
+    resetPicking();
     texturePool_.clear();
     history_.releaseReflections();
     context_.destroyImage(transmissionBackground_);

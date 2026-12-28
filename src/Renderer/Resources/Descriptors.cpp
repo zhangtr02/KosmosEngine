@@ -38,6 +38,8 @@ void RenderPipeline::createDescriptors()
         bindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                        VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    // Keep the shader's material binding numbers stable. Binding 1 is reserved.
+    bindings[1].descriptorCount = 0;
     layout.bindingCount = static_cast<uint32_t>(bindings.size());
     layout.pBindings = bindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr,
@@ -57,6 +59,7 @@ void RenderPipeline::createDescriptors()
                 "Create material table layout");
     }
     // SSR reads depth, scene uniforms, normal/roughness, Hi-Z and previous HDR.
+    bindings[1].descriptorCount = 1;
     layout.bindingCount = 5;
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr,
                                         &pipelines_.ssrDescriptorLayout),
@@ -88,7 +91,9 @@ void RenderPipeline::createDescriptors()
     checkVk(
         vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &pipelines_.screenLayout),
         "Create screen descriptor layout");
-    const std::array<VkDescriptorSetLayoutBinding, 9> frameBindings{{
+    const std::array<VkDescriptorSetLayoutBinding, 10> frameBindings{{
+        {9, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
@@ -102,64 +107,73 @@ void RenderPipeline::createDescriptors()
         {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
     }};
     layout.bindingCount =
-        context_.supportsGpuDriven() ? 8u + (context_.maxCompactBatches != 0) : 5u;
+        context_.supportsGpuDriven() ? 9u + (context_.maxCompactBatches != 0) : 6u;
     layout.pBindings = frameBindings.data();
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr, &pipelines_.frameLayout),
             "Create frame layout");
+    for (auto& slot : frames_.slots())
+        createFrameDescriptors(slot.resources);
+}
+
+void RenderPipeline::createFrameDescriptors(FrameResources& resources)
+{
+    auto& sets = resources.descriptors;
     const std::array<VkDescriptorPoolSize, 4> sizes{{
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16 + screenSamplerCount},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = 13; // Frame, postprocess, SSR, seven filters, screen and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
-    checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &descriptorPool_),
+    checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &sets.pool),
             "Create descriptor pool");
     VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    allocate.descriptorPool = descriptorPool_;
+    allocate.descriptorPool = sets.pool;
     allocate.descriptorSetCount = 1;
     allocate.pSetLayouts = &pipelines_.frameLayout;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &frame_.resources.set),
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &resources.set),
             "Allocate frame set");
     allocate.pSetLayouts = &pipelines_.postprocessDescriptorLayout;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &postprocessSet_),
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &sets.postprocess),
             "Allocate postprocess set");
     allocate.pSetLayouts = &pipelines_.ssrDescriptorLayout;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &ssrSet_), "Allocate SSR set");
-    const VkDescriptorBufferInfo buffer{frame_.resources.scene.handle, 0, sizeof(GpuScene)};
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &sets.ssr), "Allocate SSR set");
+    const VkDescriptorBufferInfo buffer{resources.scene.handle, 0, sizeof(GpuScene)};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstBinding = 1;
     write.descriptorCount = 1;
     write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     write.pBufferInfo = &buffer;
-    for (auto set : {postprocessSet_, ssrSet_})
+    for (auto set : {sets.postprocess, sets.ssr})
     {
         write.dstSet = set;
         vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
     }
+    write.dstSet = resources.set;
+    write.dstBinding = 9;
+    vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);
     const std::array imageLayouts{pipelines_.filterDescriptorLayout,
                                   pipelines_.filterDescriptorLayout,
                                   pipelines_.filterDescriptorLayout};
     allocate.descriptorSetCount = static_cast<uint32_t>(imageLayouts.size());
     allocate.pSetLayouts = imageLayouts.data();
-    checkVk(
-        vkAllocateDescriptorSets(context_.device, &allocate, pipelines_.bloomFilter.sets.data()),
-        "Allocate Bloom sets");
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, pipelines_.ssaoFilter.sets.data()),
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, sets.bloom.data()),
+            "Allocate Bloom sets");
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, sets.ssao.data()),
             "Allocate SSAO sets");
-    allocate.descriptorSetCount = static_cast<uint32_t>(transmissionSets_.size());
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, transmissionSets_.data()),
+    allocate.descriptorSetCount = static_cast<uint32_t>(sets.transmission.size());
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, sets.transmission.data()),
             "Allocate transmission sets");
     allocate.descriptorSetCount = 1;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &hiZSet_), "Allocate Hi-Z set");
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &sets.hiZ), "Allocate Hi-Z set");
     allocate.pSetLayouts = &pipelines_.screenLayout;
-    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &screenSet_),
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &sets.screen),
             "Allocate screen set");
     // Opaque draws share the transmission shader and need a valid fallback descriptor.
-    writeSampledImage(transmissionSets_[0], 0, environment_.prefiltered.view, linearMipSampler_);
+    writeSampledImage(sets.transmission[0], 0, environment_.prefiltered.view, linearMipSampler_);
 }
 
 void RenderPipeline::writeSampledImage(VkDescriptorSet set, uint32_t binding, VkImageView view,
@@ -179,10 +193,8 @@ void RenderPipeline::writeSampledImage(VkDescriptorSet set, uint32_t binding, Vk
 void RenderPipeline::createModelDescriptors(GpuModel& model, const ModelScene& scene,
                                             const UploadCommands& upload)
 {
-    const VkDescriptorBufferInfo buffer{frame_.resources.scene.handle, 0, sizeof(GpuScene)};
-    const VkDescriptorBufferInfo geometry{model.geometry->data.handle
-                                              ? model.geometry->data.handle
-                                              : frame_.resources.emptyGeometry.handle,
+    const VkDescriptorBufferInfo geometry{model.geometry->data.handle ? model.geometry->data.handle
+                                                                      : emptyGeometry_.handle,
                                           0, VK_WHOLE_SIZE};
     const auto lightingView = model.environment.view;
     const VkDescriptorBufferInfo irradiance{lightingView ? model.irradiance.handle
@@ -204,7 +216,6 @@ void RenderPipeline::createModelDescriptors(GpuModel& model, const ModelScene& s
                                            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
     const MaterialResources resources{pipelines_.descriptorLayout,
                                       pipelines_.materialTableLayout,
-                                      buffer,
                                       geometry,
                                       irradiance,
                                       prefiltered,

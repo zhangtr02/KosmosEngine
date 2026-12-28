@@ -3,6 +3,8 @@
 #include "Renderer/RenderPipeline.h"
 #include "Renderer/ShaderTypes.h"
 #include <cstring>
+#include <utility>
+
 namespace
 {
 constexpr uint32_t meteringGroups = 512;
@@ -18,8 +20,10 @@ void RenderPipeline::updateColorLut(const WhiteBalance& balance)
     const auto lut = ColorGrading::makeLut(balance, jobs_);
     auto image =
         context_.uploadImage(lut.data(), {size, size}, hdrFormat, lut.size() * sizeof(uint64_t), 1,
-                             frame_.command, frame_.fence, {}, size);
-    writeSampledImage(postprocessSet_, 4, image.view, clampSampler_);
+                             frame().command, frame().fence, {}, size);
+    // The synchronous upload used the graphics queue, so older draws have finished.
+    for (auto& slot : frames_.slots())
+        writeSampledImage(slot.resources.descriptors.postprocess, 4, image.view, clampSampler_);
     context_.destroyImage(colorLut_);
     colorLut_ = image;
     lutWhiteBalance_ = balance;
@@ -27,13 +31,15 @@ void RenderPipeline::updateColorLut(const WhiteBalance& balance)
 
 void RenderPipeline::createExposureMeter()
 {
-    meteringPipeline_ = context_.createComputePipeline(pipelines_.postprocessPipelineLayout,
-                                                       "exposure_metering.compute.spv");
-    exposureReadback_ = context_.allocator.createBuffer(
+    if (!meteringPipeline_)
+        meteringPipeline_ = context_.createComputePipeline(pipelines_.postprocessPipelineLayout,
+                                                           "exposure_metering.compute.spv");
+    frame().resources.exposureReadback = context_.allocator.createBuffer(
         exposureReadbackBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferMemory::Readback);
-    const VkDescriptorBufferInfo buffer{exposureReadback_.handle, 0, exposureReadbackBytes};
+    const VkDescriptorBufferInfo buffer{frame().resources.exposureReadback.handle, 0,
+                                        exposureReadbackBytes};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = postprocessSet_;
+    write.dstSet = descriptors().postprocess;
     write.dstBinding = 5;
     write.descriptorCount = 1;
     write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -43,18 +49,19 @@ void RenderPipeline::createExposureMeter()
 
 void RenderPipeline::updateExposure(bool enabled)
 {
-    const bool sampleReady = history_.takeMeteringSample();
     if (!enabled)
     {
+        for (auto& slot : frames_.slots())
+            slot.metered = false;
         history_.exposure.reset();
         return;
     }
-    if (!sampleReady)
+    if (!std::exchange(frame().metered, false))
         return;
 
     // The frame fence has completed. Finish the reduction without another GPU wait.
     std::array<glm::vec2, meteringGroups> partials;
-    std::memcpy(partials.data(), exposureReadback_.mapped, exposureReadbackBytes);
+    std::memcpy(partials.data(), frame().resources.exposureReadback.mapped, exposureReadbackBytes);
     glm::dvec2 total(0.0);
     for (const auto& partial : partials)
         total += glm::dvec2(partial);
@@ -64,11 +71,11 @@ void RenderPipeline::updateExposure(bool enabled)
 
 void RenderPipeline::recordExposureMeter()
 {
-    vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_COMPUTE, meteringPipeline_);
-    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            pipelines_.postprocessPipelineLayout, 0, 1, &postprocessSet_, 0,
-                            nullptr);
-    vkCmdDispatch(frame_.command, meteringGroups, 1, 1);
+    vkCmdBindPipeline(frame().command, VK_PIPELINE_BIND_POINT_COMPUTE, meteringPipeline_);
+    vkCmdBindDescriptorSets(frame().command, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            pipelines_.postprocessPipelineLayout, 0, 1, &descriptors().postprocess,
+                            0, nullptr);
+    vkCmdDispatch(frame().command, meteringGroups, 1, 1);
 
     VkBufferMemoryBarrier2 readback{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
     readback.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -76,12 +83,12 @@ void RenderPipeline::recordExposureMeter()
     readback.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
     readback.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
     readback.srcQueueFamilyIndex = readback.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    readback.buffer = exposureReadback_.handle;
+    readback.buffer = frame().resources.exposureReadback.handle;
     readback.size = exposureReadbackBytes;
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.bufferMemoryBarrierCount = 1;
     dependency.pBufferMemoryBarriers = &readback;
-    vkCmdPipelineBarrier2(frame_.command, &dependency);
+    vkCmdPipelineBarrier2(frame().command, &dependency);
 }
 
 void RenderPipeline::recordFullscreen(VkPipeline pipeline, VkPipelineLayout layout,
@@ -90,9 +97,9 @@ void RenderPipeline::recordFullscreen(VkPipeline pipeline, VkPipelineLayout layo
 {
     const VkViewport viewport{0.0f, 0.0f, float(extent.width), float(extent.height), 0.0f, 1.0f};
     const VkRect2D scissor{{0, 0}, extent};
-    vkCmdSetViewport(frame_.command, 0, 1, &viewport);
-    vkCmdSetScissor(frame_.command, 0, 1, &scissor);
-    vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vkCmdSetViewport(frame().command, 0, 1, &viewport);
+    vkCmdSetScissor(frame().command, 0, 1, &scissor);
+    vkCmdBindPipeline(frame().command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = target;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -103,14 +110,14 @@ void RenderPipeline::recordFullscreen(VkPipeline pipeline, VkPipelineLayout layo
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &color;
-    vkCmdBeginRendering(frame_.command, &rendering);
-    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &input,
+    vkCmdBeginRendering(frame().command, &rendering);
+    vkCmdBindDescriptorSets(frame().command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &input,
                             0, nullptr);
     if (parameters)
-        vkCmdPushConstants(frame_.command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+        vkCmdPushConstants(frame().command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(glm::vec4), parameters);
-    vkCmdDraw(frame_.command, 3, 1, 0, 0);
-    vkCmdEndRendering(frame_.command);
+    vkCmdDraw(frame().command, 3, 1, 0, 0);
+    vkCmdEndRendering(frame().command);
 }
 
 void RenderPipeline::recordPostprocess(uint32_t imageIndex, VkRect2D region,
@@ -122,8 +129,8 @@ void RenderPipeline::recordPostprocess(uint32_t imageIndex, VkRect2D region,
                             float(region.extent.height),
                             0.0f,
                             1.0f};
-    vkCmdSetViewport(frame_.command, 0, 1, &output);
-    vkCmdSetScissor(frame_.command, 0, 1, &region);
+    vkCmdSetViewport(frame().command, 0, 1, &output);
+    vkCmdSetScissor(frame().command, 0, 1, &region);
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     color.imageView = swapchain_.views[imageIndex];
@@ -135,23 +142,24 @@ void RenderPipeline::recordPostprocess(uint32_t imageIndex, VkRect2D region,
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &color;
     rendering.renderArea.extent = swapchain_.extent;
-    vkCmdBeginRendering(frame_.command, &rendering);
-    vkCmdBindPipeline(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+    vkCmdBeginRendering(frame().command, &rendering);
+    vkCmdBindPipeline(frame().command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       pipelines_.postprocessPipeline);
-    vkCmdBindDescriptorSets(frame_.command, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            pipelines_.postprocessPipelineLayout, 0, 1, &postprocessSet_, 0,
-                            nullptr);
-    vkCmdDraw(frame_.command, 3, 1, 0, 0);
+    vkCmdBindDescriptorSets(frame().command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            pipelines_.postprocessPipelineLayout, 0, 1, &descriptors().postprocess,
+                            0, nullptr);
+    vkCmdDraw(frame().command, 3, 1, 0, 0);
     if (overlay)
-        overlay(frame_.command);
-    vkCmdEndRendering(frame_.command);
+        overlay(frame().command);
+    vkCmdEndRendering(frame().command);
 }
 
 // FrameGraph records callbacks after setup returns. Capture texture handles and steps by value.
 FrameGraph::Texture RenderPipeline::addFilter(FrameGraph& graph, const char* name,
-                                              const ScreenFilter& filter, FrameGraph::Texture input,
-                                              VkFormat format, VkSampler sampler,
-                                              glm::vec4 parameters)
+                                              VkPipeline pipeline,
+                                              const std::array<VkDescriptorSet, 3>& sets,
+                                              FrameGraph::Texture input, VkFormat format,
+                                              VkSampler sampler, glm::vec4 parameters)
 {
     constexpr auto sampledColor = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     // Raw, horizontal, vertical. The graph can reuse the raw image for the final output.
@@ -160,11 +168,10 @@ FrameGraph::Texture RenderPipeline::addFilter(FrameGraph& graph, const char* nam
     for (size_t i = 0; i < steps.size(); ++i)
     {
         const auto output = graph.createTexture(name, {halfExtent_, format, sampledColor});
-        const auto set = filter.sets[i];
+        const auto set = sets[i];
         graph
             .addPass(name,
-                     [this, &graph, input, output, set, sampler, step = steps[i],
-                      pipeline = filter.pipeline]
+                     [this, &graph, input, output, set, sampler, step = steps[i], pipeline]
                      {
                          writeSampledImage(set, 0, graph.image(input).view, sampler);
                          recordFullscreen(pipeline, pipelines_.filterPipelineLayout, set,

@@ -14,6 +14,7 @@ struct GpuModel
     GpuModel(const GpuModel&) = delete;
     GpuModel(GpuModel&&) = default;
 
+    uint64_t lastSubmission = 0;
     GeometryHandle geometry;
     GpuMaterials materials;
     std::vector<MeshPrimitive> primitives;
@@ -33,10 +34,10 @@ class GpuModelCache
     }
     void insert(ModelId id, GpuModel&& model);
     bool release(ModelId id);
-    // Only after the previous frame fence has signaled.
-    void collectGarbage();
+    void collectGarbage(uint64_t completed);
     // Borrowed GPU resources stay valid until the next collection.
-    void prepareInstances(std::span<PreparedInstance> instances, FrameProfile& profile);
+    void prepareInstances(std::span<PreparedInstance> instances, FrameProfile& profile,
+                          uint64_t submission);
     void destroy(GpuModel& model);
     void clear();
 

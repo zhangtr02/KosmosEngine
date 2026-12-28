@@ -267,10 +267,10 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
         }
         else
         {
-            auto& pipeline = ssao    ? ssaoFilter.pipeline
+            auto& pipeline = ssao    ? ssaoPipeline
                              : hiZ   ? hiZPipeline
                              : ssr   ? ssrPipeline
-                             : bloom ? bloomFilter.pipeline
+                             : bloom ? bloomPipeline
                                      : postprocessPipeline;
             checkVk(vkCreateGraphicsPipelines(context_.device, VK_NULL_HANDLE, 1, &info, nullptr,
                                               &pipeline),
@@ -309,8 +309,8 @@ void VulkanPipelines::destroy()
     reset(bindlessSurfacePipelines);
     vkDestroyPipeline(context_.device, opaqueSunDepth, nullptr);
     reset(pickingPipelines);
-    vkDestroyPipeline(context_.device, bloomFilter.pipeline, nullptr);
-    vkDestroyPipeline(context_.device, ssaoFilter.pipeline, nullptr);
+    vkDestroyPipeline(context_.device, bloomPipeline, nullptr);
+    vkDestroyPipeline(context_.device, ssaoPipeline, nullptr);
     vkDestroyPipeline(context_.device, hiZPipeline, nullptr);
     vkDestroyPipeline(context_.device, ssrPipeline, nullptr);
     vkDestroyPipeline(context_.device, postprocessPipeline, nullptr);

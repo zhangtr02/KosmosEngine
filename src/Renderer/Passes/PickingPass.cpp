@@ -2,11 +2,9 @@
 #include "GeometryPass.h"
 #include "Renderer/Frame/FrameContext.h"
 #include <cstring>
-#include <utility>
 
 void PickingPass::prepare(VulkanAllocator& allocator, const RenderQueue& draws)
 {
-    reset();
     if (draws.pickPixel && !readback_.handle)
         readback_ = allocator.createBuffer(sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                            BufferMemory::Readback);
@@ -74,10 +72,9 @@ void PickingPass::readback(VkCommandBuffer command, VkImage ids, VkOffset2D pixe
 
 std::optional<uint32_t> PickingPass::takeResult(const FrameContext& frame)
 {
-    if (!std::exchange(pending_, false))
+    if (!pending_ || !frame.ready())
         return {};
-    // The editor consumes the result before mutating the next frame's scene.
-    frame.wait();
+    pending_ = false;
     uint32_t id;
     std::memcpy(&id, readback_.mapped, sizeof(id));
     return id;

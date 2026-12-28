@@ -20,15 +20,22 @@ bool GpuModelCache::release(ModelId id)
     return true;
 }
 
-void GpuModelCache::collectGarbage()
+void GpuModelCache::collectGarbage(uint64_t completed)
 {
     std::lock_guard lock(mutex_);
-    for (auto& [id, model] : retired_)
-        destroy(model);
-    retired_.clear();
+    // Retain the model's descriptors and shared resources until its last GPU use completes.
+    std::erase_if(retired_,
+                  [&](auto& entry)
+                  {
+                      if (entry.second.lastSubmission > completed)
+                          return false;
+                      destroy(entry.second);
+                      return true;
+                  });
 }
 
-void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, FrameProfile& profile)
+void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, FrameProfile& profile,
+                                     uint64_t submission)
 {
     std::lock_guard lock(mutex_);
     profile.instances = instances.size();
@@ -47,7 +54,8 @@ void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, Fram
         const auto it = models_.find(instance.source->model.id);
         if (it == models_.end())
             throw std::runtime_error("Scene references an unloaded model");
-        const auto& model = it->second;
+        auto& model = it->second;
+        model.lastSubmission = submission;
         instance.gpu = &model;
         instance.primitives = model.primitives;
         instance.definitions = model.materials.definitions;
@@ -57,7 +65,7 @@ void GpuModelCache::prepareInstances(std::span<PreparedInstance> instances, Fram
 
 void GpuModelCache::clear()
 {
-    collectGarbage();
+    collectGarbage(UINT64_MAX);
     for (auto& [id, model] : models_)
         destroy(model);
     models_.clear();

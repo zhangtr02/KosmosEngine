@@ -9,14 +9,13 @@ void FrameResources::initialize()
 {
     scene = context_.allocator.createBuffer(sizeof(GpuScene), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                             BufferMemory::Upload);
-    emptyGeometry = context_.allocator.createBuffer(
-        sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferMemory::Device);
 }
 
 void FrameResources::destroy()
 {
     context_.allocator.destroyBuffer(scene);
-    context_.allocator.destroyBuffer(emptyGeometry);
+    context_.allocator.destroyBuffer(exposureReadback);
+    vkDestroyDescriptorPool(context_.device, descriptors.pool, nullptr);
     for (auto& slot : buffers_)
     {
         context_.allocator.destroyBuffer(slot.buffer);
@@ -26,7 +25,7 @@ void FrameResources::destroy()
 
 VkDeviceSize FrameResources::bytes() const
 {
-    VkDeviceSize total = scene.bytes + emptyGeometry.bytes;
+    VkDeviceSize total = scene.bytes + exposureReadback.bytes;
     for (const auto& slot : buffers_)
         total += slot.buffer.bytes;
     return total;

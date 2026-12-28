@@ -13,7 +13,7 @@
 
 struct Renderer::Impl
 {
-    Impl(Window& window, JobSystem& jobs, RendererSettings& options);
+    Impl(Window& window, JobSystem& jobs, RendererSettings& options, uint32_t framesInFlight);
     ~Impl() { destroy(); }
     void resetSceneHistory();
     void uploadModel(ModelId id, ImportedModel& model, TextureLoader& textures,
@@ -34,10 +34,11 @@ struct Renderer::Impl
     VulkanContext context_;
     VulkanOverlay overlay_{context_.queueMutex};
     VulkanSwapchain swapchain_{context_};
-    FrameContext frame_{context_};
+    FrameQueue frames_;
+    FrameProfile lastProfile_;
     FrameHistory history_{context_};
     Environment environment_{context_};
-    RenderPipeline pipeline_{context_,   frame_,    history_, environment_,
+    RenderPipeline pipeline_{context_,   frames_,   history_, environment_,
                              swapchain_, settings_, jobs_};
     ShadowCache shadowCache_;
     LightClusters clusters_;
@@ -51,8 +52,8 @@ struct Renderer::Impl
     bool resized_ = false;
 };
 
-Renderer::Renderer(Window& window, JobSystem& jobs)
-    : impl_(std::make_unique<Impl>(window, jobs, settings))
+Renderer::Renderer(Window& window, JobSystem& jobs, uint32_t framesInFlight)
+    : impl_(std::make_unique<Impl>(window, jobs, settings, framesInFlight))
 {
 }
 Renderer::~Renderer() = default;
@@ -62,7 +63,7 @@ bool Renderer::supportsMsaa(uint32_t samples) const
     return impl_->pipeline_.supportsMsaa(samples);
 }
 bool Renderer::supportsGpuDriven() const { return impl_->context_.supportsGpuDriven(); }
-const FrameProfile& Renderer::lastFrame() const { return impl_->frame_.profiler.lastFrame(); }
+const FrameProfile& Renderer::lastFrame() const { return impl_->lastProfile_; }
 const SceneRenderSettings& Renderer::sceneDefaults() const { return impl_->sceneDefaults_; }
 VulkanOverlay& Renderer::overlay() { return impl_->overlay_; }
 void Renderer::resetSceneHistory() { impl_->resetSceneHistory(); }
@@ -80,8 +81,9 @@ void Renderer::draw(const RenderScene& input, const SceneRenderSettings& renderi
     impl_->draw(input, rendering, camera, options, timings);
 }
 
-Renderer::Impl::Impl(Window& window, JobSystem& jobs, RendererSettings& options)
-    : window_(window), settings_(options), jobs_(jobs)
+Renderer::Impl::Impl(Window& window, JobSystem& jobs, RendererSettings& options,
+                     uint32_t framesInFlight)
+    : window_(window), settings_(options), jobs_(jobs), frames_(context_, framesInFlight)
 {
     try
     {
@@ -91,8 +93,8 @@ Renderer::Impl::Impl(Window& window, JobSystem& jobs, RendererSettings& options)
         overlay_.device = context_.device;
         overlay_.queueFamily = context_.graphicsFamily;
         overlay_.queue = context_.graphicsQueue;
-        frame_.initialize();
-        environment_.initialize(frame_.command, sceneDefaults_);
+        frames_.initialize();
+        environment_.initialize(frames_.current().command, sceneDefaults_);
         pipeline_.initialize(sceneDefaults_.whiteBalance);
         settings_.msaaSamples = pipeline_.supportsMsaa(4) ? 4 : pipeline_.supportsMsaa(2) ? 2 : 1;
         createSwapchain();
@@ -117,7 +119,7 @@ void Renderer::Impl::createSwapchain()
 
 void Renderer::Impl::resetSceneHistory()
 {
-    pipeline_.resetPicking();
+    pipeline_.resetReadbacks();
     history_.reset();
     shadowCache_ = {};
 }
@@ -199,8 +201,9 @@ Renderer::Impl::prepareInstances(std::span<const ModelInstance> instances)
         morphCount += weights.size();
         materialCount += scene.gpuMaterialCount;
     }
-    frame_.resources.uploadPose(preparedInstances, jointCount, morphCount, materialCount);
-    models_.prepareInstances(preparedInstances, frame_.profiler.current);
+    auto& frame = frames_.current();
+    frame.resources.uploadPose(preparedInstances, jointCount, morphCount, materialCount);
+    models_.prepareInstances(preparedInstances, frame.profiler.current, frames_.nextSubmission());
     return preparedInstances;
 }
 
@@ -210,14 +213,14 @@ bool Renderer::Impl::beginFrame(SceneTimings timings)
         return false;
     if (resized_ || window_.framebufferSize() != framebufferSize_)
         createSwapchain();
+    auto& frame = frames_.current();
     const double waitStart = monotonicSeconds();
-    frame_.wait();
+    frame.wait();
     const double waitEnd = monotonicSeconds();
-    models_.collectGarbage();
-    // Finish the previous frame's counters before the profiler publishes them.
-    pipeline_.collectCullingStats();
-    frame_.profiler.collect(context_.device);
-    auto& profile = frame_.profiler.current;
+    models_.collectGarbage(frame.submission);
+    pipeline_.collectReadbacks();
+    frame.profiler.collect(context_.device, lastProfile_);
+    auto& profile = frame.profiler.current;
     profile.scene = timings;
     profile.geometry = geometry_.collectGarbage();
     profile.modelBufferBytes = profile.geometry.bytes;
@@ -233,7 +236,8 @@ void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& in
                                   const CameraView& cameraView, VkExtent2D extent,
                                   std::optional<glm::ivec2> pickPixel)
 {
-    auto& profile = frame_.profiler.current;
+    auto& frame = frames_.current();
+    auto& profile = frame.profiler.current;
     const auto camera = buildRenderView(input.models, cameraView, {extent.width, extent.height});
     const auto& projection = camera.projection;
     auto& scene = prepared.scene;
@@ -241,7 +245,10 @@ void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& in
     scene.cameraDepth = -glm::transpose(camera.view)[2];
     scene.cameraProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
                               projection[3][2]};
-    history_.prepareReflections(scene, input.models, rendering.ssr, extent, settings_);
+    const bool reflections = rendering.ssr && !input.models.empty();
+    if (!reflections && history_.currentColor().handle)
+        frames_.waitAll();
+    history_.prepareReflections(scene, input.models, reflections, extent, settings_);
     const auto lights = prepareLights(scene, input.lights, rendering, settings_,
                                       history_.exposure.multiplier(cameraView.settings.exposure));
     const double clusterStart = monotonicSeconds();
@@ -250,7 +257,7 @@ void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& in
     profile.localLights = scene.renderOptions.x;
     profile.clusters = scene.clusterGrid.x * scene.clusterGrid.y * scene.clusterGrid.z;
     profile.maxLightsPerCluster = clusters_.maxLights();
-    frame_.resources.uploadLights(lights.local, clusters_.records());
+    frame.resources.uploadLights(lights.local, clusters_.records());
     const uint32_t gpuLimit = settings_.gpuDriven ? context_.maxCullingInputs : 0;
     const double renderableStart = monotonicSeconds();
     auto& renderables = prepared.renderables;
@@ -291,7 +298,8 @@ void Renderer::Impl::draw(const RenderScene& input, const SceneRenderSettings& r
     VkRect2D viewport{{area.origin.x, area.origin.y}, {area.size.x, area.size.y}};
     if (!beginFrame(timings))
         return;
-    auto& profile = frame_.profiler.current;
+    auto& frame = frames_.current();
+    auto& profile = frame.profiler.current;
     const double prepareStart = monotonicSeconds();
     // A camera cut invalidates metering, reprojection and outstanding picks.
     if (cameraHistoryId_ != cameraView.historyId)
@@ -303,23 +311,26 @@ void Renderer::Impl::draw(const RenderScene& input, const SceneRenderSettings& r
     PreparedFrame prepared;
     prepared.meterExposure = cameraView.settings.exposure.automatic && !input.models.empty();
     pipeline_.prepareTargets(viewport, prepared.meterExposure, rendering.whiteBalance);
-    prepared.instances = prepareInstances(input.models);
-    if (!frame_.acquire(swapchain_))
+    if (!frame.acquire(swapchain_))
     {
         createSwapchain();
         return;
     }
+    // Only stamp model use once we know this frame has a presentation image.
+    prepared.instances = prepareInstances(input.models);
     prepareFrame(prepared, input, rendering, cameraView, viewport.extent, options.pickPixel);
 
     const double recordStart = monotonicSeconds();
     profile.prepareMs += (recordStart - prepareStart) * 1000.0 - profile.acquireMs;
-    frame_.beginCommands();
+    frame.beginCommands();
     pipeline_.record(prepared, viewport, overlay_.draw);
-    frame_.endCommands();
+    frame.endCommands();
     profile.recordMs = (monotonicSeconds() - recordStart) * 1000.0;
     profile.memory = context_.allocator.stats();
-    resized_ = frame_.submitAndPresent(swapchain_);
-    history_.commit(prepared.scene, input.models, prepared.meterExposure);
+    resized_ = frame.submitAndPresent(swapchain_);
+    frame.metered = prepared.meterExposure;
+    history_.commit(prepared.scene, input.models);
+    frames_.advance();
 }
 
 void Renderer::Impl::destroy()
@@ -333,5 +344,5 @@ void Renderer::Impl::destroy()
     pipeline_.destroy();
     environment_.destroy();
     swapchain_.destroy();
-    frame_.destroy();
+    frames_.destroy();
 }

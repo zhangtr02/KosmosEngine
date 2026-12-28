@@ -5,11 +5,11 @@
 class GpuSamplerCache;
 struct ModelScene;
 
-// All sets of a model use the same scene, geometry, lighting and shadow bindings.
+// All sets of a model use the same geometry, lighting and shadow bindings.
 struct MaterialResources
 {
     VkDescriptorSetLayout layout, tableLayout;
-    VkDescriptorBufferInfo scene, geometry, irradiance;
+    VkDescriptorBufferInfo geometry, irradiance;
     VkDescriptorImageInfo prefiltered, sheen, brdf, shadow, pointShadow, spotShadow;
 };
 

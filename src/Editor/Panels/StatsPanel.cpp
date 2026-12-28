@@ -70,6 +70,10 @@ void StatsPanel::draw(const FrameProfile& frame, const JobSystem& jobSystem, flo
         detail("  Draw Queue", time(p.queueMs));
         detail("Record", time(p.recordMs));
         detail("Submit", time(p.submitMs));
+        ImGui::Separator();
+        detail("Fence wait", time(p.fenceMs));
+        detail("Acquire", time(p.acquireMs));
+        detail("Present", time(p.presentMs));
         const auto jobs = jobSystem.stats();
         detail("Workers", std::format("{} / {} busy", jobs.frame.active + jobs.background.active,
                                       jobs.workers));

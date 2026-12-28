@@ -18,9 +18,10 @@ FrameGraph::Texture RenderPipeline::addReflections(FrameGraph& graph,
         .addPass("Hi-Z",
                  [this, &graph, size, hiZ, cameraDepth]
                  {
-                     writeSampledImage(hiZSet_, 0, graph.image(cameraDepth).view, shadowSampler_);
+                     writeSampledImage(descriptors().hiZ, 0, graph.image(cameraDepth).view,
+                                       shadowSampler_);
                      recordFullscreen(pipelines_.hiZPipeline, pipelines_.filterPipelineLayout,
-                                      hiZSet_, graph.image(hiZ).view, size);
+                                      descriptors().hiZ, graph.image(hiZ).view, size);
                  })
         .read(cameraDepth)
         .write(hiZ);
@@ -34,7 +35,7 @@ FrameGraph::Texture RenderPipeline::addReflections(FrameGraph& graph,
                      [this, &graph, history]
                      {
                          context_.blitMipmaps(graph.image(history), sceneExtent_, 0,
-                                              history_.mipLevels(), frame_.command);
+                                              history_.mipLevels(), frame().command);
                      })
             .read(history, Usage::TransferSource)
             .sideEffect();
@@ -45,12 +46,15 @@ FrameGraph::Texture RenderPipeline::addReflections(FrameGraph& graph,
         .addPass("SSR",
                  [this, &graph, hiZ, history, cameraDepth, surface, reflection]
                  {
-                     writeSampledImage(ssrSet_, 0, graph.image(cameraDepth).view, shadowSampler_);
-                     writeSampledImage(ssrSet_, 2, graph.image(surface).view, clampSampler_);
-                     writeSampledImage(ssrSet_, 3, graph.image(hiZ).view, shadowSampler_);
-                     writeSampledImage(ssrSet_, 4, graph.image(history).view, linearMipSampler_);
-                     recordFullscreen(pipelines_.ssrPipeline, pipelines_.ssrPipelineLayout, ssrSet_,
-                                      graph.image(reflection).view, halfExtent_);
+                     writeSampledImage(descriptors().ssr, 0, graph.image(cameraDepth).view,
+                                       shadowSampler_);
+                     writeSampledImage(descriptors().ssr, 2, graph.image(surface).view,
+                                       clampSampler_);
+                     writeSampledImage(descriptors().ssr, 3, graph.image(hiZ).view, shadowSampler_);
+                     writeSampledImage(descriptors().ssr, 4, graph.image(history).view,
+                                       linearMipSampler_);
+                     recordFullscreen(pipelines_.ssrPipeline, pipelines_.ssrPipelineLayout,
+                                      descriptors().ssr, graph.image(reflection).view, halfExtent_);
                  })
         .read(cameraDepth)
         .read(surface)

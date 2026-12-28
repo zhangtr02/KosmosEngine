@@ -1,3 +1,4 @@
+#define GEOMETRY_PASS
 #include "scene.slang"
 #include "material.slang"
 #include "lighting.slang"

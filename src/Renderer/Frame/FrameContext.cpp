@@ -3,6 +3,7 @@
 
 void FrameContext::initialize()
 {
+    resources.initialize();
     profiler.initialize(context_.device, context_.timestampBits, context_.timestampPeriod);
 
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -27,6 +28,7 @@ void FrameContext::initialize()
 
 void FrameContext::destroy()
 {
+    picking.destroy(context_.allocator);
     profiler.destroy(context_.device);
     resources.destroy();
     vkDestroyFence(context_.device, fence, nullptr);
@@ -37,6 +39,15 @@ void FrameContext::destroy()
 void FrameContext::wait() const
 {
     checkVk(vkWaitForFences(context_.device, 1, &fence, VK_TRUE, UINT64_MAX), "Wait for frame");
+}
+
+bool FrameContext::ready() const
+{
+    const auto result = vkGetFenceStatus(context_.device, fence);
+    if (result == VK_NOT_READY)
+        return false;
+    checkVk(result, "Poll frame fence");
+    return true;
 }
 
 bool FrameContext::acquire(const VulkanSwapchain& swapchain)
@@ -106,4 +117,36 @@ bool FrameContext::submitAndPresent(const VulkanSwapchain& swapchain)
     if (result != VK_ERROR_OUT_OF_DATE_KHR && result != VK_SUBOPTIMAL_KHR)
         checkVk(result, "Present frame");
     return suboptimal_ || result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR;
+}
+
+FrameQueue::FrameQueue(VulkanContext& context, uint32_t count)
+    : slots_{FrameContext(context), FrameContext(context)}, count_(count)
+{
+    if (count == 0 || count > slots_.size())
+        throw std::invalid_argument("Expected one or two frames in flight");
+}
+
+void FrameQueue::initialize()
+{
+    for (auto& slot : slots())
+        slot.initialize();
+}
+
+void FrameQueue::destroy()
+{
+    for (auto& slot : slots())
+        slot.destroy();
+}
+
+void FrameQueue::waitAll()
+{
+    for (auto& slot : slots())
+        if (slot.submission)
+            slot.wait();
+}
+
+void FrameQueue::advance()
+{
+    current().submission = ++submitted_;
+    index_ = (index_ + 1) % count_;
 }

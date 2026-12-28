@@ -70,6 +70,7 @@ class EditorViewport
     Entity previewCamera_;
     TransformGizmo gizmo_;
     bool focusScene_ = false;
+    bool awaitingPick_ = false;
     std::optional<glm::vec2> pickPress_;
     ViewportProjection view_{};
     bool opening_ = false;

@@ -44,7 +44,7 @@ void FrameProfiler::endPass(VkCommandBuffer command, const char* name)
     vkCmdWriteTimestamp2(command, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, pool_, current.passCount);
 }
 
-void FrameProfiler::collect(VkDevice device)
+void FrameProfiler::collect(VkDevice device, FrameProfile& completed)
 {
     // A swapchain resize can skip recording altogether.
     if (!recorded_)
@@ -69,6 +69,6 @@ void FrameProfiler::collect(VkDevice device)
             current.gpuMs += ms;
         }
     }
-    last_ = current;
+    completed = current;
     current = {};
 }

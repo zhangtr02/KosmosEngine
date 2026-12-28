@@ -3,7 +3,6 @@
 #include "Renderer/PostProcess/Exposure.h"
 #include "Renderer/Scene/RenderScene.h"
 #include "Renderer/Vulkan/VulkanContext.h"
-#include <utility>
 
 struct RendererSettings;
 struct GpuScene;
@@ -20,8 +19,7 @@ class FrameHistory
     void prepareReflections(GpuScene& scene, std::span<const ModelInstance> instances, bool enabled,
                             VkExtent2D extent, const RendererSettings& settings);
     void releaseReflections();
-    void commit(const GpuScene& scene, std::span<const ModelInstance> instances, bool metered);
-    bool takeMeteringSample() { return std::exchange(meteringPending_, false); }
+    void commit(const GpuScene& scene, std::span<const ModelInstance> instances);
     Exposure exposure;
     VulkanImage currentColor() const;
     const VulkanImage& previousColor() const { return reflections_.previous.image; }
@@ -29,7 +27,6 @@ class FrameHistory
 
   private:
     VulkanContext& context_;
-    bool meteringPending_ = false;
     struct HistoryImage
     {
         VulkanImage image;
