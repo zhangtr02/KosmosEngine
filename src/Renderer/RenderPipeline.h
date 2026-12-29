@@ -75,7 +75,7 @@ class RenderPipeline
     void createPipeline(PipelineType type);
     void configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
     void destroyRenderTargets();
-    void recordForward(const RenderQueue& draws, bool debug, const VulkanImage& hdr,
+    void recordForward(const RenderQueue& draws, const GpuScene& scene, const VulkanImage& hdr,
                        VkImageView depthView, VkImageView msaaView);
     void recordPostprocess(uint32_t imageIndex, VkRect2D region,
                            const std::function<void(VkCommandBuffer)>& overlay);
@@ -94,6 +94,8 @@ class RenderPipeline
                                   const std::array<VkDescriptorSet, 3>& sets,
                                   FrameGraph::Texture input, VkFormat format, VkSampler sampler,
                                   glm::vec4 parameters);
+    FrameGraph::Texture addTemporalAA(FrameGraph& graph, FrameGraph::Texture color,
+                                      FrameGraph::Texture depth, bool historyValid);
     FrameGraph::Texture addReflections(FrameGraph& graph, FrameGraph::Texture cameraDepth,
                                        FrameGraph::Texture surface);
 

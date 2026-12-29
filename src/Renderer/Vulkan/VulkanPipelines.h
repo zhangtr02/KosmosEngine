@@ -26,6 +26,7 @@ enum class PipelineType
     Ssao,
     HiZ,
     Ssr,
+    Taa,
     Bloom,
     Postprocess
 };
@@ -46,9 +47,10 @@ class VulkanPipelines
     VkPipeline ssaoPipeline{};
     VkPipeline bloomPipeline{};
     VkPipeline hiZPipeline{};
-    VkDescriptorSetLayout ssrDescriptorLayout{};
-    VkPipelineLayout ssrPipelineLayout{};
+    VkDescriptorSetLayout temporalDescriptorLayout{};
+    VkPipelineLayout temporalPipelineLayout{};
     VkPipeline ssrPipeline{};
+    VkPipeline taaPipeline{};
     VkDescriptorSetLayout screenLayout{};
     VkDescriptorSetLayout descriptorLayout{};
     VkDescriptorSetLayout materialTableLayout{};

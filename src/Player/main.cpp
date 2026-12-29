@@ -11,7 +11,7 @@ namespace
 {
 constexpr auto usage =
     "Usage: KosmosPlayer <game.kproject | Manifest.json | scene.kosmos> [--scene path]\n"
-    "  --benchmark [--warmup 150] [--frames 600]\n"
+    "  --benchmark [--warmup 150] [--frames 600] [--aa off|2x|4x|taa]\n"
     "  Runs the scene at a fixed simulation step, with VSync off when supported.\n";
 
 struct Options
@@ -32,7 +32,7 @@ Options parseOptions(std::span<const std::string> args)
         args = args.subspan(1);
         if (key == "--benchmark")
             continue;
-        if (key != "--scene" && key != "--frames" && key != "--warmup")
+        if (key != "--scene" && key != "--frames" && key != "--warmup" && key != "--aa")
             throw std::runtime_error("Unknown option: " + key);
         if (args.empty() || args.front().empty() || args.front().starts_with("--"))
             throw std::runtime_error("Missing value for " + key);
@@ -46,6 +46,21 @@ Options parseOptions(std::span<const std::string> args)
 
         if (!options.benchmark)
             throw std::runtime_error(key + " requires --benchmark");
+        if (key == "--aa")
+        {
+            auto& mode = options.benchmark->antiAliasing;
+            if (value == "off")
+                mode = AntiAliasing::Off;
+            else if (value == "2x")
+                mode = AntiAliasing::Msaa2x;
+            else if (value == "4x")
+                mode = AntiAliasing::Msaa4x;
+            else if (value == "taa")
+                mode = AntiAliasing::Taa;
+            else
+                throw std::runtime_error("Unknown anti-aliasing mode: " + value);
+            continue;
+        }
         auto& count = key == "--frames" ? options.benchmark->frames : options.benchmark->warmup;
         const auto end = value.data() + value.size();
         const auto [ptr, ec] = std::from_chars(value.data(), end, count);

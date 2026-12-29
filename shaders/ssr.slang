@@ -122,7 +122,7 @@ float4 screenReflection(float3 position, float3 direction, float roughness)
     if (clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w || any(abs(clip.xy) >= clip.w))
         return 0.0;
 
-    const float2 uv = screenUV(clip);
+    const float2 uv = screenUV(clip) + scene.previousJitter;
     const float2 edge = max(12.0 * abs(uv - 0.5) - 5.0, 0.0);
     float confidence = budgetFade * saturate(1.0 - dot(edge, edge));
     confidence *= saturate(4.0 * (1.0 - distance / scene.ssrParams.z));

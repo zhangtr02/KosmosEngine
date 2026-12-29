@@ -53,7 +53,7 @@ FrameGraph::Texture RenderPipeline::addReflections(FrameGraph& graph,
                      writeSampledImage(descriptors().ssr, 3, graph.image(hiZ).view, shadowSampler_);
                      writeSampledImage(descriptors().ssr, 4, graph.image(history).view,
                                        linearMipSampler_);
-                     recordFullscreen(pipelines_.ssrPipeline, pipelines_.ssrPipelineLayout,
+                     recordFullscreen(pipelines_.ssrPipeline, pipelines_.temporalPipelineLayout,
                                       descriptors().ssr, graph.image(reflection).view, halfExtent_);
                  })
         .read(cameraDepth)

@@ -39,6 +39,10 @@ struct GpuScene
     float4x4 worldFromClip;
     DebugView debugView;
     float farPlane;
+    float2 jitter;
+    float2 previousJitter;
+    uint taaEnabled;
+    uint taaHistoryValid;
 };
 
 // Geometry shares immutable material sets. Postprocessing uses its own per-frame set.

@@ -119,10 +119,14 @@ struct GpuScene
     glm::mat4 worldFromClip{};
     DebugView debugView = DebugView::Lit;
     float farPlane{};
-    uint32_t padding[2]{};
+    glm::vec2 jitter{}; // Forward raster offset in render-target UVs.
+    glm::vec2 previousJitter{};
+    uint32_t taaEnabled{};
+    uint32_t taaHistoryValid{};
 };
-static_assert(sizeof(GpuScene) == 1264 && offsetof(GpuScene, debugView) == 1248 &&
-              offsetof(GpuScene, cameraPosition) == 64 && offsetof(GpuScene, lighting) == 80 &&
+static_assert(sizeof(GpuScene) == 1280 && offsetof(GpuScene, previousJitter) == 1264 &&
+              offsetof(GpuScene, debugView) == 1248 && offsetof(GpuScene, cameraPosition) == 64 &&
+              offsetof(GpuScene, lighting) == 80 &&
               offsetof(GpuScene, directionalViewProjections) == 96 &&
               offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
               offsetof(GpuScene, cascadeBias) == 384 &&

@@ -58,12 +58,12 @@ void RenderPipeline::createDescriptors()
                                             &pipelines_.materialTableLayout),
                 "Create material table layout");
     }
-    // SSR reads depth, scene uniforms, normal/roughness, Hi-Z and previous HDR.
+    // SSR and TAA share depth, scene uniforms, pass inputs and a history sampler.
     bindings[1].descriptorCount = 1;
     layout.bindingCount = 5;
     checkVk(vkCreateDescriptorSetLayout(context_.device, &layout, nullptr,
-                                        &pipelines_.ssrDescriptorLayout),
-            "Create SSR descriptor layout");
+                                        &pipelines_.temporalDescriptorLayout),
+            "Create temporal descriptor layout");
     // Metering shares the HDR input with postprocessing and writes one sum per workgroup.
     const VkDescriptorSetLayoutBinding meterOutput{5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                                    VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
@@ -119,13 +119,14 @@ void RenderPipeline::createFrameDescriptors(FrameResources& resources)
 {
     auto& sets = resources.descriptors;
     const std::array<VkDescriptorPoolSize, 4> sizes{{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16 + screenSamplerCount},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 20 + screenSamplerCount},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10},
     }};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 13; // Frame, postprocess, SSR, seven filters, screen and two transmission sets.
+    pool.maxSets =
+        14; // Frame, postprocess, SSR, TAA, seven filters, screen and two transmission sets.
     pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
     pool.pPoolSizes = sizes.data();
     checkVk(vkCreateDescriptorPool(context_.device, &pool, nullptr, &sets.pool),
@@ -139,15 +140,16 @@ void RenderPipeline::createFrameDescriptors(FrameResources& resources)
     allocate.pSetLayouts = &pipelines_.postprocessDescriptorLayout;
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &sets.postprocess),
             "Allocate postprocess set");
-    allocate.pSetLayouts = &pipelines_.ssrDescriptorLayout;
+    allocate.pSetLayouts = &pipelines_.temporalDescriptorLayout;
     checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &sets.ssr), "Allocate SSR set");
+    checkVk(vkAllocateDescriptorSets(context_.device, &allocate, &sets.taa), "Allocate TAA set");
     const VkDescriptorBufferInfo buffer{resources.scene.handle, 0, sizeof(GpuScene)};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstBinding = 1;
     write.descriptorCount = 1;
     write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     write.pBufferInfo = &buffer;
-    for (auto set : {sets.postprocess, sets.ssr})
+    for (auto set : {sets.postprocess, sets.ssr, sets.taa})
     {
         write.dstSet = set;
         vkUpdateDescriptorSets(context_.device, 1, &write, 0, nullptr);

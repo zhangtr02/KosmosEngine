@@ -34,7 +34,7 @@ struct DynamicBuffer
 struct FrameDescriptors
 {
     VkDescriptorPool pool{};
-    VkDescriptorSet postprocess{}, ssr{}, hiZ{}, screen{};
+    VkDescriptorSet postprocess{}, ssr{}, taa{}, hiZ{}, screen{};
     std::array<VkDescriptorSet, 2> transmission{};
     std::array<VkDescriptorSet, 3> bloom{}, ssao{};
 };

@@ -130,6 +130,7 @@ void RenderPipeline::destroyRenderTargets()
     resetPicking();
     texturePool_.clear();
     history_.releaseReflections();
+    history_.releaseTemporalAA();
     context_.destroyImage(transmissionBackground_);
     sceneExtent_ = {};
 }

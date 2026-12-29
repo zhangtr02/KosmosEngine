@@ -131,7 +131,9 @@ Renderer::Impl::Impl(Window& window, JobSystem& jobs, RendererSettings& options,
         frames_.initialize();
         environment_.initialize(frames_.current().command, sceneDefaults_);
         pipeline_.initialize(sceneDefaults_.whiteBalance);
-        settings_.msaaSamples = pipeline_.supportsMsaa(4) ? 4 : pipeline_.supportsMsaa(2) ? 2 : 1;
+        settings_.antiAliasing = pipeline_.supportsMsaa(4)   ? AntiAliasing::Msaa4x
+                                 : pipeline_.supportsMsaa(2) ? AntiAliasing::Msaa2x
+                                                             : AntiAliasing::Off;
         createSwapchain();
     }
     catch (...)
@@ -293,7 +295,7 @@ void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& in
     {
         if (!reflections && history_.currentColor().handle)
             frames_.waitAll();
-        history_.prepareReflections(scene, input.models, reflections, extent, settings_);
+        history_.prepare(scene, input.models, reflections, extent, settings_);
     }
     const auto lights = prepareLights(scene, input.lights, rendering, settings_,
                                       history_.exposure.multiplier(cameraView.settings.exposure));

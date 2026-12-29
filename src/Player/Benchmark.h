@@ -2,7 +2,9 @@
 
 #include "Core/Rendering/CameraSettings.h"
 #include "Renderer/Profiling/FrameProfile.h"
+#include "Renderer/RendererSettings.h"
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +14,7 @@ struct BenchmarkSettings
 {
     uint32_t warmup = 150;
     uint32_t frames = 600;
+    std::optional<AntiAliasing> antiAliasing;
 };
 
 // One capture per Player process. Simulation time is independent of the measured wall clock.

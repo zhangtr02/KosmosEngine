@@ -66,12 +66,17 @@ void RenderPipeline::prepareTargets(VkRect2D& viewport, bool meterExposure,
                                        swapchain_.extent.width - uint32_t(viewport.offset.x));
     viewport.extent.height = std::clamp(viewport.extent.height, 1u,
                                         swapchain_.extent.height - uint32_t(viewport.offset.y));
-    const auto samples = supportsMsaa(settings_.msaaSamples)
-                             ? static_cast<VkSampleCountFlagBits>(settings_.msaaSamples)
-                             : VK_SAMPLE_COUNT_1_BIT;
+    const auto requested = sampleCount(settings_.antiAliasing);
+    const auto samples = supportsMsaa(requested) ? static_cast<VkSampleCountFlagBits>(requested)
+                                                 : VK_SAMPLE_COUNT_1_BIT;
     if (samples != sceneSamples_ || viewport.extent.width != sceneExtent_.width ||
         viewport.extent.height != sceneExtent_.height)
         configureRenderTargets(viewport.extent, samples);
+    else if (settings_.antiAliasing != AntiAliasing::Taa && history_.currentTaa().handle)
+    {
+        frames_.waitAll();
+        history_.releaseTemporalAA();
+    }
 }
 
 void RenderPipeline::prepare(PreparedFrame& prepared)
@@ -100,6 +105,8 @@ void RenderPipeline::prepare(PreparedFrame& prepared)
         createPipeline(PipelineType::Depth);
     if (ssao && !pipelines_.ssaoPipeline)
         createPipeline(PipelineType::Ssao);
+    if (scene.taaEnabled && !pipelines_.taaPipeline)
+        createPipeline(PipelineType::Taa);
     if (ssr && !pipelines_.ssrPipeline)
     {
         createPipeline(PipelineType::Surface);
@@ -221,8 +228,10 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
     const auto hdr = current.handle
                          ? graph.importTexture("HDR", current, Usage::Discard)
                          : graph.createTexture("HDR", {sceneExtent_, hdrFormat, readableColor});
+    const VkImageUsageFlags sceneDepthUsage =
+        scene.taaEnabled ? depthUsage | VK_IMAGE_USAGE_SAMPLED_BIT : depthUsage;
     const auto depth =
-        graph.createTexture("Scene depth", {sceneExtent_, depthFormat_, depthUsage,
+        graph.createTexture("Scene depth", {sceneExtent_, depthFormat_, sceneDepthUsage,
                                             VK_IMAGE_ASPECT_DEPTH_BIT, sceneSamples_});
     const bool multisampled = sceneSamples_ != VK_SAMPLE_COUNT_1_BIT;
     FrameGraph::Texture msaa;
@@ -233,8 +242,7 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
         graph.addPass("Forward",
                       [&]
                       {
-                          recordForward(draws, isSurfaceView(scene.debugView), graph.image(hdr),
-                                        graph.image(depth).view,
+                          recordForward(draws, scene, graph.image(hdr), graph.image(depth).view,
                                         multisampled ? graph.image(msaa).view : VK_NULL_HANDLE);
                       });
     for (auto layer : shadowLayers)
@@ -265,6 +273,8 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
             .write(pickDepth, Usage::DepthAttachment);
     }
 
+    const auto resolved =
+        scene.taaEnabled ? addTemporalAA(graph, hdr, depth, scene.taaHistoryValid) : hdr;
     if (prepared.meterExposure)
         graph
             .addPass("Metering",
@@ -272,12 +282,12 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
                      {
                          recordExposureMeter();
                      })
-            .read(hdr, Usage::ComputeSample)
+            .read(resolved, Usage::ComputeSample)
             .sideEffect();
 
     FrameGraph::Texture glow;
     if (bloom)
-        glow = addFilter(graph, "Bloom", pipelines_.bloomPipeline, descriptors().bloom, hdr,
+        glow = addFilter(graph, "Bloom", pipelines_.bloomPipeline, descriptors().bloom, resolved,
                          hdrFormat, clampSampler_, {0, 0, settings_.bloomThreshold, 1});
 
     const auto output =
@@ -287,13 +297,13 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
                                {
                                    recordPostprocess(imageIndex, region, overlay);
                                });
-    post.read(hdr).write(output);
+    post.read(resolved).write(output);
     // Without an outline only the descriptor layout matters. Clicks use the readback pass.
     post.read(ids, draws.needsFullPicking() ? Usage::FragmentSample : Usage::DescriptorOnly);
 
     // Bloom and buffer previews are mutually exclusive. Bind just the chosen image and
     // keep it alive until postprocessing, even if Forward was its last regular consumer.
-    auto effect = hdr;
+    auto effect = resolved;
     if (bloom)
         effect = glow;
     else if (scene.debugView == DebugView::SSAO && ssao)
@@ -301,7 +311,7 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
     else if ((scene.debugView == DebugView::SSR || scene.debugView == DebugView::SSRConfidence) &&
              ssr)
         effect = reflection;
-    if (effect.index != hdr.index)
+    if (effect.index != resolved.index)
         post.read(effect);
 
     if (draws.pickPixel)
@@ -320,7 +330,7 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
     frame().profiler.current.textures = texturePool_.stats();
 
     // Metering and postprocessing share a set. Resolve all its views before either binds it.
-    writeSampledImage(descriptors().postprocess, 0, graph.image(hdr).view, clampSampler_);
+    writeSampledImage(descriptors().postprocess, 0, graph.image(resolved).view, clampSampler_);
     writeSampledImage(descriptors().postprocess, 2, graph.image(effect).view, clampSampler_);
     writeSampledImage(descriptors().postprocess, 3, graph.image(ids).view, VK_NULL_HANDLE);
     // Vulkan requires valid bindings even when the corresponding effect is disabled.

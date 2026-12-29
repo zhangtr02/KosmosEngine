@@ -111,6 +111,9 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
     const float4x4 transform = skinnedTransform(model, constants.jointOffset, input.joints, input.weights);
     const float4 worldPosition = mul(transform, float4(input.position + morph.position.xyz, 1.0));
     output.position = mul(scene.viewProjection, worldPosition);
+    // Only Forward is jittered. The half-resolution SSR surface shares this vertex shader.
+    if (constants.shadowView != CameraDepthView)
+        output.position.xy += 2.0 * scene.jitter * output.position.w;
     output.worldPosition = worldPosition.xyz;
     output.baseUV = transformUv(input.baseUV, BaseColorSlot);
     output.normalMetalUV = float4(transformUv(input.normalMetalUV.xy, NormalSlot),

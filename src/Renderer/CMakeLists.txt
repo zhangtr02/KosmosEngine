@@ -22,6 +22,7 @@ add_library(KosmosRenderer STATIC
     PostProcess/Exposure.cpp PostProcess/Exposure.h
     PostProcess/PostProcess.cpp
     PostProcess/ScreenSpaceReflections.cpp
+    PostProcess/TemporalAntiAliasing.cpp
     Profiling/FrameProfile.h
     Profiling/FrameProfiler.cpp Profiling/FrameProfiler.h
     Resources/Descriptors.cpp

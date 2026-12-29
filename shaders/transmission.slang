@@ -27,7 +27,7 @@ float3 volumeRay(Surface surface, float3x3 meshFromWorld, float thickness, float
 float3 sampleRefraction(float3 position, float3 ray, float2 screen, float lod)
 {
     const float4 clip = mul(scene.viewProjection, float4(position + ray, 1.0));
-    const float2 uv = clip.w > 1e-6 ? 0.5 * (clip.xy / clip.w) + 0.5 : screen;
+    const float2 uv = clip.w > 1e-6 ? 0.5 * (clip.xy / clip.w) + 0.5 + scene.jitter : screen;
     return transmissionBackground.SampleLevel(uv, lod).rgb;
 }
 

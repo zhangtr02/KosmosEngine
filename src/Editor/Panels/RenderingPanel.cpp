@@ -78,27 +78,22 @@ void Inspector::drawRenderingSettings(CameraSettings& camera, bool preview)
     }
 
     ImGui::SeparatorText("Effects");
-    auto& samples = renderer_.settings.msaaSamples;
-    const auto sampleLabel = [](uint32_t count)
+    auto& aa = renderer_.settings.antiAliasing;
+    if (beginPropertyCombo({"Anti-Aliasing", "MSAA smooths edges. TAA combines successive frames."},
+                           "##AA", antiAliasingName(aa)))
     {
-        return count == 4 ? "4x" : count == 2 ? "2x" : "Off";
-    };
-    ImGui::BeginDisabled(!renderer_.supportsMsaa(2) && !renderer_.supportsMsaa(4));
-    if (beginPropertyCombo({"MSAA", "Smooth geometry edges with multiple samples per pixel."},
-                           "##MSAA", sampleLabel(samples)))
-    {
-        for (uint32_t count : {1u, 2u, 4u})
+        for (auto mode :
+             {AntiAliasing::Off, AntiAliasing::Msaa2x, AntiAliasing::Msaa4x, AntiAliasing::Taa})
         {
-            if (!renderer_.supportsMsaa(count))
+            if (!renderer_.supportsMsaa(sampleCount(mode)))
                 continue;
-            if (ImGui::Selectable(sampleLabel(count), count == samples))
-                samples = count;
-            if (count == samples)
+            if (ImGui::Selectable(antiAliasingName(mode), mode == aa))
+                aa = mode;
+            if (mode == aa)
                 ImGui::SetItemDefaultFocus();
         }
         ImGui::EndCombo();
     }
-    ImGui::EndDisabled();
     drawPropertyCheckbox({"SSAO", "Reduce indirect light near contacts and corners."},
                          settings.ssao);
     drawPropertyCheckbox({"SSR", "Reflect visible objects on smooth surfaces."}, settings.ssr);

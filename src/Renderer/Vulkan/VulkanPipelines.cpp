@@ -96,10 +96,12 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
     const bool bloom = type == PipelineType::Bloom;
     const bool hiZ = type == PipelineType::HiZ;
     const bool ssr = type == PipelineType::Ssr;
+    const bool taa = type == PipelineType::Taa;
+    const bool temporal = ssr || taa;
     const bool filter = bloom || ssao || hiZ;
     const bool postprocess = type == PipelineType::Postprocess;
     auto& pipelineLayout = filter        ? filterPipelineLayout
-                           : ssr         ? ssrPipelineLayout
+                           : temporal    ? temporalPipelineLayout
                            : postprocess ? postprocessPipelineLayout
                                          : geometryLayout;
     if (!pipelineLayout)
@@ -113,7 +115,7 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
                                       screenLayout, materialTableLayout};
         layout.setLayoutCount = geometry ? (context_.bindless ? 5u : 4u) : 1u;
         layout.pSetLayouts = filter        ? &filterDescriptorLayout
-                             : ssr         ? &ssrDescriptorLayout
+                             : temporal    ? &temporalDescriptorLayout
                              : postprocess ? &postprocessDescriptorLayout
                                            : sceneLayouts.data();
         layout.pushConstantRangeCount = geometry || filter ? 1 : 0;
@@ -132,6 +134,7 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
                                    : mesh || surface ? "forward"
                                    : ssao            ? "ssao"
                                    : hiZ             ? "hiz"
+                                   : taa             ? "taa"
                                    : ssr             ? "ssr"
                                    : bloom           ? "bloom"
                                                      : "postprocess";
@@ -281,6 +284,7 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
         {
             auto& pipeline = ssao    ? ssaoPipeline
                              : hiZ   ? hiZPipeline
+                             : taa   ? taaPipeline
                              : ssr   ? ssrPipeline
                              : bloom ? bloomPipeline
                                      : postprocessPipeline;
@@ -333,16 +337,17 @@ void VulkanPipelines::destroy()
     vkDestroyPipeline(context_.device, ssaoPipeline, nullptr);
     vkDestroyPipeline(context_.device, hiZPipeline, nullptr);
     vkDestroyPipeline(context_.device, ssrPipeline, nullptr);
+    vkDestroyPipeline(context_.device, taaPipeline, nullptr);
     vkDestroyPipeline(context_.device, postprocessPipeline, nullptr);
     vkDestroyPipelineLayout(context_.device, geometryLayout, nullptr);
     vkDestroyPipelineLayout(context_.device, filterPipelineLayout, nullptr);
-    vkDestroyPipelineLayout(context_.device, ssrPipelineLayout, nullptr);
+    vkDestroyPipelineLayout(context_.device, temporalPipelineLayout, nullptr);
     vkDestroyPipelineLayout(context_.device, postprocessPipelineLayout, nullptr);
     vkDestroyDescriptorSetLayout(context_.device, descriptorLayout, nullptr);
     vkDestroyDescriptorSetLayout(context_.device, materialTableLayout, nullptr);
     vkDestroyDescriptorSetLayout(context_.device, frameLayout, nullptr);
     vkDestroyDescriptorSetLayout(context_.device, screenLayout, nullptr);
-    vkDestroyDescriptorSetLayout(context_.device, ssrDescriptorLayout, nullptr);
+    vkDestroyDescriptorSetLayout(context_.device, temporalDescriptorLayout, nullptr);
     vkDestroyDescriptorSetLayout(context_.device, filterDescriptorLayout, nullptr);
     vkDestroyDescriptorSetLayout(context_.device, postprocessDescriptorLayout, nullptr);
 }

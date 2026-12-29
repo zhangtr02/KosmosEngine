@@ -57,9 +57,13 @@ void RenderPipeline::recordTransmissionBackground(VkImage hdr)
     vkCmdPipelineBarrier2(frame().command, &dependency);
 }
 
-void RenderPipeline::recordForward(const RenderQueue& draws, bool debug, const VulkanImage& hdr,
-                                   VkImageView depthView, VkImageView msaaView)
+void RenderPipeline::recordForward(const RenderQueue& draws, const GpuScene& scene,
+                                   const VulkanImage& hdr, VkImageView depthView,
+                                   VkImageView msaaView)
 {
+    const bool debug = isSurfaceView(scene.debugView);
+    const auto depthStore =
+        scene.taaEnabled ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     const bool hasTransmission = !debug && draws.needsTransmissionBackground;
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = msaaView ? msaaView : hdr.view;
@@ -79,8 +83,7 @@ void RenderPipeline::recordForward(const RenderQueue& draws, bool debug, const V
     depth.imageView = depthView;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp =
-        hasTransmission ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.storeOp = hasTransmission ? VK_ATTACHMENT_STORE_OP_STORE : depthStore;
     depth.clearValue.depthStencil = {0.0f, 0};
     VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
     rendering.renderArea.extent = sceneExtent_;
@@ -123,7 +126,7 @@ void RenderPipeline::recordForward(const RenderQueue& draws, bool debug, const V
         color.loadOp = depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         if (sceneSamples_ != VK_SAMPLE_COUNT_1_BIT)
             color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth.storeOp = depthStore;
         vkCmdBeginRendering(frame().command, &rendering);
         vkCmdBindDescriptorSets(frame().command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 pipelines_.geometryLayout, 2, 1, &descriptors().transmission[1], 0,

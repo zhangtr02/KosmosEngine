@@ -33,6 +33,7 @@ endfunction()
 set(hiz_tile HIZ_TILE_SIZE=8)
 target_compile_definitions(KosmosRenderer PRIVATE ${hiz_tile})
 add_shader(hiz hiz STAGES vertex fragment DEFINES ${hiz_tile})
+add_shader(taa taa STAGES vertex fragment)
 add_shader(ssr ssr STAGES vertex fragment DEFINES ${hiz_tile})
 add_shader(forward forward STAGES vertex fragment)
 # The camera depth pass shares the forward vertex shader and material evaluation.

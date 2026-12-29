@@ -73,6 +73,13 @@ Benchmark::Benchmark(BenchmarkSettings settings, fs::path scene)
 
 void Benchmark::start(Engine& engine)
 {
+    if (settings_.antiAliasing)
+    {
+        const auto mode = *settings_.antiAliasing;
+        if (!engine.renderer().supportsMsaa(sampleCount(mode)))
+            throw std::runtime_error("Unsupported sample count for this GPU");
+        engine.renderer().settings.antiAliasing = mode;
+    }
     camera_ = engine.playSession()->renderCamera();
     firstSubmission_ = engine.renderer().submissionCount() + 1;
     if (engine.renderer().deviceInfo().vsync)
@@ -164,7 +171,8 @@ void Benchmark::save(Engine& engine) const
                     {"presentMode", device.vsync ? "FIFO" : "Immediate"},
                     {"workers", jobs.workers},
                     {"frameWorkers", jobs.frame.limit},
-                    {"msaa", renderer.settings.msaaSamples},
+                    {"antiAliasing", antiAliasingName(renderer.settings.antiAliasing)},
+                    {"msaa", sampleCount(renderer.settings.antiAliasing)},
                     {"gpuDriven", renderer.settings.gpuDriven},
                     {"ssr", render.ssr},
                     {"ssao", render.ssao},
