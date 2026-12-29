@@ -41,6 +41,7 @@ class EditorViewport
     void focusEntity(Entity entity, float aspect);
     void update(const Input& input, float deltaTime, const ViewportArea& area, bool enabled,
                 std::optional<uint32_t> pickResult);
+    DebugView debugView() const;
     void drawTools(bool emptyAssets);
     void drawGizmos(const PlaySession* play, const PhysicsDebug& debug, bool editingAngle);
     std::optional<glm::ivec2> pickPixel() const { return pickPixel_; }
@@ -68,6 +69,7 @@ class EditorViewport
     float speedStep_ = 0;
     FreeFlightController flight_;
     Entity previewCamera_;
+    DebugView debugView_ = DebugView::Lit;
     TransformGizmo gizmo_;
     bool focusScene_ = false;
     bool awaitingPick_ = false;

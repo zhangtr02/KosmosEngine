@@ -7,6 +7,7 @@
 #include "Scene/Systems/CameraSystem.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <glm/matrix.hpp>
 #include <imgui.h>
@@ -27,6 +28,73 @@ bool beginViewportOverlay(const ViewportProjection& view, const char* name, bool
                            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
                            ImGuiWindowFlags_NoFocusOnAppearing;
     return ImGui::Begin(name, nullptr, flags);
+}
+
+const char* unavailableReason(DebugView view, const SceneRenderSettings& settings)
+{
+    if (view == DebugView::SSAO && !settings.ssao)
+        return "Enable SSAO in Rendering.";
+    if ((view == DebugView::SSR || view == DebugView::SSRConfidence) && !settings.ssr)
+        return "Enable SSR in Rendering.";
+    if ((view == DebugView::ShadowCascades || view == DebugView::ShadowVisibility) &&
+        !settings.shadows)
+        return "Enable shadows in Rendering.";
+    return nullptr;
+}
+
+void drawViewMenu(DebugView& current, const SceneRenderSettings& settings)
+{
+    using enum DebugView;
+    static constexpr std::array labels{"Lit",
+                                       "Base Color",
+                                       "World Normal",
+                                       "Geometric Normal",
+                                       "Roughness",
+                                       "Metallic",
+                                       "Material AO",
+                                       "Emissive",
+                                       "UV",
+                                       "Linear Depth",
+                                       "Shadow Cascades",
+                                       "Shadow Visibility",
+                                       "Light Count",
+                                       "SSAO",
+                                       "SSR",
+                                       "SSR Confidence",
+                                       "Object ID"};
+    static_assert(labels.size() == size_t(ObjectID) + 1);
+    if (!ImGui::BeginCombo("##ViewMode", labels[size_t(current)], ImGuiComboFlags_WidthFitPreview))
+        return;
+    const auto item = [&](DebugView view)
+    {
+        const char* reason = unavailableReason(view, settings);
+        if (ImGui::MenuItem(labels[size_t(view)], nullptr, current == view, !reason))
+            current = view;
+        if (reason && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", reason);
+    };
+    item(Lit);
+    ImGui::Separator();
+    if (ImGui::BeginMenu("Material"))
+    {
+        for (auto view : {BaseColor, WorldNormal, GeometricNormal, Roughness, Metallic, MaterialAO,
+                          Emissive, UV})
+            item(view);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Lighting"))
+    {
+        for (auto view : {ShadowCascades, ShadowVisibility, LightCount})
+            item(view);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Buffers"))
+    {
+        for (auto view : {LinearDepth, SSAO, SSR, SSRConfidence, ObjectID})
+            item(view);
+        ImGui::EndMenu();
+    }
+    ImGui::EndCombo();
 }
 } // namespace
 
@@ -60,6 +128,7 @@ void EditorViewport::reset(const EditorCameraState& state)
 {
     cancelInteraction();
     previewCamera_ = {};
+    debugView_ = DebugView::Lit;
     camera_.restore(state);
     focusScene_ = !state.pose && !scene_.components<ModelComponent>().empty();
 }
@@ -133,10 +202,8 @@ void EditorViewport::drawTools(bool emptyAssets)
         gizmo_.endDrag();
     drawCameraPreview(view);
     if (!previewCamera_)
-    {
         gizmo_.updateTool(gizmoInput_, editing_.canScaleSelection());
-        drawViewportTools(view);
-    }
+    drawViewportTools(view);
     if (selected && !previewCamera_)
     {
         auto& transforms = scene_.transforms();
@@ -223,19 +290,32 @@ void EditorViewport::drawCameraPreview(const ViewportProjection& view)
     ImGui::End();
 }
 
+DebugView EditorViewport::debugView() const
+{
+    return unavailableReason(debugView_, scene_.rendering) ? DebugView::Lit : debugView_;
+}
+
 void EditorViewport::drawViewportTools(const ViewportProjection& view)
 {
     const float padding = 3.0f * view.uiScale;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padding, padding});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {view.uiScale, 0});
-    if (beginViewportOverlay(view, "##TransformTools", false))
+    const bool visible = beginViewportOverlay(view, "##TransformTools", false);
+    ImGui::PopStyleVar();
+    if (visible)
     {
         ImGui::BeginDisabled(opening_ || navigating() || gizmo_.dragging());
-        gizmo_.drawToolbar(editing_.canScaleSelection());
+        if (!previewCamera_)
+        {
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {view.uiScale, 0});
+            gizmo_.drawToolbar(editing_.canScaleSelection());
+            ImGui::PopStyleVar();
+            ImGui::SameLine(0, padding * 2);
+        }
+        debugView_ = debugView();
+        drawViewMenu(debugView_, scene_.rendering);
         ImGui::EndDisabled();
     }
     ImGui::End();
-    ImGui::PopStyleVar(2);
 }
 
 void EditorViewport::stopNavigation()

@@ -4,6 +4,9 @@
 #include "lighting.slang"
 #include "clusters.slang"
 #include "shadow.slang"
+#ifdef DEBUG_SURFACE
+#include "debug.slang"
+#endif
 #include "skinning.slang"
 #include "morph.slang"
 #ifndef STANDARD_MATERIAL
@@ -204,6 +207,11 @@ float3 mappedNormal(float3 normal, TangentFrame frame, float3 sample, float scal
                       normal);
 }
 
+float materialAO(Sampler2D map, float2 uv, float strength)
+{
+    return strength > 0.0 ? lerp(1.0, map.Sample(uv).r, strength) : 1.0;
+}
+
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
 {
@@ -233,12 +241,16 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         return 0.0;
 #else
     const float outputAlpha = (flags & BlendFlag) != 0 ? color.a : 1.0;
+#ifndef DEBUG_SURFACE
     if ((flags & UnlitFlag) != 0)
         return float4(color.rgb, outputAlpha);
+#endif
     const float3 emissive = any(emission != 0.0)
         ? emissiveMap.Sample(input.occlusionEmissiveUV.zw).rgb * emission : 0.0;
+#ifndef DEBUG_SURFACE
     if ((flags & NoNormalsFlag) != 0)
         return float4(color.rgb + emissive, outputAlpha);
+#endif
 #endif
     const bool triangles = (flags & NonTriangleFlag) == 0;
     const bool useNormalTextures = triangles || input.worldTangent.w != 0.0;
@@ -354,7 +366,16 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
         surface.retroreflection = saturate(material.workflow.w *
             retroreflectionMap.Sample(extraUv(input, RetroreflectionSlot)).r);
 #endif
-#ifdef SSR_SURFACE
+#ifdef DEBUG_SURFACE
+    const float ao = scene.debugView == DebugView::MaterialAO
+        ? materialAO(occlusionMap, input.occlusionEmissiveUV.xy, params.w) : 1.0;
+    const bool hasNormals = (flags & NoNormalsFlag) == 0;
+    if (!hasNormals)
+        surface.normal = 0.0;
+    const float3 faceNormal = hasNormals ? geometricNormal * faceSign : 0.0;
+    return float4(visualizeSurface(surface, faceNormal, emissive, ao, input.baseUV,
+                                  input.position.xy, input.worldPosition), outputAlpha);
+#elif defined(SSR_SURFACE)
     if (surface.retroreflection > 0.0 || material.transmission.x > 0.0)
         return 0.0;
     return float4(reflectionNormal(surface), surface.roughness);
@@ -408,9 +429,7 @@ float4 fragmentMain(VertexOutput input, bool frontFacing : SV_IsFrontFace) : SV_
     const bool useSsr = inDepth && scene.ssrParams.z > 0.0 && surface.roughness < SsrRoughnessLimit;
     if (any(scene.lighting.xz > 0.0) || useSsr)
     {
-        const float baked = params.w > 0.0
-            ? lerp(1.0, occlusionMap.Sample(input.occlusionEmissiveUV.xy).r, params.w)
-            : 1.0;
+        const float baked = materialAO(occlusionMap, input.occlusionEmissiveUV.xy, params.w);
         const bool useSsao = inDepth && scene.renderOptions.w != 0;
         const float visibility = useSsao ? screenVisibility(input.worldPosition) : 1.0;
         // Avoid double-counting cavities already darkened by the material's AO map.

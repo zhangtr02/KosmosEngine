@@ -1,7 +1,7 @@
 add_library(KosmosRenderer STATIC
     RenderPipeline.cpp RenderPipeline.h
     Renderer.cpp Renderer.h
-    RenderOptions.h
+    DebugView.h RenderOptions.h
     RendererSettings.h
     ShaderTypes.h
     Frame/FrameContext.cpp Frame/FrameContext.h

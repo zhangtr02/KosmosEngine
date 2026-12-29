@@ -21,6 +21,12 @@ VulkanImage FrameHistory::currentColor() const
 
 void FrameHistory::commit(const GpuScene& scene, std::span<const ModelInstance> instances)
 {
+    // Forward may reuse the current attachment as scratch. Only swap in a real HDR frame.
+    if (isSurfaceView(scene.debugView))
+    {
+        reflections_.models.clear();
+        return;
+    }
     if (reflections_.current.attachment)
     {
         std::swap(reflections_.current, reflections_.previous);

@@ -24,9 +24,11 @@ struct RenderQueue
     std::vector<DrawItem> blended;
     bool needsTransmissionBackground = false;
     uint32_t selectedId = 0;
+    bool showObjectIds = false;
     std::optional<glm::ivec2> pickPixel;
 
-    bool needsPicking() const { return selectedId != 0 || pickPixel.has_value(); }
+    bool needsFullPicking() const { return selectedId != 0 || showObjectIds; }
+    bool needsPicking() const { return needsFullPicking() || pickPixel.has_value(); }
     void batchOpaque(bool surface);
 };
 

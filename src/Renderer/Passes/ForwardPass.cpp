@@ -57,10 +57,10 @@ void RenderPipeline::recordTransmissionBackground(VkImage hdr)
     vkCmdPipelineBarrier2(frame().command, &dependency);
 }
 
-void RenderPipeline::recordForward(const RenderQueue& draws, const VulkanImage& hdr,
+void RenderPipeline::recordForward(const RenderQueue& draws, bool debug, const VulkanImage& hdr,
                                    VkImageView depthView, VkImageView msaaView)
 {
-    const bool hasTransmission = draws.needsTransmissionBackground;
+    const bool hasTransmission = !debug && draws.needsTransmissionBackground;
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = msaaView ? msaaView : hdr.view;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -99,7 +99,8 @@ void RenderPipeline::recordForward(const RenderQueue& draws, const VulkanImage& 
     const std::array screenSets{descriptors().transmission[0], descriptors().screen};
     vkCmdBindDescriptorSets(frame().command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipelines_.geometryLayout, 2, 2, screenSets.data(), 0, nullptr);
-    geometry_.record(draws.opaque, PipelineType::Mesh);
+    const auto mesh = debug ? PipelineType::DebugMesh : PipelineType::Mesh;
+    geometry_.record(draws.opaque, mesh);
     if (hasTransmission)
     {
         vkCmdEndRendering(frame().command);
@@ -127,8 +128,9 @@ void RenderPipeline::recordForward(const RenderQueue& draws, const VulkanImage& 
         vkCmdBindDescriptorSets(frame().command, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 pipelines_.geometryLayout, 2, 1, &descriptors().transmission[1], 0,
                                 nullptr);
-        geometry_.record(draws.transmissive, PipelineType::Mesh);
     }
-    geometry_.record(draws.blended, PipelineType::Transparent);
+    geometry_.record(draws.transmissive, mesh);
+    geometry_.record(draws.blended,
+                     debug ? PipelineType::DebugTransparent : PipelineType::Transparent);
     vkCmdEndRendering(frame().command);
 }

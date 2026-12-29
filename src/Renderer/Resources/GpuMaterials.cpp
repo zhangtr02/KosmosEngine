@@ -40,9 +40,7 @@ void GpuMaterials::createTable(VulkanContext& context, GpuSamplerCache& samplers
         gpu.materialParams = {m.normalScale, m.metallicFactor, m.roughnessFactor,
                               m.occlusionStrength};
         gpu.emissiveFactor = glm::vec4(m.emissiveFactor * m.emissiveStrength, 0.0f);
-        const bool bc5 =
-            textures[m.textures[NormalSlot].image]->format == VK_FORMAT_BC5_UNORM_BLOCK;
-        gpu.flags = (m.unlit ? unlitFlag : 0) | (bc5 ? bc5NormalFlag : 0);
+        gpu.flags = bindings_[i].flags & (unlitFlag | bc5NormalFlag);
         for (size_t slot = 0; slot < BaseTextureCount; ++slot)
         {
             const auto& texture = m.textures[slot];
@@ -96,7 +94,7 @@ void GpuMaterials::createDescriptors(VulkanContext& context, GpuSamplerCache& sa
     // and pipeline state remain indexed by the original material, even on the direct path.
     using Bindings = std::array<std::pair<VkImageView, VkSampler>, MaterialTextureCount>;
     std::map<Bindings, uint32_t> bindings;
-    bindingIndices_.reserve(definitions.size());
+    bindings_.reserve(definitions.size());
     for (const auto& material : definitions)
     {
         Bindings key;
@@ -106,7 +104,15 @@ void GpuMaterials::createDescriptors(VulkanContext& context, GpuSamplerCache& sa
             key[slot] = {textures[texture.image]->view, samplers.get(texture.sampler)};
         }
         const auto entry = bindings.try_emplace(key, static_cast<uint32_t>(bindings.size()));
-        bindingIndices_.push_back(entry.first->second);
+        // Texture formats and shading model are fixed at upload, even for animated materials.
+        const auto bc5 = [&](size_t slot)
+        {
+            return textures[material.textures[slot].image]->format == VK_FORMAT_BC5_UNORM_BLOCK;
+        };
+        const uint32_t flags = (material.unlit ? unlitFlag : 0) |
+                               (bc5(NormalSlot) ? bc5NormalFlag : 0) |
+                               (bc5(ClearcoatNormalSlot) ? bc5CoatNormalFlag : 0);
+        bindings_.push_back({entry.first->second, flags});
     }
 
     const auto count = static_cast<uint32_t>(bindings.size());

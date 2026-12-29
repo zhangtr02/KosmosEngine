@@ -37,6 +37,9 @@ add_shader(ssr ssr STAGES vertex fragment DEFINES ${hiz_tile})
 add_shader(forward forward STAGES vertex fragment)
 # The camera depth pass shares the forward vertex shader and material evaluation.
 add_shader(surface forward STAGES fragment DEFINES SSR_SURFACE)
+# One diagnostic fragment per material binding scheme, shared by all surface views.
+add_shader(debug forward STAGES fragment DEFINES DEBUG_SURFACE)
+add_shader(bindless_debug forward STAGES fragment DEFINES STANDARD_MATERIAL BINDLESS DEBUG_SURFACE)
 add_shader(standard forward STAGES vertex fragment DEFINES STANDARD_MATERIAL)
 add_shader(bindless forward STAGES vertex fragment DEFINES STANDARD_MATERIAL BINDLESS)
 add_shader(bindless_surface forward STAGES fragment DEFINES STANDARD_MATERIAL BINDLESS SSR_SURFACE)

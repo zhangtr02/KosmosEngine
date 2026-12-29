@@ -27,7 +27,7 @@ struct Renderer::Impl
     std::vector<PreparedInstance> prepareInstances(std::span<const ModelInstance> instances);
     void prepareFrame(PreparedFrame& prepared, const RenderScene& input,
                       const SceneRenderSettings& rendering, const CameraView& cameraView,
-                      VkExtent2D extent, std::optional<glm::ivec2> pickPixel);
+                      VkExtent2D extent, const RenderOptions& options);
 
     Window& window_;
     RendererSettings& settings_;
@@ -274,7 +274,7 @@ bool Renderer::Impl::beginFrame(SceneTimings timings)
 void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& input,
                                   const SceneRenderSettings& rendering,
                                   const CameraView& cameraView, VkExtent2D extent,
-                                  std::optional<glm::ivec2> pickPixel)
+                                  const RenderOptions& options)
 {
     auto& frame = frames_.current();
     auto& profile = frame.profiler.current;
@@ -282,15 +282,23 @@ void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& in
     const auto& projection = camera.projection;
     auto& scene = prepared.scene;
     scene = GpuScene{projection * camera.view, glm::vec4(cameraView.position, 1.0f)};
+    scene.debugView = options.debugView;
+    scene.farPlane = camera.farPlane;
+    const bool surfaceView = isSurfaceView(options.debugView);
     scene.cameraDepth = -glm::transpose(camera.view)[2];
     scene.cameraProjection = {1.0f / projection[0][0], -1.0f / projection[1][1], projection[2][2],
                               projection[3][2]};
     const bool reflections = rendering.ssr && !input.models.empty();
-    if (!reflections && history_.currentColor().handle)
-        frames_.waitAll();
-    history_.prepareReflections(scene, input.models, reflections, extent, settings_);
+    if (!surfaceView)
+    {
+        if (!reflections && history_.currentColor().handle)
+            frames_.waitAll();
+        history_.prepareReflections(scene, input.models, reflections, extent, settings_);
+    }
     const auto lights = prepareLights(scene, input.lights, rendering, settings_,
                                       history_.exposure.multiplier(cameraView.settings.exposure));
+    if (options.debugView != DebugView::Lit)
+        scene.lighting.w = 0.0f; // Skip bloom for diagnostics.
     const double clusterStart = monotonicSeconds();
     clusters_.build(scene, camera, {extent.width, extent.height}, lights.local);
     profile.clusterMs = (monotonicSeconds() - clusterStart) * 1000.0;
@@ -315,14 +323,16 @@ void Renderer::Impl::prepareFrame(PreparedFrame& prepared, const RenderScene& in
         draws.batchOpaque(surface);
     profile.queueMs = (monotonicSeconds() - queueStart) * 1000.0;
     for (const auto& instance : prepared.instances)
-        if (instance.source->selected)
+        if (options.debugView == DebugView::Lit && instance.source->selected)
             draws.selectedId = instance.objectId;
     profile.visible = static_cast<uint32_t>(draws.opaque.size() + draws.transmissive.size() +
                                             draws.blended.size());
     profile.culled = draws.culled;
     if (draws.opaque.empty())
         scene.ssrParams = {};
-    scene.renderOptions.w = rendering.ssao && !draws.opaque.empty();
+    scene.renderOptions.w = !surfaceView && rendering.ssao && !draws.opaque.empty();
+    draws.showObjectIds = options.debugView == DebugView::ObjectID;
+    const auto pickPixel = options.pickPixel;
     if (pickPixel && uint32_t(pickPixel->x) < extent.width &&
         uint32_t(pickPixel->y) < extent.height)
         draws.pickPixel = pickPixel;
@@ -349,8 +359,10 @@ void Renderer::Impl::draw(const RenderScene& input, const SceneRenderSettings& r
     }
 
     PreparedFrame prepared;
-    prepared.meterExposure = cameraView.settings.exposure.automatic && !input.models.empty();
-    pipeline_.prepareTargets(viewport, prepared.meterExposure, rendering.whiteBalance);
+    // Consume completed Lit measurements, but never meter a surface visualization.
+    const bool autoExposure = cameraView.settings.exposure.automatic && !input.models.empty();
+    pipeline_.prepareTargets(viewport, autoExposure, rendering.whiteBalance);
+    prepared.meterExposure = autoExposure && !isSurfaceView(options.debugView);
     if (!frame.acquire(swapchain_))
     {
         createSwapchain();
@@ -358,7 +370,7 @@ void Renderer::Impl::draw(const RenderScene& input, const SceneRenderSettings& r
     }
     // Only stamp model use once we know this frame has a presentation image.
     prepared.instances = prepareInstances(input.models);
-    prepareFrame(prepared, input, rendering, cameraView, viewport.extent, options.pickPixel);
+    prepareFrame(prepared, input, rendering, cameraView, viewport.extent, options);
 
     const double recordStart = monotonicSeconds();
     profile.prepareMs += (recordStart - prepareStart) * 1000.0 - profile.acquireMs;

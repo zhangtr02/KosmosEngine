@@ -42,7 +42,7 @@ struct Renderable
     glm::mat4 transform;
     bool mirrored;
     bool doubleSided;
-    bool blend;
+    AlphaMode alphaMode;
     bool transmission;
     DrawPath path = DrawPath::Direct;
     uint32_t visibility = 0;
@@ -59,7 +59,8 @@ struct Renderable
         return instance == other.instance && bounds == other.bounds;
     }
     bool intersects(const glm::mat4& clip, std::span<const Plane> planes = {}) const;
-    bool castsShadow() const { return !blend && !transmission; }
+    bool blended() const { return alphaMode == AlphaMode::Blend; }
+    bool castsShadow() const { return !blended() && !transmission; }
 };
 
 // Keep both the instances and renderables alive through command recording.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DebugView.h"
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <optional>
@@ -16,4 +17,5 @@ struct RenderOptions
     Viewport viewport;
     uint32_t selectedObject = 0;
     std::optional<glm::ivec2> pickPixel;
+    DebugView debugView = DebugView::Lit;
 };

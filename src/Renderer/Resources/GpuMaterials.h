@@ -25,7 +25,8 @@ struct GpuMaterials
                            const MaterialResources& resources, const ModelScene& scene,
                            const UploadCommands& upload);
     void destroy(VulkanContext& context, GpuTextureCache& cache);
-    VkDescriptorSet descriptor(uint32_t material) const { return sets_[bindingIndices_[material]]; }
+    VkDescriptorSet descriptor(uint32_t material) const { return sets_[bindings_[material].set]; }
+    uint32_t flags(uint32_t material) const { return bindings_[material].flags; }
     size_t descriptorCount() const { return sets_.size(); }
 
   private:
@@ -34,5 +35,10 @@ struct GpuMaterials
                      const UploadCommands& upload);
     VkDescriptorPool pool_{};
     std::vector<VkDescriptorSet> sets_;
-    std::vector<uint32_t> bindingIndices_;
+    struct Binding
+    {
+        uint32_t set;
+        uint32_t flags;
+    };
+    std::vector<Binding> bindings_;
 };

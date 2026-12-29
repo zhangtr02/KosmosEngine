@@ -16,6 +16,9 @@ enum class PipelineType
     Bindless,
     StandardMasked,
     Transparent,
+    DebugMesh,
+    DebugTransparent,
+    DebugBindless,
     Picking,
     Depth,
     Surface,
@@ -37,6 +40,7 @@ class VulkanPipelines
                 VkSampleCountFlagBits sampleCount);
     TopologyPipelines& geometry(PipelineType type);
     void reset(TopologyPipelines& pipelines);
+    void resetForward();
     void destroy();
 
     VkPipeline ssaoPipeline{};
@@ -55,6 +59,9 @@ class VulkanPipelines
     TopologyPipelines bindlessPipelines{};
     TopologyPipelines maskedPipelines{};
     TopologyPipelines transparentPipelines{};
+    TopologyPipelines debugMeshPipelines{};
+    TopologyPipelines debugTransparentPipelines{};
+    TopologyPipelines debugBindlessPipelines{};
     TopologyPipelines pickingPipelines{};
     TopologyPipelines depthPipelines{};
     TopologyPipelines surfacePipelines{};

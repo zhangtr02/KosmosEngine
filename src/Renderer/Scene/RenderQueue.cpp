@@ -21,9 +21,8 @@ bool compatible(const Renderable& a, const Renderable& b, Batch batch)
     const auto& left = *a.primitive;
     const auto& right = *b.primitive;
     // Depth can ignore material bindings only if neither draw tests alpha.
-    const auto materials = a.instance->definitions;
-    if (batch == Batch::Depth && materials[left.materialIndex].alphaMode == AlphaMode::Opaque)
-        return materials[right.materialIndex].alphaMode == AlphaMode::Opaque;
+    if (batch == Batch::Depth && a.alphaMode == AlphaMode::Opaque)
+        return b.alphaMode == AlphaMode::Opaque;
 
     // Instances may share rest materials, but animated material values can differ.
     if (batch != Batch::Bindless && (left.materialIndex != right.materialIndex ||
@@ -62,7 +61,7 @@ RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm:
             continue;
         }
         lists.needsTransmissionBackground |= item.transmission;
-        if (!item.blend && item.transmission)
+        if (!item.blended() && item.transmission)
         {
             lists.transmissive.push_back({&item});
             continue;
@@ -74,7 +73,7 @@ RenderQueue buildRenderQueue(std::span<const Renderable> renderables, const glm:
                                : item.instance->source->nodeTransform(primitive.node);
         const auto center = model * glm::vec4(primitive.center, 1);
         const float depth = (view * center).z;
-        auto& list = item.blend ? lists.blended : lists.opaque;
+        auto& list = item.blended() ? lists.blended : lists.opaque;
         list.push_back({&item, std::isfinite(depth) ? depth : 0.0f});
     }
     // Front to back, preserving submission order within each bucket. The top 10 float bits

@@ -80,7 +80,16 @@ void RenderPipeline::prepare(PreparedFrame& prepared)
     const auto& scene = prepared.scene;
     const bool ssao = scene.renderOptions.w != 0;
     const bool ssr = scene.ssrParams.z > 0.0f;
-    if (draws.hasBindless)
+    if (isSurfaceView(scene.debugView))
+    {
+        if (!pipelines_.debugMeshPipelines.front())
+            createPipeline(PipelineType::DebugMesh);
+        if (!draws.blended.empty() && !pipelines_.debugTransparentPipelines.front())
+            createPipeline(PipelineType::DebugTransparent);
+        if (draws.hasBindless && !pipelines_.debugBindlessPipelines.front())
+            createPipeline(PipelineType::DebugBindless);
+    }
+    else if (draws.hasBindless)
     {
         if (!pipelines_.bindlessPipelines.front())
             createPipeline(PipelineType::Bindless);
@@ -224,7 +233,8 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
         graph.addPass("Forward",
                       [&]
                       {
-                          recordForward(draws, graph.image(hdr), graph.image(depth).view,
+                          recordForward(draws, isSurfaceView(scene.debugView), graph.image(hdr),
+                                        graph.image(depth).view,
                                         multisampled ? graph.image(msaa).view : VK_NULL_HANDLE);
                       });
     for (auto layer : shadowLayers)
@@ -279,9 +289,20 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
                                });
     post.read(hdr).write(output);
     // Without an outline only the descriptor layout matters. Clicks use the readback pass.
-    post.read(ids, draws.selectedId ? Usage::FragmentSample : Usage::DescriptorOnly);
+    post.read(ids, draws.needsFullPicking() ? Usage::FragmentSample : Usage::DescriptorOnly);
+
+    // Bloom and buffer previews are mutually exclusive. Bind just the chosen image and
+    // keep it alive until postprocessing, even if Forward was its last regular consumer.
+    auto effect = hdr;
     if (bloom)
-        post.read(glow);
+        effect = glow;
+    else if (scene.debugView == DebugView::SSAO && ssao)
+        effect = ao;
+    else if ((scene.debugView == DebugView::SSR || scene.debugView == DebugView::SSRConfidence) &&
+             ssr)
+        effect = reflection;
+    if (effect.index != hdr.index)
+        post.read(effect);
 
     if (draws.pickPixel)
         graph
@@ -300,8 +321,7 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
 
     // Metering and postprocessing share a set. Resolve all its views before either binds it.
     writeSampledImage(descriptors().postprocess, 0, graph.image(hdr).view, clampSampler_);
-    writeSampledImage(descriptors().postprocess, 2, graph.image(bloom ? glow : hdr).view,
-                      clampSampler_);
+    writeSampledImage(descriptors().postprocess, 2, graph.image(effect).view, clampSampler_);
     writeSampledImage(descriptors().postprocess, 3, graph.image(ids).view, VK_NULL_HANDLE);
     // Vulkan requires valid bindings even when the corresponding effect is disabled.
     const auto fallback = environment_.brdfLut.view;

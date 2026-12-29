@@ -151,7 +151,7 @@ void Editor::renderScene(Viewport viewport)
     if (engine_.playSession())
         engine_.renderMainCamera(viewport);
     else
-        engine_.render(
-            viewport_.activeView(),
-            {viewport, viewport_.previewing() ? 0 : selection_.entity.id, viewport_.pickPixel()});
+        engine_.render(viewport_.activeView(),
+                       {viewport, viewport_.previewing() ? 0 : selection_.entity.id,
+                        viewport_.pickPixel(), viewport_.debugView()});
 }

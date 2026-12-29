@@ -2,6 +2,7 @@
 
 #include "Assets/Model/Mesh.h"
 #include "Core/Rendering/SceneRenderSettings.h"
+#include "DebugView.h"
 #include <array>
 #include <cstddef>
 #include <glm/mat4x4.hpp>
@@ -116,9 +117,12 @@ struct GpuScene
     glm::vec4 cameraProjection{}; // Inverse focal lengths and reversed-Z coefficients.
     glm::vec4 ssrParams{};        // Thickness, bias, maximum distance (zero skips tracing), stride.
     glm::mat4 worldFromClip{};
+    DebugView debugView = DebugView::Lit;
+    float farPlane{};
+    uint32_t padding[2]{};
 };
-static_assert(sizeof(GpuScene) == 1248 && offsetof(GpuScene, cameraPosition) == 64 &&
-              offsetof(GpuScene, lighting) == 80 &&
+static_assert(sizeof(GpuScene) == 1264 && offsetof(GpuScene, debugView) == 1248 &&
+              offsetof(GpuScene, cameraPosition) == 64 && offsetof(GpuScene, lighting) == 80 &&
               offsetof(GpuScene, directionalViewProjections) == 96 &&
               offsetof(GpuScene, cameraDepth) == 352 && offsetof(GpuScene, cascadeEnds) == 368 &&
               offsetof(GpuScene, cascadeBias) == 384 &&

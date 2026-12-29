@@ -107,11 +107,7 @@ void RenderPipeline::configureRenderTargets(VkExtent2D size, VkSampleCountFlagBi
     halfExtent_ = {(size.width + 1) / 2, (size.height + 1) / 2};
     if (samples != sceneSamples_)
     {
-        pipelines_.reset(pipelines_.meshPipelines);
-        pipelines_.reset(pipelines_.standardPipelines);
-        pipelines_.reset(pipelines_.bindlessPipelines);
-        pipelines_.reset(pipelines_.maskedPipelines);
-        pipelines_.reset(pipelines_.transparentPipelines);
+        pipelines_.resetForward();
         sceneSamples_ = samples;
     }
     VkFormatProperties properties;

@@ -75,8 +75,8 @@ class RenderPipeline
     void createPipeline(PipelineType type);
     void configureRenderTargets(VkExtent2D size, VkSampleCountFlagBits samples);
     void destroyRenderTargets();
-    void recordForward(const RenderQueue& draws, const VulkanImage& hdr, VkImageView depthView,
-                       VkImageView msaaView);
+    void recordForward(const RenderQueue& draws, bool debug, const VulkanImage& hdr,
+                       VkImageView depthView, VkImageView msaaView);
     void recordPostprocess(uint32_t imageIndex, VkRect2D region,
                            const std::function<void(VkCommandBuffer)>& overlay);
     void recordDepth(std::span<const DrawItem> draws, DepthPass type, uint32_t layer,

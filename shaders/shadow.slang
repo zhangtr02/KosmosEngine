@@ -68,14 +68,20 @@ float localShadowVisibility(float3 fromLight, float nDotL, float3 geometricNorma
     return visibility / 9.0;
 }
 
-float shadowVisibility(float3 worldPosition, float nDotL, float3 geometricNormal)
+// The cascade count is the sentinel for receivers beyond the shadow distance.
+uint selectCascade(float viewDepth)
 {
-    const float4 world = float4(worldPosition, 1.0);
-    const float viewDepth = dot(scene.cameraDepth, world);
     uint cascade = 0;
     while (cascade + 1 < scene.renderOptions.z && viewDepth > scene.cascadeEnds[cascade])
         ++cascade;
-    if (viewDepth > scene.cascadeEnds[cascade])
+    return viewDepth > scene.cascadeEnds[cascade] ? scene.renderOptions.z : cascade;
+}
+
+float shadowVisibility(float3 worldPosition, float nDotL, float3 geometricNormal)
+{
+    const float viewDepth = dot(scene.cameraDepth, float4(worldPosition, 1.0));
+    const uint cascade = selectCascade(viewDepth);
+    if (cascade >= scene.renderOptions.z)
         return 1.0;
     const float filterRadius = scene.shadowParams.z;
     // Scale the normal offset in world-space texels for this cascade.

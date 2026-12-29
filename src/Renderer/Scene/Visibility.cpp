@@ -28,10 +28,10 @@ Renderable preparePrimitive(const PreparedInstance& instance, const MeshPrimitiv
                     transform,
                     determinant < 0.0f,
                     material.doubleSided && values.advanced.transmission.y == 0.0f,
-                    material.alphaMode == AlphaMode::Blend,
+                    material.alphaMode,
                     values.advanced.transmission.x > 0.0f};
     // Only rigid, single-instance triangles can use firstInstance as a draw index.
-    if (remaining && item.bounds && !item.blend && !item.transmission &&
+    if (remaining && item.bounds && !item.blended() && !item.transmission &&
         primitive.topology == PrimitiveTopology::Triangles && !primitive.firstInstance &&
         primitive.instanceCount == 1)
     {

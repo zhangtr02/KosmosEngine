@@ -34,7 +34,7 @@ void PickingPass::record(VkCommandBuffer command, const GeometryPass& geometry, 
     const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
     vkCmdSetViewport(command, 0, 1, &viewport);
     // Without an outline only the clicked pixel needs rasterization.
-    if (!draws.selectedId && draws.pickPixel)
+    if (!draws.needsFullPicking() && draws.pickPixel)
     {
         rendering.renderArea = {{draws.pickPixel->x, draws.pickPixel->y}, {1, 1}};
     }

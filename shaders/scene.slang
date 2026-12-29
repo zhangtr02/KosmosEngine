@@ -11,6 +11,8 @@ struct GpuLight
     float4 cone; // Inner/outer cosine, distance decay exponent, unused W.
 };
 
+#include "../src/Renderer/DebugView.h"
+
 struct GpuScene
 {
     float4x4 viewProjection;
@@ -35,6 +37,8 @@ struct GpuScene
     float4 cameraProjection; // Inverse focal lengths and reversed-Z coefficients.
     float4 ssrParams; // Thickness, bias, maximum distance (zero skips tracing), stride.
     float4x4 worldFromClip;
+    DebugView debugView;
+    float farPlane;
 };
 
 // Geometry shares immutable material sets. Postprocessing uses its own per-frame set.

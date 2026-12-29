@@ -57,6 +57,12 @@ VulkanPipelines::TopologyPipelines& VulkanPipelines::geometry(PipelineType type)
         return maskedPipelines;
     case PipelineType::Transparent:
         return transparentPipelines;
+    case PipelineType::DebugMesh:
+        return debugMeshPipelines;
+    case PipelineType::DebugTransparent:
+        return debugTransparentPipelines;
+    case PipelineType::DebugBindless:
+        return debugBindlessPipelines;
     case PipelineType::Picking:
         return pickingPipelines;
     case PipelineType::Depth:
@@ -74,11 +80,15 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
                              VkSampleCountFlagBits sampleCount)
 {
     const bool surface = type == PipelineType::Surface || type == PipelineType::BindlessSurface;
-    const bool bindless = type == PipelineType::Bindless || type == PipelineType::BindlessSurface;
+    const bool bindless = type == PipelineType::Bindless || type == PipelineType::BindlessSurface ||
+                          type == PipelineType::DebugBindless;
+    const bool debug = type == PipelineType::DebugMesh || type == PipelineType::DebugTransparent ||
+                       type == PipelineType::DebugBindless;
     const bool standard =
         bindless || type == PipelineType::Standard || type == PipelineType::StandardMasked;
-    const bool transparent = type == PipelineType::Transparent;
-    const bool mesh = !surface && (type == PipelineType::Mesh || standard || transparent);
+    const bool transparent =
+        type == PipelineType::Transparent || type == PipelineType::DebugTransparent;
+    const bool mesh = !surface && (type == PipelineType::Mesh || standard || transparent || debug);
     const bool picking = type == PipelineType::Picking;
     const bool depthOnly = type == PipelineType::Depth;
     const bool geometry = mesh || picking || depthOnly || surface;
@@ -128,10 +138,12 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
         const bool directOnly = geometry && !context_.maxIndirectDraws;
         const auto vertexShader = directOnly ? "direct_" + shader : shader;
         modules[0] = loadShader(context_.device, (vertexShader + ".vertex.spv").c_str());
-        const std::string fragment = type == PipelineType::StandardMasked ? "standard_masked"
-                                     : surface && bindless                ? "bindless_surface"
-                                     : surface                            ? "surface"
-                                                                          : shader;
+        const std::string fragment = debug && bindless                      ? "bindless_debug"
+                                     : debug                                ? "debug"
+                                     : type == PipelineType::StandardMasked ? "standard_masked"
+                                     : surface && bindless                  ? "bindless_surface"
+                                     : surface                              ? "surface"
+                                                                            : shader;
         modules[1] = loadShader(context_.device, (fragment + ".fragment.spv").c_str());
         std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
         for (auto& stage : stages)
@@ -297,13 +309,21 @@ void VulkanPipelines::reset(TopologyPipelines& pipelines)
     }
 }
 
-void VulkanPipelines::destroy()
+void VulkanPipelines::resetForward()
 {
     reset(meshPipelines);
     reset(standardPipelines);
     reset(bindlessPipelines);
     reset(maskedPipelines);
     reset(transparentPipelines);
+    reset(debugMeshPipelines);
+    reset(debugTransparentPipelines);
+    reset(debugBindlessPipelines);
+}
+
+void VulkanPipelines::destroy()
+{
+    resetForward();
     reset(depthPipelines);
     reset(surfacePipelines);
     reset(bindlessSurfacePipelines);
