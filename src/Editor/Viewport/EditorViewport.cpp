@@ -61,8 +61,9 @@ void drawViewMenu(DebugView& current, const SceneRenderSettings& settings)
                                        "SSAO",
                                        "SSR",
                                        "SSR Confidence",
-                                       "Object ID"};
-    static_assert(labels.size() == size_t(ObjectID) + 1);
+                                       "Object ID",
+                                       "Velocity"};
+    static_assert(labels.size() == size_t(Velocity) + 1);
     if (!ImGui::BeginCombo("##ViewMode", labels[size_t(current)], ImGuiComboFlags_WidthFitPreview))
         return;
     const auto item = [&](DebugView view)
@@ -90,7 +91,7 @@ void drawViewMenu(DebugView& current, const SceneRenderSettings& settings)
     }
     if (ImGui::BeginMenu("Buffers"))
     {
-        for (auto view : {LinearDepth, SSAO, SSR, SSRConfidence, ObjectID})
+        for (auto view : {LinearDepth, SSAO, SSR, SSRConfidence, ObjectID, Velocity})
             item(view);
         ImGui::EndMenu();
     }

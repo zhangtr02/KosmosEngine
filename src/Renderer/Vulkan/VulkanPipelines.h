@@ -20,6 +20,7 @@ enum class PipelineType
     DebugTransparent,
     DebugBindless,
     Picking,
+    Velocity,
     Depth,
     Surface,
     BindlessSurface,
@@ -65,6 +66,7 @@ class VulkanPipelines
     TopologyPipelines debugTransparentPipelines{};
     TopologyPipelines debugBindlessPipelines{};
     TopologyPipelines pickingPipelines{};
+    TopologyPipelines velocityPipelines{};
     TopologyPipelines depthPipelines{};
     TopologyPipelines surfacePipelines{};
     TopologyPipelines bindlessSurfacePipelines{};

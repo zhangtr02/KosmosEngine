@@ -7,6 +7,17 @@
 struct RendererSettings;
 struct GpuScene;
 
+// Only animated instances own a copy of node and deformation data.
+struct PreviousInstance
+{
+    glm::mat4 transform;
+    uint64_t revision{};
+    std::vector<glm::mat4> nodes;
+    std::vector<glm::mat4> joints;
+    std::vector<float> weights;
+    std::vector<uint8_t> visibility;
+};
+
 // Temporal data for one view. A camera cut invalidates samples without reallocating images.
 class FrameHistory
 {
@@ -21,6 +32,7 @@ class FrameHistory
     void releaseReflections();
     void releaseTemporalAA();
     void commit(const GpuScene& scene, std::span<const ModelInstance> instances);
+    std::span<const PreviousInstance> previousInstances() const { return taa_.instances; }
     Exposure exposure;
     const VulkanImage& currentTaa() const { return taa_.current; }
     const VulkanImage& previousTaa() const { return taa_.previous; }
@@ -47,6 +59,8 @@ class FrameHistory
         VulkanImage current, previous;
         uint32_t sampleIndex{};
         bool valid{};
+        bool velocityView{};
+        std::vector<PreviousInstance> instances;
     };
     TemporalAAHistory taa_;
 
@@ -55,7 +69,14 @@ class FrameHistory
         glm::mat4 viewProjection{1.0f};
         glm::vec2 jitter{};
         glm::vec3 position{}, forward{};
-        std::vector<ModelId> models;
+        struct Identity
+        {
+            ModelId model;
+            uint32_t object;
+            uint32_t variant;
+            bool operator==(const Identity&) const = default;
+        };
+        std::vector<Identity> models;
     };
     CameraHistory camera_;
     void allocateReflections(VkExtent2D extent);

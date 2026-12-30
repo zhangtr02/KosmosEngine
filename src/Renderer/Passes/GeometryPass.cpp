@@ -24,7 +24,8 @@ DrawConstants drawConstants(const Renderable& item, PipelineType type, int shado
             instance.morphOffset + instance.source->model.scene->nodes[primitive.node].morphOffset;
 
     // Opaque depth and picking only consume geometry. Keep alpha testing for masks and glass.
-    if ((type == PipelineType::Depth || picking) && item.alphaMode == AlphaMode::Opaque)
+    if ((type == PipelineType::Depth || picking || type == PipelineType::Velocity) &&
+        item.alphaMode == AlphaMode::Opaque)
         return draw;
 
     const auto& model = *instance.gpu;
@@ -78,6 +79,7 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
     VkDescriptorSet boundDescriptor{}, boundTable{};
     VkCullModeFlags boundCull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
     VkFrontFace boundWinding = VK_FRONT_FACE_MAX_ENUM;
+    int velocityIndex = 0;
     while (!draws.empty())
     {
         const auto& item = draws.front();
@@ -138,8 +140,9 @@ void GeometryPass::record(std::span<const DrawItem> draws, PipelineType type, in
                                     pipelines_.geometryLayout, 0, 1, &descriptor, 0, nullptr);
             boundDescriptor = descriptor;
         }
+        const auto index = type == PipelineType::Velocity ? velocityIndex++ : shadowView;
         const auto constants =
-            drawConstants(renderable, type, shadowView, indirect, bindless, settings_);
+            drawConstants(renderable, type, index, indirect, bindless, settings_);
         vkCmdPushConstants(frame.command, pipelines_.geometryLayout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(constants), &constants);

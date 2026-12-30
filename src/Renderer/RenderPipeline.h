@@ -28,6 +28,8 @@ struct PreparedFrame
     std::vector<Renderable> renderables;
     ShadowUpdates shadows;
     RenderQueue draws;
+    std::vector<DrawItem> moving;
+    size_t jointCount = 1, morphCount = 1, materialCount = 1;
     bool meterExposure = false;
 };
 
@@ -44,7 +46,8 @@ class RenderPipeline
     void initialize(const WhiteBalance& balance);
     void destroy();
     void swapchainChanged(VkFormat previous);
-    void prepareTargets(VkRect2D& viewport, bool meterExposure, const WhiteBalance& balance);
+    void prepareTargets(VkRect2D& viewport, bool meterExposure, DebugView view,
+                        const WhiteBalance& balance);
     void prepare(PreparedFrame& prepared);
     void record(const PreparedFrame& prepared, VkRect2D region,
                 const std::function<void(VkCommandBuffer)>& overlay);
@@ -95,7 +98,11 @@ class RenderPipeline
                                   FrameGraph::Texture input, VkFormat format, VkSampler sampler,
                                   glm::vec4 parameters);
     FrameGraph::Texture addTemporalAA(FrameGraph& graph, FrameGraph::Texture color,
-                                      FrameGraph::Texture depth, bool historyValid);
+                                      FrameGraph::Texture depth, FrameGraph::Texture velocity,
+                                      bool historyValid);
+    std::vector<glm::mat4> prepareMotion(PreparedFrame& prepared);
+    FrameGraph::Texture addMotionVectors(FrameGraph& graph, FrameGraph::Texture depth,
+                                         const std::vector<DrawItem>& moving);
     FrameGraph::Texture addReflections(FrameGraph& graph, FrameGraph::Texture cameraDepth,
                                        FrameGraph::Texture surface);
 

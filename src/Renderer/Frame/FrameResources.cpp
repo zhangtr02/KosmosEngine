@@ -1,4 +1,5 @@
 #include "FrameResources.h"
+#include "FrameHistory.h"
 #include "Renderer/Scene/RenderQueue.h"
 #include "Renderer/ShaderTypes.h"
 #include <algorithm>
@@ -95,26 +96,48 @@ void FrameResources::uploadLights(std::span<const GpuLight> lights,
 }
 
 void FrameResources::uploadPose(std::span<const PreparedInstance> instances, size_t jointCount,
-                                size_t morphCount, size_t materialCount)
+                                size_t morphCount, size_t materialCount,
+                                std::span<const PreviousInstance> previous,
+                                std::span<const glm::mat4> previousModels)
 {
-    const auto upload = [&]<typename T>(FrameBinding binding, size_t count,
-                                        uint32_t PreparedInstance::* offset,
-                                        std::span<const T> PreparedInstance::* values)
+    // Append last frame's poses in the same order, so current offsets only need a stride.
+    const bool motion = !previousModels.empty();
+    const auto upload =
+        [&]<typename T>(FrameBinding binding, size_t count, uint32_t PreparedInstance::* offset,
+                        std::span<const T> PreparedInstance::* values,
+                        std::vector<T> PreviousInstance::* history,
+                        std::vector<T> ModelScene::* restValues, std::span<const T> extra = {})
     {
-        auto* mapped = static_cast<std::byte*>(mappedData(binding, count * sizeof(T), count > 1));
+        const size_t total = (motion ? 2 : 1) * count + extra.size();
+        auto* mapped = static_cast<T*>(mappedData(binding, total * sizeof(T), total > 1));
         if (!mapped)
             return;
-        for (const auto& instance : instances)
-            if (const auto first = instance.*offset)
+        if (count > 1)
+        {
+            for (size_t i = 0; i < instances.size(); ++i)
             {
-                const auto data = instance.*values;
-                std::memcpy(mapped + first * sizeof(T), data.data(), data.size_bytes());
+                const auto first = instances[i].*offset;
+                if (!first)
+                    continue;
+                const auto data = instances[i].*values;
+                std::ranges::copy(data, mapped + first);
+                if (motion)
+                {
+                    const auto& rest = *instances[i].source->model.scene;
+                    const auto& source =
+                        previous[i].revision ? previous[i].*history : rest.*restValues;
+                    std::ranges::copy(source, mapped + count + first);
+                }
             }
+        }
+        if (!extra.empty())
+            std::ranges::copy(extra, mapped + 2 * count);
     };
     upload(FrameBinding::Joints, jointCount, &PreparedInstance::jointOffset,
-           &PreparedInstance::joints);
+           &PreparedInstance::joints, &PreviousInstance::joints, &ModelScene::restJoints,
+           previousModels);
     upload(FrameBinding::MorphWeights, morphCount, &PreparedInstance::morphOffset,
-           &PreparedInstance::weights);
+           &PreparedInstance::weights, &PreviousInstance::weights, &ModelScene::restWeights);
     auto* mapped = static_cast<std::byte*>(mappedData(
         FrameBinding::Materials, materialCount * sizeof(GpuMaterial), materialCount > 1));
     if (!mapped)

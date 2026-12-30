@@ -53,7 +53,7 @@ std::optional<uint32_t> RenderPipeline::takePickResult()
     return std::exchange(completedPick_, std::nullopt);
 }
 
-void RenderPipeline::prepareTargets(VkRect2D& viewport, bool meterExposure,
+void RenderPipeline::prepareTargets(VkRect2D& viewport, bool meterExposure, DebugView view,
                                     const WhiteBalance& balance)
 {
     updateColorLut(balance);
@@ -66,13 +66,14 @@ void RenderPipeline::prepareTargets(VkRect2D& viewport, bool meterExposure,
                                        swapchain_.extent.width - uint32_t(viewport.offset.x));
     viewport.extent.height = std::clamp(viewport.extent.height, 1u,
                                         swapchain_.extent.height - uint32_t(viewport.offset.y));
-    const auto requested = sampleCount(settings_.antiAliasing);
+    const auto requested = view == DebugView::Velocity ? 1u : sampleCount(settings_.antiAliasing);
     const auto samples = supportsMsaa(requested) ? static_cast<VkSampleCountFlagBits>(requested)
                                                  : VK_SAMPLE_COUNT_1_BIT;
     if (samples != sceneSamples_ || viewport.extent.width != sceneExtent_.width ||
         viewport.extent.height != sceneExtent_.height)
         configureRenderTargets(viewport.extent, samples);
-    else if (settings_.antiAliasing != AntiAliasing::Taa && history_.currentTaa().handle)
+    else if (view != DebugView::Velocity && settings_.antiAliasing != AntiAliasing::Taa &&
+             history_.currentTaa().handle)
     {
         frames_.waitAll();
         history_.releaseTemporalAA();
@@ -81,6 +82,10 @@ void RenderPipeline::prepareTargets(VkRect2D& viewport, bool meterExposure,
 
 void RenderPipeline::prepare(PreparedFrame& prepared)
 {
+    const auto previousModels = prepareMotion(prepared);
+    frame().resources.uploadPose(prepared.instances, prepared.jointCount, prepared.morphCount,
+                                 prepared.materialCount, history_.previousInstances(),
+                                 previousModels);
     auto& draws = prepared.draws;
     const auto& scene = prepared.scene;
     const bool ssao = scene.renderOptions.w != 0;
@@ -273,8 +278,9 @@ void RenderPipeline::record(const PreparedFrame& prepared, VkRect2D region,
             .write(pickDepth, Usage::DepthAttachment);
     }
 
+    const auto velocity = addMotionVectors(graph, depth, prepared.moving);
     const auto resolved =
-        scene.taaEnabled ? addTemporalAA(graph, hdr, depth, scene.taaHistoryValid) : hdr;
+        scene.taaEnabled ? addTemporalAA(graph, hdr, depth, velocity, scene.taaHistoryValid) : hdr;
     if (prepared.meterExposure)
         graph
             .addPass("Metering",

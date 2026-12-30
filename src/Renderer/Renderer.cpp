@@ -24,7 +24,7 @@ struct Renderer::Impl
     void destroy();
     bool beginFrame(SceneTimings timings);
     void collectFrame(FrameContext& frame);
-    std::vector<PreparedInstance> prepareInstances(std::span<const ModelInstance> instances);
+    void prepareInstances(PreparedFrame& prepared, std::span<const ModelInstance> instances);
     void prepareFrame(PreparedFrame& prepared, const RenderScene& input,
                       const SceneRenderSettings& rendering, const CameraView& cameraView,
                       VkExtent2D extent, const RenderOptions& options);
@@ -212,14 +212,14 @@ void Renderer::Impl::uploadModel(ModelId id, ImportedModel& model, TextureLoader
     }
 }
 
-std::vector<PreparedInstance>
-Renderer::Impl::prepareInstances(std::span<const ModelInstance> instances)
+void Renderer::Impl::prepareInstances(PreparedFrame& prepared,
+                                      std::span<const ModelInstance> instances)
 {
-    std::vector<PreparedInstance> preparedInstances;
+    auto& preparedInstances = prepared.instances;
     preparedInstances.reserve(instances.size());
-    size_t jointCount = 1; // Zero is reserved for rigid draws.
-    size_t morphCount = 1;
-    size_t materialCount = 1;
+    auto& jointCount = prepared.jointCount;
+    auto& morphCount = prepared.morphCount;
+    auto& materialCount = prepared.materialCount;
     for (const auto& instance : instances)
     {
         const auto& scene = *instance.model.scene;
@@ -239,9 +239,7 @@ Renderer::Impl::prepareInstances(std::span<const ModelInstance> instances)
         materialCount += scene.gpuMaterialCount;
     }
     auto& frame = frames_.current();
-    frame.resources.uploadPose(preparedInstances, jointCount, morphCount, materialCount);
     models_.prepareInstances(preparedInstances, frame.profiler.current, frames_.nextSubmission());
-    return preparedInstances;
 }
 
 void Renderer::Impl::collectFrame(FrameContext& frame)
@@ -363,15 +361,16 @@ void Renderer::Impl::draw(const RenderScene& input, const SceneRenderSettings& r
     PreparedFrame prepared;
     // Consume completed Lit measurements, but never meter a surface visualization.
     const bool autoExposure = cameraView.settings.exposure.automatic && !input.models.empty();
-    pipeline_.prepareTargets(viewport, autoExposure, rendering.whiteBalance);
-    prepared.meterExposure = autoExposure && !isSurfaceView(options.debugView);
+    pipeline_.prepareTargets(viewport, autoExposure, options.debugView, rendering.whiteBalance);
+    prepared.meterExposure = autoExposure && !isSurfaceView(options.debugView) &&
+                             options.debugView != DebugView::Velocity;
     if (!frame.acquire(swapchain_))
     {
         createSwapchain();
         return;
     }
     // Only stamp model use once we know this frame has a presentation image.
-    prepared.instances = prepareInstances(input.models);
+    prepareInstances(prepared, input.models);
     prepareFrame(prepared, input, rendering, cameraView, viewport.extent, options);
 
     const double recordStart = monotonicSeconds();

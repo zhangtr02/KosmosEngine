@@ -3,6 +3,9 @@
 #include "material.slang"
 #include "skinning.slang"
 #include "morph.slang"
+#ifdef VELOCITY
+#include "screen_space.slang"
+#endif
 
 struct VertexInput
 {
@@ -22,6 +25,9 @@ struct VertexOutput
     float4 color : COLOR0;
 #ifdef PICKING
     nointerpolation uint objectId : TEXCOORD3;
+#elif defined(VELOCITY)
+    float4 previousClip : TEXCOORD3;
+    float4 currentClip : TEXCOORD4;
 #endif
 };
 
@@ -42,6 +48,18 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
         output.objectId = draws[instance].objectId;
 #endif
     output.position = mul(scene.viewProjection, world);
+#elif defined(VELOCITY)
+    // Match Forward rasterization exactly, but measure motion between stable projections.
+    output.currentClip = mul(scene.viewProjection, world);
+    output.position = output.currentClip;
+    output.position.xy += 2.0 * scene.jitter * output.position.w;
+    const uint3 offsets = scene.motionOffsets.xyz;
+    const float4x4 oldModel = instancedTransform(jointMatrices[offsets.x + constants.velocityIndex], instance);
+    const uint joint = constants.jointOffset == 0 ? 0 : constants.jointOffset + offsets.y;
+    const float4x4 oldTransform = skinnedTransform(oldModel, joint, input.joints, input.weights);
+    const float3 oldDelta = morphVertex(input.morph, constants.morphWeightOffset + offsets.z).position.xyz;
+    const float4 oldWorld = mul(oldTransform, float4(input.position + oldDelta, 1.0));
+    output.previousClip = mul(scene.previousViewProjection, oldWorld);
 #else
     output.position = constants.shadowView == CameraDepthView ? mul(scene.viewProjection, world) :
         constants.shadowView >= 0 ?
@@ -58,6 +76,8 @@ VertexOutput vertexMain(VertexInput input, uint instance : SV_VulkanInstanceID,
 [shader("fragment")]
 #ifdef PICKING
 uint fragmentMain(VertexOutput input) : SV_Target0
+#elif defined(VELOCITY)
+float4 fragmentMain(VertexOutput input) : SV_Target0
 #else
 float fragmentMain(VertexOutput input) : SV_Depth
 #endif
@@ -66,6 +86,11 @@ float fragmentMain(VertexOutput input) : SV_Depth
         alphaTest(sampleBaseColor(input.uv, input.color).a);
 #ifdef PICKING
     return input.objectId;
+#elif defined(VELOCITY)
+    const float4 prev = input.previousClip;
+    if (prev.w <= 0.0 || prev.z < 0.0 || prev.z > prev.w || any(abs(prev.xy) > prev.w))
+        return float4(0, 0, 0, -1);
+    return float4(screenUV(input.currentClip) - screenUV(prev), prev.z / prev.w, 1);
 #else
     if (constants.shadowView < 0 && constants.shadowView != SpotShadowView)
         return input.position.z;

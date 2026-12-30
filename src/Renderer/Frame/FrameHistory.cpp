@@ -26,6 +26,7 @@ void FrameHistory::reset()
 {
     exposure.reset();
     camera_.models.clear();
+    taa_.instances.clear();
     taa_.valid = false;
 }
 
@@ -42,6 +43,28 @@ void FrameHistory::commit(const GpuScene& scene, std::span<const ModelInstance> 
     taa_.valid = scene.taaEnabled != 0;
     if (taa_.valid)
     {
+        taa_.velocityView = scene.debugView == DebugView::Velocity;
+        taa_.instances.resize(instances.size());
+        for (size_t i = 0; i < instances.size(); ++i)
+        {
+            auto& previous = taa_.instances[i];
+            const auto& instance = instances[i];
+            previous.transform = instance.transform;
+            const auto* pose = instance.pose;
+            const auto revision = pose ? pose->revision : 0;
+            if (previous.revision == revision)
+                continue;
+            previous.revision = revision;
+            if (pose)
+            {
+                previous.nodes = pose->world;
+                previous.joints = pose->joints;
+                previous.weights = pose->morphWeights;
+                previous.visibility = pose->visibility;
+            }
+            else
+                previous = PreviousInstance{instance.transform};
+        }
         std::swap(taa_.current, taa_.previous);
         taa_.sampleIndex = (taa_.sampleIndex + 1) % 16;
     }
@@ -58,7 +81,8 @@ void FrameHistory::commit(const GpuScene& scene, std::span<const ModelInstance> 
         camera_.position = scene.cameraPosition;
         camera_.forward = scene.cameraDepth;
         for (const auto& instance : instances)
-            camera_.models.push_back(instance.model.id);
+            camera_.models.push_back(
+                {instance.model.id, instance.objectId, instance.materialVariant});
     }
 }
 
@@ -71,23 +95,26 @@ void FrameHistory::prepare(GpuScene& scene, std::span<const ModelInstance> insta
     if (reflections && !hasReflections)
         allocateReflections(extent);
 
-    const bool temporal = settings.antiAliasing == AntiAliasing::Taa &&
-                          scene.debugView == DebugView::Lit && !instances.empty();
+    const bool velocityView = scene.debugView == DebugView::Velocity;
+    const bool temporal =
+        !instances.empty() && (velocityView || (settings.antiAliasing == AntiAliasing::Taa &&
+                                                scene.debugView == DebugView::Lit));
     if (!temporal && !reflections)
         return;
 
     const float travel = glm::distance(camera_.position, glm::vec3(scene.cameraPosition));
     const bool sameView = glm::dot(camera_.forward, glm::vec3(scene.cameraDepth)) >= 0.707f &&
-                          std::ranges::equal(camera_.models, instances, {}, {},
-                                             [](const ModelInstance& i)
+                          std::ranges::equal(camera_.models, instances,
+                                             [](const auto& id, const ModelInstance& i)
                                              {
-                                                 return i.model.id;
+                                                 return id.model == i.model.id &&
+                                                        id.object == i.objectId &&
+                                                        id.variant == i.materialVariant;
                                              });
     const bool useSSR =
         reflections && hasReflections && sameView && travel <= settings.ssrMaxDistance;
     if (useSSR)
     {
-        scene.previousJitter = camera_.jitter; // SSR samples raw, jittered Forward color.
         scene.ssrParams = {settings.ssrThickness, settings.ssrBias, settings.ssrMaxDistance,
                            std::max(settings.ssrStride, 1.0f)};
     }
@@ -102,15 +129,20 @@ void FrameHistory::prepare(GpuScene& scene, std::span<const ModelInstance> insta
         scene.taaEnabled = 1;
         // A camera teleport must also invalidate TAA when SSR is disabled.
         constexpr float cameraCutDistance = 3.0f;
-        scene.taaHistoryValid = taa_.valid && sameView && travel <= cameraCutDistance;
+        scene.taaHistoryValid = taa_.valid && taa_.velocityView == velocityView && sameView &&
+                                travel <= cameraCutDistance;
         if (!scene.taaHistoryValid)
             taa_.sampleIndex = 0;
-        const auto index = taa_.sampleIndex + 1;
-        scene.jitter = (glm::vec2(halton(index, 2), halton(index, 3)) - 0.5f) /
-                       glm::vec2(extent.width, extent.height);
+        if (!velocityView)
+        {
+            const auto index = taa_.sampleIndex + 1;
+            scene.jitter = (glm::vec2(halton(index, 2), halton(index, 3)) - 0.5f) /
+                           glm::vec2(extent.width, extent.height);
+        }
     }
     if (useSSR || scene.taaHistoryValid)
     {
+        scene.previousJitter = camera_.jitter;
         scene.previousViewProjection = camera_.viewProjection;
         scene.worldFromClip = glm::inverse(scene.viewProjection);
     }

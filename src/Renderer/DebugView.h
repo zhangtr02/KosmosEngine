@@ -19,7 +19,8 @@ enum class DebugView : int
     SSAO,
     SSR,
     SSRConfidence,
-    ObjectID
+    ObjectID,
+    Velocity
 };
 
 // These views replace the output of Forward. Buffer previews keep the lit HDR image.

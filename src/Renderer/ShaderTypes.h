@@ -44,7 +44,7 @@ struct DrawConstants
     glm::vec3 emissiveFactor; // Linear RGB, including material strength and the UI multiplier.
     uint32_t jointOffset;
     float alphaCutoff;
-    int32_t shadowViewOrObjectId; // Picking reuses the depth view slot in the 128-byte block.
+    int32_t shadowViewOrObjectId; // Depth view, picking ID or velocity draw index.
     uint32_t flags; // Surface flags in the low bits, material buffer index above them.
     uint32_t morphWeightOffset;
 };
@@ -123,8 +123,9 @@ struct GpuScene
     glm::vec2 previousJitter{};
     uint32_t taaEnabled{};
     uint32_t taaHistoryValid{};
+    glm::uvec4 motionOffsets{}; // Previous model matrices, joints and weights. Zero skips velocity.
 };
-static_assert(sizeof(GpuScene) == 1280 && offsetof(GpuScene, previousJitter) == 1264 &&
+static_assert(sizeof(GpuScene) == 1296 && offsetof(GpuScene, previousJitter) == 1264 &&
               offsetof(GpuScene, debugView) == 1248 && offsetof(GpuScene, cameraPosition) == 64 &&
               offsetof(GpuScene, lighting) == 80 &&
               offsetof(GpuScene, directionalViewProjections) == 96 &&

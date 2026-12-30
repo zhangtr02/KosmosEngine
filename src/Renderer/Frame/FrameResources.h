@@ -2,12 +2,14 @@
 
 #include "Renderer/Vulkan/VulkanContext.h"
 #include <array>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <span>
 
 struct GpuLight;
 struct GpuScene;
 struct PreparedInstance;
+struct PreviousInstance;
 
 // Matches the storage bindings in the frame descriptor set.
 enum class FrameBinding : uint32_t
@@ -50,7 +52,9 @@ class FrameResources
     void uploadScene(const GpuScene& data);
     void uploadLights(std::span<const GpuLight> lights, std::span<const uint32_t> clusters);
     void uploadPose(std::span<const PreparedInstance> instances, size_t jointCount,
-                    size_t morphCount, size_t materialCount);
+                    size_t morphCount, size_t materialCount,
+                    std::span<const PreviousInstance> previous,
+                    std::span<const glm::mat4> previousModels);
 
     void* mappedData(FrameBinding binding, VkDeviceSize bytes, bool hasData = true);
     void ensureCommands(VkDeviceSize bytes);

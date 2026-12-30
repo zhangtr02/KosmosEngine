@@ -47,6 +47,8 @@ struct DrawConstants
     float alphaCutoff;
 #ifdef PICKING
     uint objectId;
+#elif defined(VELOCITY)
+    uint velocityIndex;
 #else
     int shadowView;
 #endif

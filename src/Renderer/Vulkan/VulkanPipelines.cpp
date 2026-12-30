@@ -63,6 +63,8 @@ VulkanPipelines::TopologyPipelines& VulkanPipelines::geometry(PipelineType type)
         return debugTransparentPipelines;
     case PipelineType::DebugBindless:
         return debugBindlessPipelines;
+    case PipelineType::Velocity:
+        return velocityPipelines;
     case PipelineType::Picking:
         return pickingPipelines;
     case PipelineType::Depth:
@@ -91,7 +93,9 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
     const bool mesh = !surface && (type == PipelineType::Mesh || standard || transparent || debug);
     const bool picking = type == PipelineType::Picking;
     const bool depthOnly = type == PipelineType::Depth;
-    const bool geometry = mesh || picking || depthOnly || surface;
+    const bool velocity = type == PipelineType::Velocity;
+    const bool depthVertex = picking || depthOnly || velocity;
+    const bool geometry = mesh || depthVertex || surface;
     const bool ssao = type == PipelineType::Ssao;
     const bool bloom = type == PipelineType::Bloom;
     const bool hiZ = type == PipelineType::HiZ;
@@ -127,7 +131,8 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
     std::array<VkShaderModule, 2> modules{};
     try
     {
-        const std::string shader = bindless          ? "bindless"
+        const std::string shader = velocity          ? "velocity"
+                                   : bindless        ? "bindless"
                                    : standard        ? "standard"
                                    : depthOnly       ? "depth"
                                    : picking         ? "picking"
@@ -138,7 +143,7 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
                                    : ssr             ? "ssr"
                                    : bloom           ? "bloom"
                                                      : "postprocess";
-        const bool directOnly = geometry && !context_.maxIndirectDraws;
+        const bool directOnly = geometry && !velocity && !context_.maxIndirectDraws;
         const auto vertexShader = directOnly ? "direct_" + shader : shader;
         modules[0] = loadShader(context_.device, (vertexShader + ".vertex.spv").c_str());
         const std::string fragment = debug && bindless                      ? "bindless_debug"
@@ -184,12 +189,12 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
         vertex.pVertexBindingDescriptions = &binding;
         // Only the extended vertex shader consumes the final advanced UV attribute.
         vertex.vertexAttributeDescriptionCount =
-            depthOnly || picking ? static_cast<uint32_t>(shadowAttributes.size())
-            : standard           ? static_cast<uint32_t>(attributes.size() - 1)
-            : geometry           ? static_cast<uint32_t>(attributes.size())
-                                 : 0;
+            depthVertex ? static_cast<uint32_t>(shadowAttributes.size())
+            : standard  ? static_cast<uint32_t>(attributes.size() - 1)
+            : geometry  ? static_cast<uint32_t>(attributes.size())
+                        : 0;
         vertex.pVertexAttributeDescriptions =
-            depthOnly || picking ? shadowAttributes.data() : attributes.data();
+            depthVertex ? shadowAttributes.data() : attributes.data();
         VkPipelineInputAssemblyStateCreateInfo assembly{
             VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -208,9 +213,9 @@ void VulkanPipelines::create(PipelineType type, VkFormat presentationFormat, VkF
         VkPipelineDepthStencilStateCreateInfo depth{
             VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = geometry;
-        depth.depthWriteEnable = geometry && !transparent;
+        depth.depthWriteEnable = geometry && !transparent && !velocity;
         // Camera passes use reversed Z. The shared depth pipeline also renders forward-Z shadows.
-        depth.depthCompareOp = VK_COMPARE_OP_GREATER;
+        depth.depthCompareOp = velocity ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER;
         VkPipelineColorBlendAttachmentState attachment{};
         attachment.blendEnable = transparent;
         attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
@@ -333,6 +338,7 @@ void VulkanPipelines::destroy()
     reset(bindlessSurfacePipelines);
     vkDestroyPipeline(context_.device, opaqueSunDepth, nullptr);
     reset(pickingPipelines);
+    reset(velocityPipelines);
     vkDestroyPipeline(context_.device, bloomPipeline, nullptr);
     vkDestroyPipeline(context_.device, ssaoPipeline, nullptr);
     vkDestroyPipeline(context_.device, hiZPipeline, nullptr);

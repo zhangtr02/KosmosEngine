@@ -23,6 +23,7 @@ class FrameGraph
         Discard,
         ColorAttachment,
         DepthAttachment,
+        DepthReadOnly,
         FragmentSample,
         DescriptorOnly, // Valid sampled layout for a bound but unused texture.
         ComputeSample,

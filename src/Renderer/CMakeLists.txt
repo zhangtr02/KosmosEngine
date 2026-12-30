@@ -14,6 +14,7 @@ add_library(KosmosRenderer STATIC
     Lighting/Shadow.cpp Lighting/Shadow.h
     Lighting/SphericalHarmonics.cpp Lighting/SphericalHarmonics.h
     Passes/DepthPass.cpp
+    Passes/MotionVectors.cpp
     Passes/ForwardPass.cpp
     Passes/GeometryPass.cpp Passes/GeometryPass.h
     Passes/GpuCulling.cpp Passes/GpuCulling.h

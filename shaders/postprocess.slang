@@ -43,7 +43,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target0
         return float4(result, 1.0);
     }
     float3 radiance = hdrScene.Sample(input.uv).rgb;
-    if (isSurfaceView(mode))
+    if (isSurfaceView(mode) || mode == DebugView::Velocity)
         return float4(radiance, 1.0);
     if (scene.lighting.w > 0.0)
         radiance += effectMap.Sample(input.uv).rgb * scene.lighting.w;
